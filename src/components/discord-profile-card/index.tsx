@@ -8,6 +8,7 @@ import {
   DiscordStatus,
   LanyardActivity,
   LanyardActivityEmoji,
+  LanyardDiscordUser,
 } from '../../interfaces/lanyard';
 import { Profile } from '../../interfaces/profile';
 import { SanitizedLanyard } from '../../interfaces/sanitized-config';
@@ -134,24 +135,70 @@ function toHex(value: number): string {
   return `#${value.toString(16).padStart(6, '0')}`;
 }
 
-/** Discord's Nitro gradient display name, from the two profile colours. */
-function nameGradient(
-  colors: number[] | undefined,
-): React.CSSProperties | undefined {
-  if (!colors || colors.length !== 2) return undefined;
-  return {
-    backgroundImage: `linear-gradient(90deg, ${toHex(colors[0])}, ${toHex(colors[1])})`,
-    WebkitBackgroundClip: 'text',
-    backgroundClip: 'text',
-    WebkitTextFillColor: 'transparent',
-    color: 'transparent',
+/** Mixes `#rrggbb` towards white (positive amount) or black (negative). */
+function shade(hex: string, amount: number): string {
+  const value = parseInt(hex.slice(1), 16);
+  const channel = (shift: number) => {
+    const base = (value >> shift) & 0xff;
+    const target = amount > 0 ? 255 : 0;
+    const mixed = Math.round(base + (target - base) * Math.abs(amount));
+    return mixed.toString(16).padStart(2, '0');
   };
+  return `#${channel(16)}${channel(8)}${channel(0)}`;
 }
 
-/** The Nitro display-name font, when the presence carries one we ship. */
-function nameFont(fontId: number | undefined): React.CSSProperties | undefined {
-  const font = fontId ? DISCORD_NAME_FONTS[fontId] : undefined;
-  return font ? { fontFamily: font.family } : undefined;
+type NameStyle = React.CSSProperties & Record<`--dns-${string}`, string>;
+
+interface DiscordNameStyle {
+  className: string;
+  style: NameStyle;
+  /** Gummy paints every letter with the next profile colour. */
+  letterColors?: string[];
+}
+
+/**
+ * Discord's Nitro display-name style: the font plus the effect the presence
+ * asks for, using Discord's own effect ids (1 solid, 2 gradient, 3 neon,
+ * 4 toon, 5 pop, 7 prism, 8 gummy); glow and unknown ids fall back to the
+ * gradient, as they do in Discord. Effects that take one colour get the
+ * shades their strokes and highlights need mixed from it here.
+ */
+function discordNameStyle(
+  styles: LanyardDiscordUser['display_name_styles'],
+): DiscordNameStyle {
+  const colors = (styles?.colors ?? [])
+    .filter((color) => Number.isInteger(color))
+    .map(toHex);
+  const main = colors[0];
+  const font = styles?.font_id ? DISCORD_NAME_FONTS[styles.font_id] : undefined;
+  const style: NameStyle = {};
+  if (font) style.fontFamily = font.family;
+  if (!main) return { className: '', style };
+
+  style['--dns-main'] = main;
+  style['--dns-light-1'] = shade(main, 0.82);
+  style['--dns-light-2'] = shade(main, 0.5);
+  style['--dns-dark-2'] = shade(main, -0.55);
+  style['--dns-neon-stroke'] = shade(main, -0.35);
+  style['--dns-toon-stroke'] = shade(main, -0.65);
+
+  const effect = styles?.effect_id;
+  if (effect === 1) return { className: 'discord-name-solid', style };
+  if (effect === 3) return { className: 'discord-name-neon', style };
+  if (effect === 4) return { className: 'discord-name-toon', style };
+  if (effect === 5) return { className: 'discord-name-pop', style };
+  if (effect === 8) {
+    return { className: 'discord-name-gummy', style, letterColors: colors };
+  }
+  if (effect === 7) {
+    // The palette twice over, so the scrolling gradient tiles seamlessly.
+    style['--dns-stops'] = [...colors, ...colors, main].join(', ');
+    return { className: 'discord-name-prism', style };
+  }
+
+  // Gradient, and the fallback Discord uses for glow and unknown effects.
+  style['--dns-stops'] = colors.join(', ');
+  return { className: 'discord-name-gradient', style };
 }
 
 /** Discord banner image when there is one, the profile colour otherwise. */
@@ -614,6 +661,7 @@ const DiscordProfileCard: React.FC<Props> = ({
   const bio = presence.kv?.bio?.trim();
 
   const displayName = discord_user.global_name || discord_user.username;
+  const nameStyle = discordNameStyle(discord_user.display_name_styles);
   const avatarUrl = discord_user.avatar
     ? `https://cdn.discordapp.com/avatars/${discord_user.id}/${discord_user.avatar}.png?size=256`
     : `https://cdn.discordapp.com/embed/avatars/${parseInt(discord_user.discriminator || '0') % 5}.png`;
@@ -693,13 +741,27 @@ const DiscordProfileCard: React.FC<Props> = ({
         <div className="mt-2.5 min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
             <h2
-              className="truncate text-xl font-bold leading-tight text-base-content"
-              style={{
-                ...nameFont(discord_user.display_name_styles?.font_id),
-                ...nameGradient(discord_user.display_name_styles?.colors),
-              }}
+              className={`truncate text-xl font-bold leading-tight text-base-content ${nameStyle.className}`}
+              style={nameStyle.style}
+              data-username-with-effects={displayName}
             >
-              {displayName}
+              {nameStyle.letterColors
+                ? [...displayName].map((character, index) => (
+                    <span
+                      key={index}
+                      className="discord-name-gummy-letter"
+                      style={{
+                        color:
+                          nameStyle.letterColors![
+                            index % nameStyle.letterColors!.length
+                          ],
+                        animationDelay: `${index * 50}ms`,
+                      }}
+                    >
+                      {character}
+                    </span>
+                  ))
+                : displayName}
             </h2>
             {hasClan && (
               <ClanTag
