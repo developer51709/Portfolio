@@ -11,6 +11,7 @@ import {
 } from '../../interfaces/lanyard';
 import { Profile } from '../../interfaces/profile';
 import { SanitizedLanyard } from '../../interfaces/sanitized-config';
+import { DISCORD_NAME_FONTS } from '../../constants/discordNameFonts';
 import { skeleton } from '../../utils';
 
 interface Props {
@@ -145,6 +146,12 @@ function nameGradient(
     WebkitTextFillColor: 'transparent',
     color: 'transparent',
   };
+}
+
+/** The Nitro display-name font, when the presence carries one we ship. */
+function nameFont(fontId: number | undefined): React.CSSProperties | undefined {
+  const font = fontId ? DISCORD_NAME_FONTS[fontId] : undefined;
+  return font ? { fontFamily: font.family } : undefined;
 }
 
 /** Discord banner image when there is one, the profile colour otherwise. */
@@ -687,7 +694,10 @@ const DiscordProfileCard: React.FC<Props> = ({
           <div className="flex flex-wrap items-center gap-1.5">
             <h2
               className="truncate text-xl font-bold leading-tight text-base-content"
-              style={nameGradient(discord_user.display_name_styles?.colors)}
+              style={{
+                ...nameFont(discord_user.display_name_styles?.font_id),
+                ...nameGradient(discord_user.display_name_styles?.colors),
+              }}
             >
               {displayName}
             </h2>

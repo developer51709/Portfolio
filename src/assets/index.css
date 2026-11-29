@@ -1023,3 +1023,50 @@ svg {
 .discord-markdown .discord-md-table tbody tr:nth-child(even) td {
   background: #232428;
 }
+
+/* Discord display-name fonts (Nitro name styling). `font_id` → face lives in
+   `src/constants/discordNameFonts.ts`; a name only downloads the face it uses. */
+@font-face {
+  font-family: 'Discord Cherry Bomb One';
+  src: url('/assets/fonts/cherry-bomb-one.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Discord Chicle';
+  src: url('/assets/fonts/chicle.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Discord MuseoModerno';
+  src: url('/assets/fonts/museo-moderno-variable.ttf') format('truetype');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Discord Neo Castel';
+  src: url('/assets/fonts/neo-castel.woff2') format('woff2');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Discord Pixelify Sans';
+  src: url('/assets/fonts/pixelify-sans-variable.ttf') format('truetype');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Discord Sinistre';
+  src: url('/assets/fonts/sinistre-variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Discord Zilla Slab';
+  src: url('/assets/fonts/zilla-slab.ttf') format('truetype');
+  font-display: swap;
+}
