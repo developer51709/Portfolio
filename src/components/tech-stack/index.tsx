@@ -25,6 +25,10 @@ const ICON_ALIASES: Record<string, string> = {
   'Emacs Lisp': 'lisp',
   'Protocol Buffer': 'protobuf',
   Jinja: 'jinja',
+  // skill-icons has no `mdx` id: it answers 200 with an SVG of the literal text
+  // "undefined", which draws nothing and never fires `onerror`, so MDX left a
+  // blank tile. Markdown is the closest icon it does have.
+  MDX: 'md',
   ApacheConf: 'apache',
   'Vim Script': 'vim',
   PowerShell: 'powershell',
