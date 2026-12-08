@@ -23,8 +23,7 @@
     "server": "node dist-server/server.mjs",
     "build:server": "node scripts/build-server.mjs",
     "dev:server": "node scripts/build-server.mjs --watch",
-    "typecheck:server": "tsc -p tsconfig.server.json",
-    "spotify:auth": "node scripts/spotify-auth.mjs"
+    "typecheck:server": "tsc -p tsconfig.server.json"
   },
   "dependencies": {
     "react": "^19.1.0",

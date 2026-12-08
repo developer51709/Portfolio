@@ -15,7 +15,6 @@ export function siteSettings(config: Config) {
       seo: settings.seo,
       github: settings.github,
       lanyard: settings.lanyard,
-      listening: settings.listening,
       social: settings.social,
       updatedAt: settings.updatedAt,
     });

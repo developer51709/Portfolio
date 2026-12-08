@@ -90,9 +90,6 @@ export const getSanitizedConfig = (
         display: config?.lanyard?.display ?? false,
         userId: config?.lanyard?.userId ?? '',
       },
-      listening: {
-        source: config?.listening?.source === 'spotify' ? 'spotify' : 'statsfm',
-      },
     };
   } catch (error) {
     return {};

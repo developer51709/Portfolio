@@ -1,12 +1,10 @@
 /**
- * What the listening page renders, wherever the data came from.
+ * What the listening page renders.
  *
- * Spotify and stats.fm answer in very different shapes, but the page wants one:
- * a current track, a history, and numbers derived from it. Every route maps into
- * this, so `source` is the only thing the UI branches on.
+ * stats.fm's answer is mapped into one shape: a current track, a history, and
+ * numbers derived from it.
  */
 import { json } from '../http/response.ts';
-import type { SpotifyProblem } from '../services/spotify.ts';
 
 export interface ListeningTrack {
   id: string | null;
@@ -35,14 +33,12 @@ export interface NowPlaying extends ListeningTrack {
   fetchedAt: string;
 }
 
-/**
- * `premium` is Spotify's plan requirement (403 PREMIUM_REQUIRED), `scope` a
- * permission the authorization never granted, and `not-found` speaks for itself
- * on either source.
- */
-export type ListeningReason = SpotifyProblem | 'not-configured' | 'not-found';
-
-export type ListeningSource = 'spotify' | 'statsfm';
+/** Machine-readable cause of an unavailable page. */
+export type ListeningReason =
+  | 'rate-limit'
+  | 'unavailable'
+  | 'not-configured'
+  | 'not-found';
 
 export interface ListeningStats {
   plays: number;
@@ -57,7 +53,7 @@ export interface ListeningStats {
 
 export interface ListeningPayload {
   connected: boolean;
-  source: ListeningSource;
+  source: 'statsfm';
   /** A visitor-safe sentence to show when listening is unavailable. */
   error?: string;
   /**
@@ -65,11 +61,6 @@ export interface ListeningPayload {
    * apart from an authorization missing a scope. Never rendered verbatim.
    */
   reason?: ListeningReason;
-  /**
-   * Set when only live now-playing is blocked (Premium plan or a missing
-   * scope); history and statistics are still populated in that case.
-   */
-  nowPlayingIssue?: SpotifyProblem;
   /** The profile the "Profile" button should open. */
   profileUrl?: string;
   nowPlaying: NowPlaying | null;
@@ -81,13 +72,12 @@ export interface ListeningPayload {
 
 /** The payload for "nothing to show", in the shape the page already renders. */
 export const notConnected = (
-  source: ListeningSource,
   error: string,
   reason: ListeningReason,
 ): Response =>
   json({
     connected: false,
-    source,
+    source: 'statsfm',
     reason,
     error,
     nowPlaying: null,

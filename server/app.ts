@@ -62,9 +62,8 @@ export function createApp(config: Config): App {
   });
   api.get('/api/github-stats', githubStats, { ttlSeconds: 15 * 60 });
   api.get('/api/social-profile', socialProfile, { ttlSeconds: 2 * 60 });
-  // Spotify or stats.fm, per the listening mode in the site settings.
-  // Cached inside the route so switching the mode takes effect immediately.
-  const listeningRoute = listening(config);
+  // stats.fm, memoized inside the route; `warm()` fills the first snapshot.
+  const listeningRoute = listening();
   api.get('/api/listening', listeningRoute, { ttlSeconds: 0 });
   api.get('/api/spotify-user', spotifyUser, { ttlSeconds: 30 * 60 });
   api.post('/api/create-invoice', createInvoice, { ttlSeconds: 0 });
@@ -86,14 +85,6 @@ export function createApp(config: Config): App {
   api.delete('/api/admin/lanyard/kv/:key', admin.lanyardDelete, {
     ttlSeconds: 0,
   });
-  api.get('/api/admin/spotify/login', admin.spotifyLogin, { ttlSeconds: 0 });
-  api.get('/api/admin/spotify/callback', admin.spotifyCallback, {
-    ttlSeconds: 0,
-  });
-  api.post('/api/admin/spotify/disconnect', admin.spotifyDisconnect, {
-    ttlSeconds: 0,
-  });
-
   /** Refreshes in flight, so a stampede of stale hits starts one upstream call. */
   const inflight = new Map<string, Promise<CachedBody | null>>();
 

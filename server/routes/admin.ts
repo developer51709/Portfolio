@@ -1,6 +1,5 @@
 /**
- * The admin console's API: Discord sign-in, site settings, Lanyard KV and the
- * Spotify connection.
+ * The admin console's API: Discord sign-in, site settings and Lanyard KV.
  *
  * Every route here except `login`, `callback` and `session` demands a session
  * cookie minted by a successful Discord login whose account id equals
@@ -9,7 +8,6 @@
  * response).
  */
 import type { Config } from '../config.ts';
-import type { SpotifyAccount } from '../secrets.ts';
 import {
   buildCookie,
   discordAuthorizeUrl,
@@ -27,27 +25,12 @@ import {
 } from '../auth.ts';
 import { HttpError, json, type RouteContext } from '../http/response.ts';
 import {
-  clearSpotifyAuthorization,
-  readSecrets,
-  saveSpotifyAuthorization,
-  spotifyAccount,
-} from '../secrets.ts';
-import {
   readSettings,
   updateSettings,
   type SiteSettings,
 } from '../settings.ts';
 
 const LANYARD_API = 'https://api.lanyard.rest/v1';
-const SPOTIFY_AUTHORIZE = 'https://accounts.spotify.com/authorize';
-const SPOTIFY_TOKEN = 'https://accounts.spotify.com/api/token';
-const SPOTIFY_SCOPES = [
-  'user-read-recently-played',
-  'user-read-currently-playing',
-  // Needed for `product`, which is how the console knows Premium from Free.
-  'user-read-private',
-].join(' ');
-
 const noStore = (data: unknown, status = 200): Response =>
   json(data, { status, headers: { 'cache-control': 'no-store' } });
 
@@ -122,12 +105,6 @@ async function lanyardRequest(
   return response;
 }
 
-function spotifyApp(): { clientId: string; clientSecret: string } | null {
-  const clientId = process.env.SPOTIFY_CLIENT_ID;
-  const clientSecret = process.env.SPOTIFY_CLIENT_SECRET;
-  return clientId && clientSecret ? { clientId, clientSecret } : null;
-}
-
 export interface AdminRoutes {
   session(context: RouteContext): Promise<Response>;
   login(context: RouteContext): Promise<Response>;
@@ -138,9 +115,6 @@ export interface AdminRoutes {
   lanyardList(context: RouteContext): Promise<Response>;
   lanyardSet(context: RouteContext): Promise<Response>;
   lanyardDelete(context: RouteContext): Promise<Response>;
-  spotifyLogin(context: RouteContext): Promise<Response>;
-  spotifyCallback(context: RouteContext): Promise<Response>;
-  spotifyDisconnect(context: RouteContext): Promise<Response>;
 }
 
 export function createAdminRoutes(config: Config): AdminRoutes {
@@ -267,25 +241,12 @@ export function createAdminRoutes(config: Config): AdminRoutes {
     async getSettings(context) {
       const user = requireSession(context);
       const settings = await readSettings(config.dataDir);
-      const [stored, account] = await Promise.all([
-        readSecrets(config.dataDir),
-        spotifyAccount(config.dataDir),
-      ]);
       return noStore({
         settings,
         integrations: {
           lanyard: {
             keyConfigured: Boolean(lanyardKey()),
             userId: lanyardTarget(settings, user.id),
-          },
-          spotify: {
-            appConfigured: Boolean(spotifyApp()),
-            connected: Boolean(
-              stored.spotifyRefreshToken || process.env.SPOTIFY_REFRESH_TOKEN,
-            ),
-            account: account
-              ? { ...account, premium: account.premium ?? null }
-              : null,
           },
         },
       });
@@ -399,129 +360,6 @@ export function createAdminRoutes(config: Config): AdminRoutes {
         );
       }
       return noStore({ ok: true });
-    },
-
-    async spotifyLogin(context) {
-      requireSession(context);
-      const app = spotifyApp();
-      if (!app) {
-        throw new HttpError(
-          503,
-          'SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET are not configured',
-        );
-      }
-      const origin = requestOrigin(context);
-      const state = states.create();
-      const params = new URLSearchParams({
-        client_id: app.clientId,
-        response_type: 'code',
-        scope: SPOTIFY_SCOPES,
-        redirect_uri: `${origin}/api/admin/spotify/callback`,
-        state,
-      });
-      return redirect(`${SPOTIFY_AUTHORIZE}?${params.toString()}`, [
-        buildCookie(STATE_COOKIE, state, {
-          maxAgeSeconds: 600,
-          secure: isSecureRequest(context),
-        }),
-      ]);
-    },
-
-    async spotifyCallback(context) {
-      requireSession(context);
-      const app = spotifyApp();
-      if (!app) throw new HttpError(503, 'Spotify is not configured');
-
-      const cookies = parseCookies(context.request.headers.get('cookie'));
-      const state = context.url.searchParams.get('state');
-      if (!state || cookies[STATE_COOKIE] !== state || !states.consume(state)) {
-        throw new HttpError(400, 'This Spotify link is invalid or expired');
-      }
-      if (context.url.searchParams.get('error')) {
-        return redirect('/admin?spotify=denied');
-      }
-      const code = context.url.searchParams.get('code');
-      if (!code) throw new HttpError(400, 'Spotify returned no code');
-
-      const origin = requestOrigin(context);
-      const tokenResponse = await fetch(SPOTIFY_TOKEN, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          Authorization: `Basic ${Buffer.from(`${app.clientId}:${app.clientSecret}`).toString('base64')}`,
-        },
-        body: new URLSearchParams({
-          grant_type: 'authorization_code',
-          code,
-          redirect_uri: `${origin}/api/admin/spotify/callback`,
-        }).toString(),
-      });
-
-      const token = (await tokenResponse.json().catch(() => null)) as {
-        refresh_token?: string;
-      } | null;
-      const refreshToken = token?.refresh_token;
-      if (!tokenResponse.ok || !refreshToken) {
-        console.error(
-          `Spotify authorization failed (${tokenResponse.status})`,
-          token,
-        );
-        throw new HttpError(502, 'Spotify did not return a refresh token');
-      }
-
-      const accessToken = (await (
-        await fetch(SPOTIFY_TOKEN, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            Authorization: `Basic ${Buffer.from(`${app.clientId}:${app.clientSecret}`).toString('base64')}`,
-          },
-          body: new URLSearchParams({
-            grant_type: 'refresh_token',
-            refresh_token: refreshToken,
-          }).toString(),
-        })
-      )
-        .json()
-        .catch(() => null)) as { access_token?: string } | null;
-
-      let account: SpotifyAccount | null = null;
-      if (accessToken?.access_token) {
-        const me = await fetch('https://api.spotify.com/v1/me', {
-          headers: { Authorization: `Bearer ${accessToken.access_token}` },
-        })
-          .then((response) => (response.ok ? response.json() : null))
-          .catch(() => null);
-        if (me) {
-          const product = (me as { product?: string }).product;
-          account = {
-            id: String((me as { id?: string }).id ?? ''),
-            displayName: String(
-              (me as { display_name?: string }).display_name ??
-                (me as { id?: string }).id ??
-                'Spotify',
-            ),
-            premium:
-              product === 'premium' ? true : product === 'free' ? false : null,
-          };
-        }
-      }
-
-      await saveSpotifyAuthorization(config.dataDir, refreshToken, account);
-      return redirect('/admin?spotify=connected', [
-        clearCookie(context, STATE_COOKIE),
-      ]);
-    },
-
-    async spotifyDisconnect(context) {
-      requireSession(context);
-      requireMutation(context);
-      await clearSpotifyAuthorization(config.dataDir);
-      // The listening page falls back to the env token, so say what it will use.
-      return noStore({
-        ok: true,
-        envTokenStillSet: Boolean(process.env.SPOTIFY_REFRESH_TOKEN),
-      });
     },
   };
 }

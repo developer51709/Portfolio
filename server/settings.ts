@@ -42,17 +42,10 @@ export const SOCIAL_KEYS = [
 
 export type SocialKey = (typeof SOCIAL_KEYS)[number];
 
-export type ListeningSource = 'spotify' | 'statsfm';
-
 export interface SiteSettings {
   seo: { title: string; description: string };
   github: { username: string };
   lanyard: { userId: string };
-  /**
-   * Which source `/listening` shows. The stats.fm username is not a setting:
-   * it lives in `gitprofile.config.ts` with the rest of the site's identity.
-   */
-  listening: { source: ListeningSource };
   social: Record<SocialKey, string>;
   updatedAt: string | null;
 }
@@ -79,7 +72,6 @@ const defaults = (): SiteSettings => ({
   seo: { title: '', description: '' },
   github: { username: '' },
   lanyard: { userId: '' },
-  listening: { source: 'spotify' },
   social: emptySocial(),
   updatedAt: null,
 });
@@ -97,21 +89,9 @@ function storeFor(dataDir: string): JsonStore<SiteSettings> {
 
 export async function readSettings(dataDir: string): Promise<SiteSettings> {
   const stored = await storeFor(dataDir).read();
-  // Settings written while the site used Last.fm, then ListenBrainz, keep
-  // working: stats.fm replaced both, so either value is read as stats.fm rather
-  // than silently falling back to Spotify.
-  const legacy = (stored.listening ?? {}) as Record<string, unknown>;
-  const source =
-    legacy.source === 'statsfm' ||
-    legacy.source === 'listenbrainz' ||
-    legacy.source === 'lastfm'
-      ? 'statsfm'
-      : 'spotify';
-
   return {
     ...defaults(),
     ...stored,
-    listening: { source },
     social: { ...emptySocial(), ...stored.social },
   };
 }
@@ -131,7 +111,7 @@ export async function updateSettings(
     throw new HttpError(400, 'A settings object is required');
   }
   const input = patch as Record<string, unknown>;
-  const known = ['seo', 'github', 'lanyard', 'listening', 'social'];
+  const known = ['seo', 'github', 'lanyard', 'social'];
   for (const key of Object.keys(input)) {
     if (!known.includes(key))
       throw new HttpError(400, `Unknown setting: ${key}`);
@@ -143,7 +123,6 @@ export async function updateSettings(
       seo: { ...current.seo },
       github: { ...current.github },
       lanyard: { ...current.lanyard },
-      listening: { ...current.listening },
       social: { ...current.social },
       updatedAt: new Date().toISOString(),
     };
@@ -178,30 +157,6 @@ export async function updateSettings(
         throw new HttpError(400, 'lanyard.userId must be a Discord snowflake');
       }
       next.lanyard.userId = value;
-    }
-
-    const listening = input.listening;
-    if (listening !== undefined) {
-      if (!listening || typeof listening !== 'object') {
-        throw new HttpError(400, 'listening must be an object');
-      }
-      const fields = listening as Record<string, unknown>;
-      const source = fields.source;
-      if (source !== undefined) {
-        // `lastfm` and `listenbrainz` are the sources stats.fm replaced: a
-        // cached console bundle may still send one, so it is accepted and
-        // stored as its successor.
-        if (source === 'lastfm' || source === 'listenbrainz') {
-          next.listening.source = 'statsfm';
-        } else if (source === 'spotify' || source === 'statsfm') {
-          next.listening.source = source;
-        } else {
-          throw new HttpError(
-            400,
-            'listening.source must be spotify or statsfm',
-          );
-        }
-      }
     }
 
     const social = input.social;

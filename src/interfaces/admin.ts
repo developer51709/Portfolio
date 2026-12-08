@@ -21,13 +21,10 @@ export interface AdminSession {
   };
 }
 
-export type ListeningSource = 'spotify' | 'statsfm';
-
 export interface SiteSettings {
   seo: { title: string; description: string };
   github: { username: string };
   lanyard: { userId: string };
-  listening: { source: ListeningSource };
   social: Record<string, string>;
   updatedAt: string | null;
 }
@@ -36,16 +33,6 @@ export interface AdminIntegrations {
   lanyard: {
     keyConfigured: boolean;
     userId: string;
-  };
-  spotify: {
-    appConfigured: boolean;
-    connected: boolean;
-    account: {
-      id: string;
-      displayName: string;
-      /** Spotify's Web API needs Premium; `null` when the plan is unknown. */
-      premium: boolean | null;
-    } | null;
   };
 }
 

@@ -1,5 +1,4 @@
 import type { SiteSettings } from '../interfaces/admin';
-import type { ListeningSource } from '../interfaces/listening';
 
 /**
  * `gitprofile.config.ts` plus the fields the runtime settings can override. The
@@ -7,10 +6,7 @@ import type { ListeningSource } from '../interfaces/listening';
  * rather than in the ambient `Config` type.
  */
 export type RuntimeConfig = Config & {
-  listening?: {
-    source?: ListeningSource;
-    statsfm?: { username?: string };
-  };
+  listening?: { statsfm?: { username?: string } };
 };
 
 /**
@@ -60,11 +56,6 @@ export function mergeSiteSettings(
       lanyardUserId && config.lanyard
         ? { ...config.lanyard, userId: lanyardUserId }
         : config.lanyard,
-    // The listening page labels itself before its first payload, so it needs to
-    // know which service the console selected without waiting for a snapshot.
-    listening: settings.listening?.source
-      ? { ...config.listening, source: settings.listening.source }
-      : config.listening,
   };
 }
 

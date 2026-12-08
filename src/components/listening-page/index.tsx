@@ -1,37 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
-import { FaChartLine, FaMusic, FaPlay, FaSpotify } from 'react-icons/fa';
+import { FaChartLine, FaMusic, FaPlay } from 'react-icons/fa';
 import {
   ListeningArtist,
   ListeningPlay,
   ListeningTrack,
   NowPlaying,
-  ListeningSource,
 } from '../../interfaces/listening';
 import { useListening } from '../../hooks/useListening';
 
 const RECENT_LIMIT = 20;
 
-/**
- * Per-source wording. The data shape is shared, so the only thing that differs
- * is how the page introduces itself and what the "Profile" button opens.
- */
-const BRANDS: Record<
-  ListeningSource,
-  { name: string; blurb: string; icon: typeof FaSpotify; empty: string }
-> = {
-  spotify: {
-    name: 'Spotify',
-    blurb: 'Recent tracks, live now-playing and the numbers behind them.',
-    icon: FaSpotify,
-    empty: 'Spotify has no recent plays to show.',
-  },
-  statsfm: {
-    name: 'stats.fm',
-    blurb: 'Recent streams, what’s playing now and the numbers behind them.',
-    icon: FaChartLine,
-    empty: 'Nothing streamed yet.',
-  },
+const BRAND = {
+  name: 'stats.fm',
+  blurb: 'Recent streams, what’s playing now and the numbers behind them.',
+  icon: FaChartLine,
+  empty: 'Nothing streamed yet.',
 };
 
 const clock = (ms: number): string => {
@@ -119,14 +103,7 @@ const TrackLine = ({
   );
 };
 
-const NowPlayingCard = ({
-  track,
-  source,
-}: {
-  track: NowPlaying;
-  source: ListeningSource;
-}) => {
-  const Brand = BRANDS[source];
+const NowPlayingCard = ({ track }: { track: NowPlaying }) => {
   // The server snapshot carries progress at fetch time; count forward locally
   // so the elapsed time and bar move between polls.
   const [now, setNow] = useState(() => Date.now());
@@ -166,7 +143,7 @@ const NowPlayingCard = ({
   return (
     <div className="card card-body shadow-xl p-5 sm:p-6">
       <div className="flex items-center gap-2 mb-4 text-xs uppercase tracking-widest text-base-content/40">
-        <Brand.icon className="text-success w-4 h-4" />
+        <BRAND.icon className="text-success w-4 h-4" />
         {track.isPlaying ? 'Playing now' : 'Paused'}
         {track.isPlaying && (
           <span className="ml-auto flex items-center gap-1.5 text-success normal-case tracking-normal">
@@ -191,8 +168,7 @@ const NowPlayingCard = ({
             title
           )}
 
-          {/* A source with no durations gets no bar rather than a lie; both
-              sources report a real position. */}
+          {/* No bar rather than a lie when the duration is unknown. */}
           {track.durationMs > 0 && (
             <>
               <div className="progress mt-3 w-full">
@@ -284,16 +260,9 @@ const ArtistRow = ({
   </div>
 );
 
-const ListeningPage = ({
-  profileUrl,
-  source: configured,
-}: {
-  profileUrl?: string;
-  /** What the console selected, used until the first payload names its source. */
-  source?: ListeningSource;
-}) => {
-  const { data, loading, error, source, refresh } = useListening();
-  const brand = BRANDS[data?.source ?? source ?? configured ?? 'spotify'];
+const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
+  const { data, loading, error, refresh } = useListening();
+  const brand = BRAND;
   // Only show listening time when the source actually provided durations
   // rather than printing a permanent zero.
   const durationKnown = (data?.stats?.minutes ?? 0) > 0;
@@ -395,7 +364,7 @@ const ListeningPage = ({
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-1 space-y-6">
               {data.nowPlaying ? (
-                <NowPlayingCard track={data.nowPlaying} source={data.source} />
+                <NowPlayingCard track={data.nowPlaying} />
               ) : data.lastPlayed ? (
                 <LastPlayedCard play={data.lastPlayed} />
               ) : (

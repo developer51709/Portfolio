@@ -1,26 +1,15 @@
 /**
- * Which listening source the page shows.
+ * The listening snapshot and its cache.
  *
- * The mode lives in the site settings so it can be switched from `/admin`
- * without a restart; every implementation answers with the same payload shape,
- * so the page only has to read `source` to label itself. Spotify and stats.fm
- * are the sources.
- *
- * Caching happens here rather than in the HTTP cache: a response cached under
- * the bare URL would outlive a mode switch (and its stale copy would keep being
- * served for the full stale window whenever the newly selected source failed),
- * so the page could go on showing Spotify after another source was chosen. One
- * memo per source makes the switch immediate and keeps the upstream call count
- * down; failures are never memoized.
+ * stats.fm is the only source: it is free and public, so there is nothing to
+ * select or authorize. Caching happens here rather than in the HTTP cache so the
+ * page's polls do not each cost two upstream calls; failures are never memoized.
  *
  * A snapshot older than the minute is still served, while a fresh one is fetched
  * in the background: stats.fm can take a few seconds to answer two paced calls,
  * and no visitor should wait for that. Only a request with nothing cached at all
- * ever blocks on the upstream.
+ * ever blocks on the upstream. `warm()` fills that first snapshot after boot.
  */
-import type { Config } from '../config.ts';
-import { readSettings } from '../settings.ts';
-import { spotifyListening } from './spotify-listening.ts';
 import { statsfmListening } from './statsfm-listening.ts';
 
 /**
@@ -37,50 +26,49 @@ interface Memo {
   response: Response;
 }
 
-export function listening(config: Config) {
-  const spotify = spotifyListening(config);
+export function listening() {
   const statsfm = statsfmListening();
-  const memo = new Map<string, Memo>();
-  /** One refresh per source at a time, so a burst of visitors costs one fetch. */
-  const inFlight = new Map<string, Promise<Response>>();
+  let memo: Memo | null = null;
+  /** One refresh at a time, so a burst of visitors costs one pair of calls. */
+  let inFlight: Promise<Response> | null = null;
 
-  const refresh = (key: string, source: 'spotify' | 'statsfm') => {
-    const running = inFlight.get(key);
-    if (running) return running;
+  const refresh = (): Promise<Response> => {
+    if (inFlight) return inFlight;
 
     const request = (async () => {
       try {
-        const response =
-          source === 'statsfm' ? await statsfm() : await spotify();
-        // Only successes are kept, so a failing source is retried rather than
-        // pinning an error (or the other source) for the window.
+        const response = await statsfm();
+        // Only successes are kept, so a failure is retried rather than pinning
+        // an error for the window.
         if (response.status === 200) {
-          memo.set(key, { storedAt: Date.now(), response: response.clone() });
+          memo = { storedAt: Date.now(), response: response.clone() };
         }
         return response;
       } finally {
-        inFlight.delete(key);
+        inFlight = null;
       }
     })();
 
-    inFlight.set(key, request);
+    inFlight = request;
     return request;
   };
 
-  return async (): Promise<Response> => {
-    const settings = await readSettings(config.dataDir);
-    const source = settings.listening.source;
-    const key = source;
-
-    const hit = memo.get(key);
-    if (hit) {
-      if (Date.now() - hit.storedAt >= MEMO_MS) {
+  const handler = async (): Promise<Response> => {
+    if (memo) {
+      if (Date.now() - memo.storedAt >= MEMO_MS) {
         // Serve what we have and bring it up to date behind the response.
-        void refresh(key, source).catch(() => undefined);
+        void refresh().catch(() => undefined);
       }
-      return hit.response.clone();
+      return memo.response.clone();
     }
 
-    return refresh(key, source);
+    return refresh();
   };
+
+  /** Fill the snapshot before the first visitor asks for it. */
+  handler.warm = async (): Promise<void> => {
+    await refresh();
+  };
+
+  return handler;
 }

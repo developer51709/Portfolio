@@ -1,5 +1,3 @@
-import type { ListeningSource } from './listening';
-
 export interface SanitizedGithub {
   username: string;
 }
@@ -78,11 +76,6 @@ export interface SanitizedLanyard {
   userId: string;
 }
 
-export interface SanitizedListening {
-  /** Which service the page labels itself with before its first payload. */
-  source: ListeningSource;
-}
-
 export interface SanitizedConfig {
   github: SanitizedGithub;
   projects: SanitizedProjects;
@@ -92,5 +85,4 @@ export interface SanitizedConfig {
   hotjar: SanitizedHotjar;
   themeConfig: SanitizedThemeConfig;
   lanyard: SanitizedLanyard;
-  listening: SanitizedListening;
 }

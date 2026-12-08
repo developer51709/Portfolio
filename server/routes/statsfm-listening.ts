@@ -106,7 +106,7 @@ export function statsfmListening() {
       console.warn(
         'statsfm-listening: no stats.fm username; set listening.statsfm.username in gitprofile.config.ts',
       );
-      return notConnected('statsfm', UNAVAILABLE, 'not-configured');
+      return notConnected(UNAVAILABLE, 'not-configured');
     }
 
     const user = encodeURIComponent(username);
@@ -119,7 +119,7 @@ export function statsfmListening() {
         console.warn(
           `statsfm-listening: stats.fm does not know user "${username}" (or the profile is private)`,
         );
-        return notConnected('statsfm', UNAVAILABLE, 'not-found');
+        return notConnected(UNAVAILABLE, 'not-found');
       }
       if (!(recent.body as StreamsBody | null)?.items) {
         console.warn(

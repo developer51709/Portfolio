@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ListeningResponse, ListeningSource } from '../interfaces/listening';
+import { ListeningResponse } from '../interfaces/listening';
 
 /** How often the page asks for a fresh snapshot while it is on screen. */
 const POLL_INTERVAL = 20_000;
@@ -8,8 +8,7 @@ const POLL_INTERVAL = 20_000;
 const UNAVAILABLE = 'Couldn’t load listening right now. Please try again.';
 
 /**
- * Listening history plus what is playing right now, from whichever source the
- * admin console selected (Spotify or stats.fm).
+ * Listening history plus what is playing right now, from stats.fm.
  *
  * The server caches the snapshot for a minute, so polling here is not an
  * upstream call per visitor: the site talks to the service once a minute. Polling pauses when
@@ -20,12 +19,9 @@ export function useListening(): {
   data: ListeningResponse | null;
   loading: boolean;
   error: string | null;
-  /** Known from the payload, so a failed request still brands the page right. */
-  source: ListeningSource | null;
   refresh: () => void;
 } {
   const [data, setData] = useState<ListeningResponse | null>(null);
-  const [source, setSource] = useState<ListeningSource | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
@@ -37,8 +33,6 @@ export function useListening(): {
       const body = (await response
         .json()
         .catch(() => null)) as ListeningResponse | null;
-      if (mounted.current && body?.source) setSource(body.source);
-
       if (!response.ok) {
         throw new Error(
           body && 'error' in body && body.error ? body.error : UNAVAILABLE,
@@ -83,5 +77,5 @@ export function useListening(): {
 
   const refresh = useCallback(() => setReloadToken((token) => token + 1), []);
 
-  return { data, loading, error, source, refresh };
+  return { data, loading, error, refresh };
 }

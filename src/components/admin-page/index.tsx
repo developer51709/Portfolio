@@ -1,5 +1,5 @@
 import {
-  FormEvent,
+  ComponentType,
   ReactNode,
   useCallback,
   useEffect,
@@ -7,143 +7,88 @@ import {
   useState,
 } from 'react';
 import {
+  FaBars,
   FaChartLine,
-  FaCheck,
+  FaChevronLeft,
+  FaChevronRight,
   FaDiscord,
-  FaKey,
-  FaMusic,
-  FaPlus,
+  FaGlobe,
+  FaSearch,
+  FaShareAlt,
   FaSignOutAlt,
-  FaSpotify,
-  FaTrash,
+  FaTimes,
 } from 'react-icons/fa';
 import {
   AdminSession,
   AdminSettingsResponse,
-  LanyardListResponse,
-  ListeningSource,
   SiteSettings,
 } from '../../interfaces/admin';
+import OverviewPage from './overview';
+import SeoPage from './seo';
+import SitePage from './site';
+import SocialsPage from './socials';
+import type { AdminPageProps, FormState, SettingsPatch } from './types';
+import { ApiError, Banner, api, message } from './ui';
 
-const inputClass =
-  'w-full rounded-xl bg-base-content/5 border border-base-content/10 px-3 py-2 text-sm text-base-content placeholder:text-base-content/30 focus:outline-none focus:border-primary/60';
-
-const labelClass =
-  'block text-[11px] font-medium uppercase tracking-widest text-base-content/40 mb-1.5';
-
-const SOCIAL_LABELS: Record<string, string> = {
-  stackoverflow: 'Stack Overflow',
-  researchgate: 'ResearchGate',
-  bluesky: 'Bluesky',
-  x: 'X',
-  dev: 'DEV',
-  discord: 'Discord',
-  youtube: 'YouTube',
-  linkedin: 'LinkedIn',
-  tiktok: 'TikTok',
-  twitch: 'Twitch',
-};
-
-const socialLabel = (key: string): string =>
-  SOCIAL_LABELS[key] ??
-  key
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/^\w/, (c) => c.toUpperCase());
-
-class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'ApiError';
-  }
+interface PageDefinition {
+  id: string;
+  label: string;
+  blurb: string;
+  icon: ReactNode;
+  component: ComponentType<AdminPageProps>;
 }
 
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    headers: {
-      accept: 'application/json',
-      ...(init?.body ? { 'content-type': 'application/json' } : {}),
-      ...(init?.headers ?? {}),
-    },
-  });
-  const body = (await response.json().catch(() => null)) as {
-    error?: string;
-  } | null;
-  if (!response.ok) {
-    throw new ApiError(
-      response.status,
-      body?.error ?? `Request failed (${response.status})`,
-    );
-  }
-  return body as T;
-}
+/**
+ * The sidebar is this list. A new console page is one entry plus its component:
+ * the shell loads the session and settings once and hands every page the same
+ * props, so pages never repeat the fetch or the save handling.
+ */
+const PAGES: PageDefinition[] = [
+  {
+    id: 'overview',
+    label: 'Overview',
+    blurb: 'Traffic, cache health and what the site is showing right now.',
+    icon: <FaChartLine className="w-4 h-4" />,
+    component: OverviewPage,
+  },
+  {
+    id: 'seo',
+    label: 'SEO',
+    blurb: 'The page title and description people see in search and previews.',
+    icon: <FaSearch className="w-4 h-4" />,
+    component: SeoPage,
+  },
+  {
+    id: 'socials',
+    label: 'Socials',
+    blurb: 'The social links on the site and the keys Lanyard shares.',
+    icon: <FaShareAlt className="w-4 h-4" />,
+    component: SocialsPage,
+  },
+  {
+    id: 'site',
+    label: 'Site',
+    blurb: 'GitHub and Discord identity behind the profile and presence cards.',
+    icon: <FaGlobe className="w-4 h-4" />,
+    component: SitePage,
+  },
+];
 
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : 'Something went wrong';
-
-interface FormState {
-  title: string;
-  description: string;
-  username: string;
-  userId: string;
-  listeningSource: ListeningSource;
-  social: Record<string, string>;
-}
+const DEFAULT_PAGE = PAGES[0].id;
+const SIDEBAR_KEY = 'nyxen.console.sidebar';
 
 const toForm = (settings: SiteSettings): FormState => ({
   title: settings.seo.title,
   description: settings.seo.description,
   username: settings.github.username,
   userId: settings.lanyard.userId,
-  listeningSource: settings.listening.source,
   social: { ...settings.social },
 });
 
-const Banner = ({
-  tone,
-  children,
-}: {
-  tone: 'error' | 'success';
-  children: ReactNode;
-}) => (
-  <div
-    className={`rounded-xl border px-4 py-3 text-sm ${
-      tone === 'error'
-        ? 'border-error/40 bg-error/10 text-error'
-        : 'border-success/40 bg-success/10 text-success'
-    }`}
-  >
-    {children}
-  </div>
-);
-
-const Section = ({
-  icon,
-  title,
-  description,
-  children,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  description: string;
-  children: ReactNode;
-}) => (
-  <section className="card card-body shadow-xl p-5 sm:p-6">
-    <div className="flex items-start gap-3 mb-5">
-      <span className="flex items-center justify-center w-9 h-9 rounded-xl bg-primary/10 text-primary flex-shrink-0">
-        {icon}
-      </span>
-      <div>
-        <h2 className="text-sm font-semibold text-base-content">{title}</h2>
-        <p className="text-xs text-base-content/50 mt-0.5">{description}</p>
-      </div>
-    </div>
-    {children}
-  </section>
-);
+const pageFromHash = (): string => {
+  const id = window.location.hash.replace(/^#/, '');
+  return PAGES.some((page) => page.id === id) ? id : DEFAULT_PAGE;
+};
 
 const SignIn = ({ session }: { session: AdminSession | null }) => {
   const missing = [
@@ -188,6 +133,134 @@ const SignIn = ({ session }: { session: AdminSession | null }) => {
   );
 };
 
+const Sidebar = ({
+  active,
+  collapsed,
+  onNavigate,
+  onToggle,
+  onClose,
+  session,
+  onSignOut,
+}: {
+  active: string;
+  collapsed: boolean;
+  onNavigate: (id: string) => void;
+  onToggle: () => void;
+  onClose?: () => void;
+  session: AdminSession;
+  onSignOut: () => void;
+}) => (
+  <div className="flex h-full flex-col">
+    <div
+      className={`flex items-center gap-2 px-3 py-4 ${
+        collapsed ? 'justify-center' : 'justify-between'
+      }`}
+    >
+      {!collapsed && (
+        <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-base-content/40">
+          Console
+        </span>
+      )}
+      <div className="flex items-center gap-1">
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close menu"
+            className="btn btn-xs btn-ghost rounded-full lg:hidden"
+          >
+            <FaTimes className="w-3.5 h-3.5" />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          className="btn btn-xs btn-ghost rounded-full hidden lg:inline-flex"
+        >
+          {collapsed ? (
+            <FaChevronRight className="w-3 h-3" />
+          ) : (
+            <FaChevronLeft className="w-3 h-3" />
+          )}
+        </button>
+      </div>
+    </div>
+
+    <nav className="flex-1 space-y-1 px-2">
+      {PAGES.map((page) => {
+        const selected = page.id === active;
+        return (
+          <button
+            key={page.id}
+            type="button"
+            onClick={() => onNavigate(page.id)}
+            title={collapsed ? page.label : undefined}
+            aria-current={selected ? 'page' : undefined}
+            className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors ${
+              collapsed ? 'justify-center px-0' : ''
+            } ${
+              selected
+                ? 'bg-primary/15 text-primary font-medium'
+                : 'text-base-content/60 hover:bg-base-content/5 hover:text-base-content'
+            }`}
+          >
+            {page.icon}
+            {!collapsed && <span className="truncate">{page.label}</span>}
+          </button>
+        );
+      })}
+    </nav>
+
+    <div className="border-t border-base-content/10 p-2">
+      <div
+        className={`flex items-center gap-2 rounded-xl px-2 py-2 ${
+          collapsed ? 'justify-center' : ''
+        }`}
+      >
+        {session.user?.avatar ? (
+          <img
+            src={session.user.avatar}
+            alt=""
+            className="w-7 h-7 rounded-full flex-shrink-0"
+          />
+        ) : (
+          <span className="w-7 h-7 rounded-full bg-primary/20 text-primary flex items-center justify-center flex-shrink-0">
+            <FaDiscord className="w-3.5 h-3.5" />
+          </span>
+        )}
+        {!collapsed && (
+          <span className="text-xs text-base-content/80 truncate flex-1">
+            {session.user?.username}
+          </span>
+        )}
+        {!collapsed && (
+          <button
+            type="button"
+            onClick={onSignOut}
+            aria-label="Sign out"
+            title="Sign out"
+            className="btn btn-xs btn-ghost rounded-full text-base-content/50"
+          >
+            <FaSignOutAlt className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+      {collapsed && (
+        <button
+          type="button"
+          onClick={onSignOut}
+          aria-label="Sign out"
+          title="Sign out"
+          className="btn btn-xs btn-ghost rounded-full w-full mt-1 text-base-content/50"
+        >
+          <FaSignOutAlt className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
+  </div>
+);
+
 const AdminPage = () => {
   const [session, setSession] = useState<AdminSession | null>(null);
   const [settings, setSettings] = useState<AdminSettingsResponse | null>(null);
@@ -197,35 +270,16 @@ const AdminPage = () => {
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
-  const [kv, setKv] = useState<LanyardListResponse | null>(null);
-  const [kvError, setKvError] = useState<string | null>(null);
-  const [kvLoading, setKvLoading] = useState(false);
-  const [kvBusy, setKvBusy] = useState<string | null>(null);
-  const [draft, setDraft] = useState({ key: '', value: '' });
-
-  const [spotifyBusy, setSpotifyBusy] = useState(false);
-  const flash = useMemo(
-    () => new URLSearchParams(window.location.search).get('spotify'),
-    [],
+  const [active, setActive] = useState(pageFromHash);
+  const [collapsed, setCollapsed] = useState(
+    () => window.localStorage.getItem(SIDEBAR_KEY) === 'collapsed',
   );
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const loadSettings = useCallback(async () => {
     const data = await api<AdminSettingsResponse>('/api/admin/settings');
     setSettings(data);
     setForm(toForm(data.settings));
-  }, []);
-
-  const loadKv = useCallback(async () => {
-    setKvLoading(true);
-    setKvError(null);
-    try {
-      setKv(await api<LanyardListResponse>('/api/admin/lanyard/kv'));
-    } catch (err) {
-      setKv(null);
-      setKvError(message(err));
-    } finally {
-      setKvLoading(false);
-    }
   }, []);
 
   useEffect(() => {
@@ -247,21 +301,25 @@ const AdminPage = () => {
     };
   }, [loadSettings]);
 
-  // Reload the KV list whenever the configured Discord id changes.
   useEffect(() => {
-    const lanyard = settings?.integrations.lanyard;
-    if (lanyard?.keyConfigured && lanyard.userId) void loadKv();
-  }, [settings, loadKv]);
+    const onHashChange = () => setActive(pageFromHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
-  const signedIn = Boolean(session?.authenticated);
+  const navigate = useCallback((id: string) => {
+    window.location.hash = id;
+    setActive(id);
+    setMenuOpen(false);
+  }, []);
 
-  const socialKeys = useMemo(() => {
-    const configSocial = (CONFIG.social ?? {}) as Record<string, unknown>;
-    const known = Object.keys(settings?.settings.social ?? {});
-    return Object.keys(configSocial).filter(
-      (key) => known.length === 0 || known.includes(key),
-    );
-  }, [settings]);
+  const toggleSidebar = useCallback(() => {
+    setCollapsed((current) => {
+      const next = !current;
+      window.localStorage.setItem(SIDEBAR_KEY, next ? 'collapsed' : 'expanded');
+      return next;
+    });
+  }, []);
 
   const handleExpired = useCallback((err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
@@ -275,49 +333,41 @@ const AdminPage = () => {
     return false;
   }, []);
 
-  const onSave = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!form) return;
-    setSaving(true);
-    setSavedAt(null);
-    setError(null);
-    try {
-      const result = await api<{ settings: SiteSettings }>(
-        '/api/admin/settings',
-        {
-          method: 'PUT',
-          body: JSON.stringify({
-            seo: { title: form.title, description: form.description },
-            github: { username: form.username },
-            lanyard: { userId: form.userId },
-            listening: { source: form.listeningSource },
-            social: form.social,
-          }),
-        },
-      );
-      setSettings((current) =>
-        current
-          ? {
-              ...current,
-              settings: result.settings,
-              integrations: {
-                ...current.integrations,
-                lanyard: {
-                  ...current.integrations.lanyard,
-                  userId: result.settings.lanyard.userId,
+  const save = useCallback(
+    async (patch: SettingsPatch) => {
+      setSaving(true);
+      setSavedAt(null);
+      setError(null);
+      try {
+        const result = await api<{ settings: SiteSettings }>(
+          '/api/admin/settings',
+          { method: 'PUT', body: JSON.stringify(patch) },
+        );
+        setSettings((current) =>
+          current
+            ? {
+                ...current,
+                settings: result.settings,
+                integrations: {
+                  ...current.integrations,
+                  lanyard: {
+                    ...current.integrations.lanyard,
+                    userId: result.settings.lanyard.userId,
+                  },
                 },
-              },
-            }
-          : current,
-      );
-      setForm(toForm(result.settings));
-      setSavedAt(new Date().toLocaleTimeString());
-    } catch (err) {
-      if (!handleExpired(err)) setError(message(err));
-    } finally {
-      setSaving(false);
-    }
-  };
+              }
+            : current,
+        );
+        setForm(toForm(result.settings));
+        setSavedAt(new Date().toLocaleTimeString());
+      } catch (err) {
+        if (!handleExpired(err)) setError(message(err));
+      } finally {
+        setSaving(false);
+      }
+    },
+    [handleExpired],
+  );
 
   const signOut = async () => {
     try {
@@ -332,54 +382,14 @@ const AdminPage = () => {
     setForm(null);
   };
 
-  const saveKv = async (event: FormEvent) => {
-    event.preventDefault();
-    const key = draft.key.trim();
-    if (!key) return;
-    setKvBusy(key);
-    setKvError(null);
-    try {
-      await api(`/api/admin/lanyard/kv/${encodeURIComponent(key)}`, {
-        method: 'PUT',
-        body: JSON.stringify({ value: draft.value }),
-      });
-      setDraft({ key: '', value: '' });
-      await loadKv();
-    } catch (err) {
-      if (!handleExpired(err)) setKvError(message(err));
-    } finally {
-      setKvBusy(null);
-    }
-  };
+  const page = useMemo(
+    () => PAGES.find((entry) => entry.id === active) ?? PAGES[0],
+    [active],
+  );
 
-  const deleteKv = async (key: string) => {
-    if (!window.confirm(`Delete the Lanyard key “${key}”?`)) return;
-    setKvBusy(key);
-    setKvError(null);
-    try {
-      await api(`/api/admin/lanyard/kv/${encodeURIComponent(key)}`, {
-        method: 'DELETE',
-      });
-      await loadKv();
-    } catch (err) {
-      if (!handleExpired(err)) setKvError(message(err));
-    } finally {
-      setKvBusy(null);
-    }
-  };
-
-  const disconnectSpotify = async () => {
-    setSpotifyBusy(true);
-    setError(null);
-    try {
-      await api('/api/admin/spotify/disconnect', { method: 'POST' });
-      await loadSettings();
-    } catch (err) {
-      if (!handleExpired(err)) setError(message(err));
-    } finally {
-      setSpotifyBusy(false);
-    }
-  };
+  const patchForm = useCallback((patch: Partial<FormState>) => {
+    setForm((current) => (current ? { ...current, ...patch } : current));
+  }, []);
 
   if (loading) {
     return (
@@ -391,396 +401,97 @@ const AdminPage = () => {
     );
   }
 
-  if (!signedIn || !session) return <SignIn session={session} />;
+  if (!session?.authenticated) return <SignIn session={session} />;
+  if (!settings || !form) {
+    return (
+      <div className="max-w-6xl mx-auto">
+        <div className="animate-pulse rounded-2xl bg-base-content/10 h-48 w-full" />
+      </div>
+    );
+  }
+
+  const Page = page.component;
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <p className="text-xs uppercase tracking-[0.2em] text-base-content/40 mb-2">
-            Owner only
-          </p>
-          <h1 className="text-2xl sm:text-3xl font-bold text-base-content">
-            Admin console
-          </h1>
-          <p className="text-sm text-base-content/50 mt-1">
-            Site info, Spotify and Lanyard, without a rebuild.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 glass-surface rounded-full pl-1.5 pr-3 py-1.5">
-            {session.user?.avatar ? (
-              <img
-                src={session.user.avatar}
-                alt=""
-                className="w-7 h-7 rounded-full"
-              />
-            ) : (
-              <span className="w-7 h-7 rounded-full bg-primary/20 text-primary flex items-center justify-center">
-                <FaDiscord className="w-3.5 h-3.5" />
-              </span>
-            )}
-            <span className="text-xs text-base-content/80 max-w-[10rem] truncate">
-              {session.user?.username}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={signOut}
-            className="btn btn-sm btn-ghost gap-2 rounded-full text-base-content/60"
-          >
-            <FaSignOutAlt className="w-3.5 h-3.5" /> Sign out
-          </button>
-        </div>
-      </header>
-
-      {flash === 'connected' && (
-        <Banner tone="success">Spotify is connected.</Banner>
-      )}
-      {flash === 'denied' && (
-        <Banner tone="error">Spotify access was denied.</Banner>
-      )}
-      {error && <Banner tone="error">{error}</Banner>}
-
-      <form onSubmit={onSave} className="space-y-6">
-        <Section
-          icon={<FaCheck className="w-4 h-4" />}
-          title="Site info"
-          description="Overrides gitprofile.config.ts at runtime. Empty fields keep the repository value."
+    <div className="max-w-6xl mx-auto">
+      <div className="lg:flex lg:gap-6 lg:items-start">
+        {/* Desktop sidebar: an icon rail once collapsed. */}
+        <aside
+          className={`hidden lg:block sticky top-6 glass-surface rounded-2xl transition-[width] duration-200 ${
+            collapsed ? 'w-16' : 'w-56'
+          }`}
         >
-          <div className="grid gap-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block">
-                <span className={labelClass}>Title</span>
-                <input
-                  className={inputClass}
-                  value={form?.title ?? ''}
-                  maxLength={120}
-                  placeholder={CONFIG.seo?.title ?? ''}
-                  onChange={(event) =>
-                    setForm((current) =>
-                      current
-                        ? { ...current, title: event.target.value }
-                        : current,
-                    )
-                  }
-                />
-                <span className="block text-[11px] text-base-content/30 mt-1 text-right">
-                  {form?.title.length ?? 0}/120
-                </span>
-              </label>
-              <label className="block">
-                <span className={labelClass}>Description</span>
-                <input
-                  className={inputClass}
-                  value={form?.description ?? ''}
-                  maxLength={300}
-                  placeholder={CONFIG.seo?.description ?? ''}
-                  onChange={(event) =>
-                    setForm((current) =>
-                      current
-                        ? { ...current, description: event.target.value }
-                        : current,
-                    )
-                  }
-                />
-                <span className="block text-[11px] text-base-content/30 mt-1 text-right">
-                  {form?.description.length ?? 0}/300
-                </span>
-              </label>
-            </div>
+          <Sidebar
+            active={page.id}
+            collapsed={collapsed}
+            onNavigate={navigate}
+            onToggle={toggleSidebar}
+            session={session}
+            onSignOut={() => void signOut()}
+          />
+        </aside>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block">
-                <span className={labelClass}>GitHub username</span>
-                <input
-                  className={inputClass}
-                  value={form?.username ?? ''}
-                  placeholder={CONFIG.github.username}
-                  onChange={(event) =>
-                    setForm((current) =>
-                      current
-                        ? { ...current, username: event.target.value }
-                        : current,
-                    )
-                  }
-                />
-              </label>
-              <label className="block">
-                <span className={labelClass}>Discord user id (Lanyard)</span>
-                <input
-                  className={inputClass}
-                  value={form?.userId ?? ''}
-                  placeholder={CONFIG.lanyard?.userId ?? ''}
-                  inputMode="numeric"
-                  onChange={(event) =>
-                    setForm((current) =>
-                      current
-                        ? { ...current, userId: event.target.value }
-                        : current,
-                    )
-                  }
-                />
-              </label>
-            </div>
-
-            <div>
-              <p className={labelClass}>Social handles</p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {socialKeys.map((key) => (
-                  <label key={key} className="block">
-                    <span className="block text-[11px] text-base-content/45 mb-1">
-                      {socialLabel(key)}
-                    </span>
-                    <input
-                      className={inputClass}
-                      value={form?.social[key] ?? ''}
-                      placeholder={
-                        ((CONFIG.social ?? {}) as Record<string, string>)[
-                          key
-                        ] ?? ''
-                      }
-                      onChange={(event) =>
-                        setForm((current) =>
-                          current
-                            ? {
-                                ...current,
-                                social: {
-                                  ...current.social,
-                                  [key]: event.target.value,
-                                },
-                              }
-                            : current,
-                        )
-                      }
-                    />
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 pt-1">
-              <button
-                type="submit"
-                className="btn btn-primary btn-sm rounded-full px-5"
-                disabled={saving}
-              >
-                {saving ? 'Saving…' : 'Save changes'}
-              </button>
-              {savedAt && (
-                <span className="text-xs text-success">Saved at {savedAt}</span>
-              )}
-            </div>
-          </div>
-        </Section>
-      </form>
-
-      <Section
-        icon={<FaMusic className="w-4 h-4" />}
-        title="Listening"
-        description="Which source the /listening page shows. Switching replaces the page; it does not connect anything."
-      >
-        <label className="block max-w-xs">
-          <span className={labelClass}>Source</span>
-          <select
-            className={inputClass}
-            value={form?.listeningSource ?? 'spotify'}
-            onChange={(event) =>
-              setForm((current) =>
-                current
-                  ? {
-                      ...current,
-                      listeningSource: event.target.value as ListeningSource,
-                    }
-                  : current,
-              )
-            }
-          >
-            <option value="spotify">Spotify</option>
-            <option value="statsfm">stats.fm</option>
-          </select>
-        </label>
-
-        {form?.listeningSource === 'statsfm' && (
-          <p className="text-xs text-base-content/45 mt-3 flex items-center gap-1.5">
-            <FaChartLine className="w-3 h-3" />
-            Reads the profile in{' '}
-            <code className="text-base-content/60">
-              gitprofile.config.ts
-            </code>{' '}
-            (listening.statsfm.username), so changing it needs a rebuild. The
-            profile has to be public and connected to Spotify there.
-          </p>
-        )}
-      </Section>
-
-      <Section
-        icon={<FaSpotify className="w-4 h-4" />}
-        title="Spotify"
-        description="Powers the listening page when Spotify is the source. The refresh token is stored on the server, never in the browser."
-      >
-        {settings?.integrations.spotify.connected ? (
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-            <div className="flex-1">
-              <p className="text-sm text-base-content">
-                Connected
-                {settings.integrations.spotify.account?.displayName
-                  ? ` as ${settings.integrations.spotify.account.displayName}`
-                  : ''}
-              </p>
-              <p className="text-xs text-base-content/45 mt-1">
-                Recently played and currently playing are read with this
-                account.
-              </p>
-              {settings.integrations.spotify.account?.premium === false && (
-                <p className="text-xs text-warning mt-2">
-                  This is a Spotify Free account. Spotify requires Premium for
-                  the Web API, so live now-playing may stay unavailable until
-                  the account is upgraded.
-                </p>
-              )}
-              {settings.integrations.spotify.account?.premium === true && (
-                <p className="text-xs text-base-content/40 mt-2">
-                  Spotify Premium, so the Web API can read your live playback.
-                </p>
-              )}
-            </div>
+        <div className="flex-1 min-w-0">
+          <header className="flex items-start gap-3 mb-6">
             <button
               type="button"
-              onClick={disconnectSpotify}
-              disabled={spotifyBusy}
-              className="btn btn-sm btn-outline rounded-full self-start"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Open menu"
+              className="btn btn-sm btn-ghost rounded-full lg:hidden"
             >
-              {spotifyBusy ? 'Disconnecting…' : 'Disconnect'}
+              <FaBars className="w-4 h-4" />
             </button>
-          </div>
-        ) : settings?.integrations.spotify.appConfigured ? (
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-            <p className="text-sm text-base-content/60 flex-1">
-              No account connected yet.
-            </p>
-            <a
-              href="/api/admin/spotify/login"
-              className="btn btn-sm btn-primary gap-2 rounded-full self-start"
-            >
-              <FaSpotify className="w-3.5 h-3.5" /> Connect Spotify
-            </a>
-          </div>
-        ) : (
-          <p className="text-xs text-base-content/50">
-            Add <code>SPOTIFY_CLIENT_ID</code> and{' '}
-            <code>SPOTIFY_CLIENT_SECRET</code> to the server environment to
-            connect an account here.
-          </p>
-        )}
-      </Section>
-
-      <Section
-        icon={<FaKey className="w-4 h-4" />}
-        title="Lanyard KV"
-        description="Edits the key-value store Lanyard exposes with your presence."
-      >
-        {!settings?.integrations.lanyard.keyConfigured ? (
-          <p className="text-xs text-base-content/50">
-            Add <code>LANYARD_API_KEY</code> to the server environment (DM the
-            Lanyard bot with <code>/apikey</code>) to manage keys here.
-          </p>
-        ) : !settings.integrations.lanyard.userId ? (
-          <p className="text-xs text-base-content/50">
-            Set your Discord user id above and save, then the keys will load.
-          </p>
-        ) : (
-          <div className="space-y-4">
-            {kvError && <Banner tone="error">{kvError}</Banner>}
-
-            {kvLoading && !kv ? (
-              <div className="animate-pulse rounded-xl bg-base-content/10 h-20 w-full" />
-            ) : kv && kv.keys.length > 0 ? (
-              <div className="space-y-2">
-                {kv.keys.map((entry) => (
-                  <div
-                    key={entry.key}
-                    className="flex items-start gap-3 glass-surface rounded-xl px-3 py-2.5"
-                  >
-                    <code className="text-xs text-primary flex-shrink-0 pt-0.5">
-                      {entry.key}
-                    </code>
-                    <span className="text-xs text-base-content/70 flex-1 break-all whitespace-pre-wrap">
-                      {entry.value || (
-                        <span className="text-base-content/30">(empty)</span>
-                      )}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDraft({ key: entry.key, value: entry.value })
-                      }
-                      className="btn btn-xs btn-ghost rounded-full text-base-content/60 flex-shrink-0"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => deleteKv(entry.key)}
-                      disabled={kvBusy === entry.key}
-                      aria-label={`Delete ${entry.key}`}
-                      className="btn btn-xs btn-ghost rounded-full text-error/80 flex-shrink-0"
-                    >
-                      <FaTrash className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-xs text-base-content/40">
-                No keys yet. Add one below.
+            <div className="min-w-0">
+              <p className="text-xs uppercase tracking-[0.2em] text-base-content/40 mb-1">
+                Admin
               </p>
-            )}
+              <h1 className="text-2xl sm:text-3xl font-bold text-base-content">
+                {page.label}
+              </h1>
+              <p className="text-sm text-base-content/50 mt-1">{page.blurb}</p>
+            </div>
+          </header>
 
-            <form
-              onSubmit={saveKv}
-              className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] items-end"
-            >
-              <label className="block">
-                <span className={labelClass}>Key</span>
-                <input
-                  className={inputClass}
-                  value={draft.key}
-                  placeholder="location"
-                  onChange={(event) =>
-                    setDraft((current) => ({
-                      ...current,
-                      key: event.target.value,
-                    }))
-                  }
-                />
-              </label>
-              <label className="block">
-                <span className={labelClass}>Value</span>
-                <input
-                  className={inputClass}
-                  value={draft.value}
-                  maxLength={30000}
-                  placeholder="United Kingdom"
-                  onChange={(event) =>
-                    setDraft((current) => ({
-                      ...current,
-                      value: event.target.value,
-                    }))
-                  }
-                />
-              </label>
-              <button
-                type="submit"
-                disabled={!draft.key.trim() || Boolean(kvBusy)}
-                className="btn btn-sm btn-primary gap-2 rounded-full"
-              >
-                <FaPlus className="w-3 h-3" /> Save key
-              </button>
-            </form>
+          {error && (
+            <div className="mb-4">
+              <Banner tone="error">{error}</Banner>
+            </div>
+          )}
+
+          <Page
+            form={form}
+            set={patchForm}
+            save={save}
+            saving={saving}
+            savedAt={savedAt}
+            settings={settings}
+            onExpired={handleExpired}
+          />
+        </div>
+      </div>
+
+      {/* Mobile drawer: the same navigation, over the content. */}
+      {menuOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <button
+            type="button"
+            aria-label="Close menu"
+            onClick={() => setMenuOpen(false)}
+            className="absolute inset-0 bg-black/50"
+          />
+          <div className="relative h-full w-64 glass-surface shadow-2xl">
+            <Sidebar
+              active={page.id}
+              collapsed={false}
+              onNavigate={navigate}
+              onToggle={toggleSidebar}
+              onClose={() => setMenuOpen(false)}
+              session={session}
+              onSignOut={() => void signOut()}
+            />
           </div>
-        )}
-      </Section>
+        </div>
+      )}
     </div>
   );
 };

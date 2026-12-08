@@ -144,9 +144,6 @@ const CONFIG = {
    * public and connected to Spotify on stats.fm.
    */
   listening: {
-    // Which service the page starts on; the admin console can switch it at
-    // runtime without a rebuild.
-    source: 'statsfm' as 'spotify' | 'statsfm',
     statsfm: {
       username: 'nyxenwastaken',
     },

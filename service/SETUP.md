@@ -80,8 +80,7 @@ nyxen status
 | `PORT`                                        | Local port, default `8787`                     |
 | `DATA_DIR`                                    | Persistent cache, default `/var/lib/nyxen`     |
 | `GITHUB_TOKEN`                                | GitHub stats, contributions and cards          |
-| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | Spotify profile + listening page               |
-| `SPOTIFY_REFRESH_TOKEN`                       | Listening page (recently played/now playing)   |
+| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | Spotify profile card                           |
 | `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`   | Twitch profile                                 |
 | `OXAPAY_MERCHANT_API_KEY` / `OXAPAY_SANDBOX`  | Sponsor checkout                               |
 | `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | Admin sign-in (`/admin`)                       |
@@ -95,39 +94,11 @@ Keep this file root-owned (`chmod 600 .env`); the service reads it via
 
 ### Listening page
 
-The `/listening` page reads recently played tracks and the current track, which
-Spotify only exposes to the account itself. Once the client id and secret are
-in `.env`, create the account authorization:
-
-```bash
-npm run spotify:auth                    # opens an authorize URL, listens on 127.0.0.1:8888
-npm run spotify:auth -- --write         # …and writes SPOTIFY_REFRESH_TOKEN into .env
-nyxen service restart
-```
-
-The redirect URI (`http://127.0.0.1:8888/callback` by default) must be listed on
-the Spotify app under Dashboard → Edit settings → Redirect URIs. On a headless
-VM either forward the port (`ssh -L 8888:127.0.0.1:8888 user@vm`) or approve,
-copy the `code` parameter from the URL you land on, and run
-`npm run spotify:auth -- --code <code> --write`.
-
-Spotify requires a Premium account for the Web API, so a free account is a
-normal failure, not a bug. `/api/spotify-listening` reports why it cannot show
-anything in a `reason` field — `premium` for Spotify's `403 PREMIUM_REQUIRED`,
-`scope` when the authorization never granted `user-read-recently-played`, `auth`
-when the token itself was rejected — and logs the cause; the public page only
-says listening is unavailable. The admin console reads the account's `product`
-(through the `user-read-private` scope) and says whether the connection is
-Premium or Free.
-
-### stats.fm mode
-
-`/admin` → Listening switches the page between Spotify and stats.fm. stats.fm
-reads a public profile, so it needs no key, no registered application and no
-Premium account: the recent streams, the track that is playing with its real
-position (so the page gets a progress bar), and an artist chart derived from those
-recent plays rather than its top-list endpoint, whose play counts are a paid
-feature.
+The `/listening` page reads a public stats.fm profile: no key, no registered
+application and no Premium account of ours. It uses the recent streams, the track
+that is playing with its real position (so the page gets a progress bar), and an
+artist chart derived from those recent plays rather than stats.fm's top-list
+endpoint, whose play counts are a paid feature.
 
 The username is `listening.statsfm.username` in `gitprofile.config.ts`, so
 changing it takes a rebuild and a service restart. The profile has to be public
@@ -135,9 +106,6 @@ and connected to Spotify on stats.fm, since stats.fm holds that authorization. A
 paused player is normal and simply shows no current track, and a username stats.fm
 does not know is reported as `reason: "not-found"` in the log; the page itself
 only says listening is unavailable.
-
-Settings saved while the site used Last.fm, then ListenBrainz, are migrated on
-read: either stored source is treated as `statsfm`, because it replaced them.
 
 stats.fm rate limits callers and answers `429` with `Retry-After`, so the server
 keeps to one call per second and pauses when it gets a 429 or repeated failures.
@@ -147,9 +115,19 @@ polling costs a couple of calls a minute however many people are looking.
 
 ### Admin console
 
-`/admin` is a private console for the site owner: site settings, Lanyard KV and
-the Spotify connection. Access is a Discord OAuth login whose account id must
-equal `ADMIN_DISCORD_ID`.
+`/admin` is a private console for the site owner, split into pages behind a
+collapsible sidebar:
+
+- **Overview** — uptime, API request counts, cache hit rate and what the site is
+  showing right now.
+- **SEO** — the page title and description.
+- **Socials** — the social links and the Lanyard KV store.
+- **Site** — the GitHub username and the Discord id behind the presence card.
+
+A new page is one entry in the sidebar registry in
+`src/components/admin-page/index.tsx` plus its component.
+
+Access is a Discord OAuth login whose account id must equal `ADMIN_DISCORD_ID`.
 
 1. Discord Developer Portal → your application → OAuth2 → Redirects, add
    `https://nyxen.dev/api/admin/callback` (and
@@ -165,9 +143,6 @@ What it writes:
   app, which merges them over `gitprofile.config.ts` at boot; clearing a field
   falls back to the repository config. Page titles and the description apply in
   the browser immediately, while crawler metadata still comes from the build.
-- `DATA_DIR/secrets.json` (mode 0600, never served) — the Spotify refresh token
-  stored when you connect an account from the page. The listening route prefers
-  it over `SPOTIFY_REFRESH_TOKEN`, so the page works without editing `.env`.
 - Lanyard KV changes go straight to Lanyard with `LANYARD_API_KEY`; the key is
   never sent to the browser.
 

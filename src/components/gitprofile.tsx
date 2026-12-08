@@ -34,7 +34,7 @@ import LegalPage, { PRIVACY_DOC, TERMS_DOC } from './legal-page';
  * Multi-page GitProfile shell. Routes:
  *   ''           -> Home (profile, Discord presence, GitHub stats, tech stack)
  *   projects     -> GitHub projects grid
- *   listening    -> Spotify or stats.fm, per the admin console
+ *   listening    -> stats.fm
  *   commissions  -> Commission pricing page
  *   sponsor      -> OxaPay donation popup, overlaid on the current page
  *   terms        -> Commission terms of service
@@ -296,7 +296,6 @@ const GitProfile = ({ config }: { config: Config }) => {
 
             {pageRoute === 'listening' && (
               <ListeningPage
-                source={sanitizedConfig.listening.source}
                 profileUrl={
                   sanitizedConfig.social.spotify
                     ? `https://open.spotify.com/user/${sanitizedConfig.social.spotify}`
