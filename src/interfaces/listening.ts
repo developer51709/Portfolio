@@ -1,4 +1,4 @@
-/** Shape of `GET /api/spotify-listening` (see server/routes/spotify-listening.ts). */
+/** Shape of `GET /api/listening` (see server/routes/listening.ts). */
 
 export interface ListeningTrack {
   id: string | null;
@@ -41,7 +41,8 @@ export interface NowPlaying extends ListeningTrack {
 /**
  * Machine-readable cause of an unavailable page. `premium` is Spotify's plan
  * requirement (403 PREMIUM_REQUIRED), `scope` a permission the authorization
- * never granted — they need different fixes, so they are never conflated.
+ * never granted, `not-found` a username Last.fm does not know — they need
+ * different fixes, so they are never conflated.
  */
 export type ListeningReason =
   | 'premium'
@@ -49,14 +50,21 @@ export type ListeningReason =
   | 'auth'
   | 'rate-limit'
   | 'unavailable'
-  | 'not-configured';
+  | 'not-configured'
+  | 'not-found';
+
+/** Which service answered; the page branches on this for labels and icons. */
+export type ListeningSource = 'spotify' | 'lastfm';
 
 export interface ListeningResponse {
   connected: boolean;
+  source: ListeningSource;
   error?: string;
   reason?: ListeningReason;
   /** Set when only now-playing is blocked; history and stats still load. */
-  nowPlayingIssue?: Exclude<ListeningReason, 'not-configured'>;
+  nowPlayingIssue?: Exclude<ListeningReason, 'not-configured' | 'not-found'>;
+  /** Where the "Profile" button should point, when the source has one. */
+  profileUrl?: string;
   nowPlaying: NowPlaying | null;
   lastPlayed: ListeningPlay | null;
   history: ListeningPlay[];

@@ -42,10 +42,17 @@ export const SOCIAL_KEYS = [
 
 export type SocialKey = (typeof SOCIAL_KEYS)[number];
 
+export type ListeningSource = 'spotify' | 'lastfm';
+
 export interface SiteSettings {
   seo: { title: string; description: string };
   github: { username: string };
   lanyard: { userId: string };
+  /**
+   * Which source `/listening` shows. `lastfmUsername` is the scrobbling
+   * account; the API key itself stays in the environment, never here.
+   */
+  listening: { source: ListeningSource; lastfmUsername: string };
   social: Record<SocialKey, string>;
   updatedAt: string | null;
 }
@@ -72,6 +79,7 @@ const defaults = (): SiteSettings => ({
   seo: { title: '', description: '' },
   github: { username: '' },
   lanyard: { userId: '' },
+  listening: { source: 'spotify', lastfmUsername: '' },
   social: emptySocial(),
   updatedAt: null,
 });
@@ -92,6 +100,7 @@ export async function readSettings(dataDir: string): Promise<SiteSettings> {
   return {
     ...defaults(),
     ...stored,
+    listening: { ...defaults().listening, ...stored.listening },
     social: { ...emptySocial(), ...stored.social },
   };
 }
@@ -111,7 +120,7 @@ export async function updateSettings(
     throw new HttpError(400, 'A settings object is required');
   }
   const input = patch as Record<string, unknown>;
-  const known = ['seo', 'github', 'lanyard', 'social'];
+  const known = ['seo', 'github', 'lanyard', 'listening', 'social'];
   for (const key of Object.keys(input)) {
     if (!known.includes(key))
       throw new HttpError(400, `Unknown setting: ${key}`);
@@ -123,6 +132,7 @@ export async function updateSettings(
       seo: { ...current.seo },
       github: { ...current.github },
       lanyard: { ...current.lanyard },
+      listening: { ...current.listening },
       social: { ...current.social },
       updatedAt: new Date().toISOString(),
     };
@@ -157,6 +167,33 @@ export async function updateSettings(
         throw new HttpError(400, 'lanyard.userId must be a Discord snowflake');
       }
       next.lanyard.userId = value;
+    }
+
+    const listening = input.listening;
+    if (listening !== undefined) {
+      if (!listening || typeof listening !== 'object') {
+        throw new HttpError(400, 'listening must be an object');
+      }
+      const { source, lastfmUsername } = listening as Record<string, unknown>;
+      if (source !== undefined) {
+        if (source !== 'spotify' && source !== 'lastfm') {
+          throw new HttpError(
+            400,
+            'listening.source must be spotify or lastfm',
+          );
+        }
+        next.listening.source = source;
+      }
+      if (lastfmUsername !== undefined) {
+        const value = trim(lastfmUsername, 64, 'listening.lastfmUsername');
+        if (value && !/^[A-Za-z0-9_.-]+$/.test(value)) {
+          throw new HttpError(
+            400,
+            'listening.lastfmUsername is not a valid Last.fm username',
+          );
+        }
+        next.listening.lastfmUsername = value;
+      }
     }
 
     const social = input.social;

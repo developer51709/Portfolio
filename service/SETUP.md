@@ -120,6 +120,19 @@ says listening is unavailable. The admin console reads the account's `product`
 (through the `user-read-private` scope) and says whether the connection is
 Premium or Free.
 
+### Last.fm mode
+
+`/admin` → Listening switches the page between Spotify and Last.fm. In Last.fm
+mode the same page reads scrobbles instead: recent tracks, the one currently
+playing and a 7 day artist chart. Save a username there (or set
+`LASTFM_USERNAME` as the default) and create a key at
+<https://www.last.fm/api/account/create> for `LASTFM_API_KEY`.
+
+Last.fm publishes no playback progress or track durations, so the progress bar
+and the "listened" totals are omitted rather than shown as zero. A username
+Last.fm does not know is reported as `reason: "not-found"` on the API and in the
+server log; the page itself only says listening is unavailable.
+
 Without the token the page still renders and says listening is not connected;
 `/health` and the server log are unaffected.
 

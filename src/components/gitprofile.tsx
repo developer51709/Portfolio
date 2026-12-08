@@ -34,7 +34,7 @@ import LegalPage, { PRIVACY_DOC, TERMS_DOC } from './legal-page';
  * Multi-page GitProfile shell. Routes:
  *   ''           -> Home (profile, Discord presence, GitHub stats, tech stack)
  *   projects     -> GitHub projects grid
- *   listening    -> Spotify listening history and live stats
+ *   listening    -> Spotify or Last.fm listening, per the admin console
  *   commissions  -> Commission pricing page
  *   sponsor      -> OxaPay donation popup, overlaid on the current page
  *   terms        -> Commission terms of service

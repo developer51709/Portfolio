@@ -16,9 +16,9 @@ import cards from './routes/cards.ts';
 import createInvoice from './routes/create-invoice.ts';
 import githubContributions from './routes/github-contributions.ts';
 import githubStats from './routes/github-stats.ts';
+import { listening } from './routes/listening.ts';
 import { siteSettings } from './routes/site-settings.ts';
 import socialProfile from './routes/social-profile.ts';
-import { spotifyListening } from './routes/spotify-listening.ts';
 import spotifyUser from './routes/spotify-user.ts';
 import { StaticFiles } from './static.ts';
 
@@ -60,9 +60,8 @@ export function createApp(config: Config): App {
   });
   api.get('/api/github-stats', githubStats, { ttlSeconds: 15 * 60 });
   api.get('/api/social-profile', socialProfile, { ttlSeconds: 2 * 60 });
-  api.get('/api/spotify-listening', spotifyListening(config), {
-    ttlSeconds: 20,
-  });
+  // Spotify or Last.fm, depending on the listening mode in the site settings.
+  api.get('/api/listening', listening(config), { ttlSeconds: 20 });
   api.get('/api/spotify-user', spotifyUser, { ttlSeconds: 30 * 60 });
   api.post('/api/create-invoice', createInvoice, { ttlSeconds: 0 });
 

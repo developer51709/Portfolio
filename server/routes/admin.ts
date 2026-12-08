@@ -278,6 +278,15 @@ export function createAdminRoutes(config: Config): AdminRoutes {
             keyConfigured: Boolean(lanyardKey()),
             userId: lanyardTarget(settings, user.id),
           },
+          lastfm: {
+            // The key never leaves the server; the console only says whether
+            // Last.fm mode can work at all.
+            keyConfigured: Boolean(process.env.LASTFM_API_KEY),
+            username:
+              settings.listening.lastfmUsername ||
+              process.env.LASTFM_USERNAME ||
+              '',
+          },
           spotify: {
             appConfigured: Boolean(spotifyApp()),
             connected: Boolean(

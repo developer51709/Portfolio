@@ -10,6 +10,8 @@ import {
   FaCheck,
   FaDiscord,
   FaKey,
+  FaLastfm,
+  FaMusic,
   FaPlus,
   FaSignOutAlt,
   FaSpotify,
@@ -19,6 +21,7 @@ import {
   AdminSession,
   AdminSettingsResponse,
   LanyardListResponse,
+  ListeningSource,
   SiteSettings,
 } from '../../interfaces/admin';
 
@@ -86,6 +89,8 @@ interface FormState {
   description: string;
   username: string;
   userId: string;
+  listeningSource: ListeningSource;
+  lastfmUsername: string;
   social: Record<string, string>;
 }
 
@@ -94,6 +99,8 @@ const toForm = (settings: SiteSettings): FormState => ({
   description: settings.seo.description,
   username: settings.github.username,
   userId: settings.lanyard.userId,
+  listeningSource: settings.listening.source,
+  lastfmUsername: settings.listening.lastfmUsername,
   social: { ...settings.social },
 });
 
@@ -285,6 +292,10 @@ const AdminPage = () => {
             seo: { title: form.title, description: form.description },
             github: { username: form.username },
             lanyard: { userId: form.userId },
+            listening: {
+              source: form.listeningSource,
+              lastfmUsername: form.lastfmUsername,
+            },
             social: form.social,
           }),
         },
@@ -570,9 +581,69 @@ const AdminPage = () => {
       </form>
 
       <Section
+        icon={<FaMusic className="w-4 h-4" />}
+        title="Listening"
+        description="Which source the /listening page shows. Switching replaces the page; it does not connect anything."
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block">
+            <span className={labelClass}>Source</span>
+            <select
+              className={inputClass}
+              value={form?.listeningSource ?? 'spotify'}
+              onChange={(event) =>
+                setForm((current) =>
+                  current
+                    ? {
+                        ...current,
+                        listeningSource: event.target.value as ListeningSource,
+                      }
+                    : current,
+                )
+              }
+            >
+              <option value="spotify">Spotify</option>
+              <option value="lastfm">Last.fm</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className={labelClass}>Last.fm username</span>
+            <input
+              className={inputClass}
+              value={form?.lastfmUsername ?? ''}
+              maxLength={64}
+              placeholder={settings?.integrations.lastfm.username || 'username'}
+              onChange={(event) =>
+                setForm((current) =>
+                  current
+                    ? { ...current, lastfmUsername: event.target.value }
+                    : current,
+                )
+              }
+            />
+          </label>
+        </div>
+
+        {form?.listeningSource === 'lastfm' &&
+          (settings?.integrations.lastfm.keyConfigured ? (
+            <p className="text-xs text-base-content/45 mt-3 flex items-center gap-1.5">
+              <FaLastfm className="w-3 h-3" />
+              Scrobbles come from Last.fm; save the username, then the page
+              switches once the change is saved.
+            </p>
+          ) : (
+            <p className="text-xs text-warning mt-3">
+              Add <code>LASTFM_API_KEY</code> to the server environment (from
+              last.fm/api/account/create) to read scrobbles. Until then the page
+              says listening is unavailable.
+            </p>
+          ))}
+      </Section>
+
+      <Section
         icon={<FaSpotify className="w-4 h-4" />}
         title="Spotify"
-        description="Powers the listening page. The refresh token is stored on the server, never in the browser."
+        description="Powers the listening page when Spotify is the source. The refresh token is stored on the server, never in the browser."
       >
         {settings?.integrations.spotify.connected ? (
           <div className="flex flex-col sm:flex-row sm:items-center gap-4">

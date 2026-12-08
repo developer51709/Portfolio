@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ListeningResponse } from '../interfaces/spotify-listening';
+import { ListeningResponse } from '../interfaces/listening';
 
 /** How often the page asks for a fresh snapshot while it is on screen. */
 const POLL_INTERVAL = 20_000;
@@ -8,14 +8,15 @@ const POLL_INTERVAL = 20_000;
 const UNAVAILABLE = 'Couldn’t load listening right now. Please try again.';
 
 /**
- * Listening history plus what is playing right now.
+ * Listening history plus what is playing right now, from whichever source the
+ * admin console selected (Spotify or Last.fm).
  *
  * The server caches the snapshot for 20 seconds, so polling here is one Spotify
  * call per interval for the whole site, not one per visitor. Polling pauses when
  * the tab is hidden and resumes with an immediate fetch when it comes back, so a
  * background tab costs nothing.
  */
-export function useSpotifyListening(): {
+export function useListening(): {
   data: ListeningResponse | null;
   loading: boolean;
   error: string | null;
@@ -29,7 +30,7 @@ export function useSpotifyListening(): {
 
   const load = useCallback(async (signal: AbortSignal) => {
     try {
-      const response = await fetch('/api/spotify-listening', { signal });
+      const response = await fetch('/api/listening', { signal });
       const body = (await response
         .json()
         .catch(() => null)) as ListeningResponse | null;

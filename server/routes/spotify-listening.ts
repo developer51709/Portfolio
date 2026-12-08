@@ -20,11 +20,16 @@ import {
   getUserToken,
   type SpotifyProblem,
 } from '../services/spotify.ts';
+import {
+  buildStats,
+  notConnected,
+  type ListeningPayload,
+  type ListeningPlay,
+  type ListeningTrack,
+} from './listening-types.ts';
 
 const API = 'https://api.spotify.com/v1';
 const HISTORY_LIMIT = 50;
-const TOP_LIMIT = 8;
-const RECENT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 interface SpotifyImage {
   url?: string;
@@ -56,65 +61,6 @@ interface PlayingSnapshot {
   item?: SpotifyTrack | null;
 }
 
-export interface ListeningTrack {
-  id: string | null;
-  title: string;
-  artists: string[];
-  album: string;
-  albumArt: string | null;
-  url: string | null;
-  durationMs: number;
-}
-
-export interface ListeningPlay extends ListeningTrack {
-  playedAt: string;
-}
-
-export interface ListeningArtist {
-  name: string;
-  plays: number;
-  minutes: number;
-  albumArt: string | null;
-}
-
-export type ListeningReason = SpotifyProblem | 'not-configured';
-
-export interface ListeningPayload {
-  connected: boolean;
-  /** A visitor-safe sentence to show when listening is unavailable. */
-  error?: string;
-  /**
-   * Machine-readable cause, so the owner's console can tell a Premium account
-   * apart from an authorization missing a scope. Never rendered verbatim.
-   */
-  reason?: ListeningReason;
-  /**
-   * Set when only live now-playing is blocked (Premium plan or a missing
-   * scope); history and statistics are still populated in that case.
-   */
-  nowPlayingIssue?: SpotifyProblem;
-  nowPlaying:
-    | (ListeningTrack & {
-        isPlaying: boolean;
-        progressMs: number;
-        fetchedAt: string;
-      })
-    | null;
-  lastPlayed: ListeningPlay | null;
-  history: ListeningPlay[];
-  stats: {
-    plays: number;
-    minutes: number;
-    uniqueTracks: number;
-    uniqueArtists: number;
-    windowHours: number;
-    last24h: { plays: number; minutes: number };
-    topArtists: ListeningArtist[];
-    topTracks: Array<ListeningTrack & { plays: number }>;
-  };
-  fetchedAt: string;
-}
-
 /**
  * Volunteers on the public page can act on none of this: whether the server has
  * credentials or when the owner last reconnected is not their business, so the
@@ -130,25 +76,6 @@ const PREMIUM = 'Live listening isn’t available right now. Check back soon.';
  */
 const copyFor = (problem: SpotifyProblem): string =>
   problem === 'premium' ? PREMIUM : UNAVAILABLE;
-
-const notConnected = (
-  error: string,
-  reason: SpotifyProblem | 'not-configured',
-): Response =>
-  json({
-    connected: false,
-    reason,
-    error,
-    nowPlaying: null,
-    lastPlayed: null,
-    history: [],
-    stats: null,
-  });
-
-const round = (value: number, places = 1): number => {
-  const factor = 10 ** places;
-  return Math.round(value * factor) / factor;
-};
 
 /** The smallest album image is crisp enough at card size and loads fastest. */
 function smallestImage(images: SpotifyImage[] | undefined): string | null {
@@ -168,80 +95,6 @@ function toTrack(track: SpotifyTrack | undefined): ListeningTrack | null {
     albumArt: smallestImage(track.album?.images),
     url: track.external_urls?.spotify ?? null,
     durationMs: Math.max(0, Number(track.duration_ms ?? 0)),
-  };
-}
-
-function buildStats(history: ListeningPlay[]): ListeningPayload['stats'] {
-  const artistPlays = new Map<
-    string,
-    { plays: number; minutes: number; art: string | null }
-  >();
-  const trackPlays = new Map<
-    string,
-    { track: ListeningTrack; plays: number }
-  >();
-  const tracks = new Set<string>();
-  const artists = new Set<string>();
-  let durationMs = 0;
-  let recentPlays = 0;
-  let recentMs = 0;
-  const since = Date.now() - RECENT_WINDOW_MS;
-
-  for (const play of history) {
-    durationMs += play.durationMs;
-    tracks.add(play.id ?? `${play.title}:${play.artists.join(',')}`);
-    const playedAt = Date.parse(play.playedAt);
-    if (Number.isFinite(playedAt) && playedAt >= since) {
-      recentPlays += 1;
-      recentMs += play.durationMs;
-    }
-
-    for (const name of play.artists) {
-      artists.add(name);
-      const entry = artistPlays.get(name) ?? {
-        plays: 0,
-        minutes: 0,
-        art: null,
-      };
-      entry.plays += 1;
-      entry.minutes += play.durationMs / 60_000;
-      entry.art ??= play.albumArt;
-      artistPlays.set(name, entry);
-    }
-
-    const key = play.id ?? `${play.title}:${play.artists.join(',')}`;
-    const trackEntry = trackPlays.get(key) ?? { track: play, plays: 0 };
-    trackEntry.plays += 1;
-    trackPlays.set(key, trackEntry);
-  }
-
-  const oldest = history.reduce((min, play) => {
-    const at = Date.parse(play.playedAt);
-    return Number.isFinite(at) && at < min ? at : min;
-  }, Number.POSITIVE_INFINITY);
-
-  return {
-    plays: history.length,
-    minutes: round(durationMs / 60_000),
-    uniqueTracks: tracks.size,
-    uniqueArtists: artists.size,
-    windowHours: Number.isFinite(oldest)
-      ? round((Date.now() - oldest) / 3_600_000)
-      : 0,
-    last24h: { plays: recentPlays, minutes: round(recentMs / 60_000) },
-    topArtists: [...artistPlays.entries()]
-      .map(([name, entry]) => ({
-        name,
-        plays: entry.plays,
-        minutes: round(entry.minutes),
-        albumArt: entry.art,
-      }))
-      .sort((a, b) => b.plays - a.plays || b.minutes - a.minutes)
-      .slice(0, TOP_LIMIT),
-    topTracks: [...trackPlays.values()]
-      .sort((a, b) => b.plays - a.plays)
-      .slice(0, TOP_LIMIT)
-      .map((entry) => ({ ...entry.track, plays: entry.plays })),
   };
 }
 
@@ -280,13 +133,13 @@ export function spotifyListening(config: Config) {
       console.warn(
         'spotify-listening: SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET are not set',
       );
-      return notConnected(UNAVAILABLE, 'not-configured');
+      return notConnected('spotify', UNAVAILABLE, 'not-configured');
     }
     if (!refreshToken) {
       console.warn(
         'spotify-listening: no Spotify refresh token; connect from /admin',
       );
-      return notConnected(UNAVAILABLE, 'not-configured');
+      return notConnected('spotify', UNAVAILABLE, 'not-configured');
     }
 
     try {
@@ -295,7 +148,7 @@ export function spotifyListening(config: Config) {
         console.warn(
           'spotify-listening: Spotify rejected the stored authorization; reconnect from /admin',
         );
-        return notConnected(UNAVAILABLE, 'auth');
+        return notConnected('spotify', UNAVAILABLE, 'auth');
       }
 
       const [recent, playing] = await Promise.all([
@@ -310,7 +163,7 @@ export function spotifyListening(config: Config) {
         console.warn(
           'spotify-listening: Spotify rejected the access token; reconnect from /admin',
         );
-        return notConnected(UNAVAILABLE, 'auth');
+        return notConnected('spotify', UNAVAILABLE, 'auth');
       }
       if (recent.problem) {
         // Distinguish a plan problem from a missing permission for the owner:
@@ -318,7 +171,7 @@ export function spotifyListening(config: Config) {
         console.warn(
           `spotify-listening: recently-played is blocked (${recent.problem}, HTTP ${recent.status})`,
         );
-        return notConnected(copyFor(recent.problem), recent.problem);
+        return notConnected('spotify', copyFor(recent.problem), recent.problem);
       }
       if (playing.problem) {
         // History and statistics are unaffected, so the page keeps them.
@@ -338,6 +191,7 @@ export function spotifyListening(config: Config) {
       const current = toTrack(playing.body?.item ?? undefined);
       const payload: ListeningPayload = {
         connected: true,
+        source: 'spotify',
         nowPlaying: current
           ? {
               ...current,

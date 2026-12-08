@@ -1,15 +1,38 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
-import { FaMusic, FaPlay, FaSpotify } from 'react-icons/fa';
+import { FaLastfm, FaMusic, FaPlay, FaSpotify } from 'react-icons/fa';
 import {
   ListeningArtist,
   ListeningPlay,
   ListeningTrack,
   NowPlaying,
-} from '../../interfaces/spotify-listening';
-import { useSpotifyListening } from '../../hooks/useSpotifyListening';
+  ListeningSource,
+} from '../../interfaces/listening';
+import { useListening } from '../../hooks/useListening';
 
 const RECENT_LIMIT = 20;
+
+/**
+ * Per-source wording. The data shape is shared, so the only thing that differs
+ * is how the page introduces itself and what the "Profile" button opens.
+ */
+const BRANDS: Record<
+  ListeningSource,
+  { name: string; blurb: string; icon: typeof FaSpotify; empty: string }
+> = {
+  spotify: {
+    name: 'Spotify',
+    blurb: 'Recent tracks, live now-playing and the numbers behind them.',
+    icon: FaSpotify,
+    empty: 'Spotify has no recent plays to show.',
+  },
+  lastfm: {
+    name: 'Last.fm',
+    blurb: 'Recent scrobbles, what’s playing now and the numbers behind them.',
+    icon: FaLastfm,
+    empty: 'Nothing scrobbled yet.',
+  },
+};
 
 const clock = (ms: number): string => {
   const total = Math.max(0, Math.floor(ms / 1000));
@@ -96,7 +119,14 @@ const TrackLine = ({
   );
 };
 
-const NowPlayingCard = ({ track }: { track: NowPlaying }) => {
+const NowPlayingCard = ({
+  track,
+  source,
+}: {
+  track: NowPlaying;
+  source: ListeningSource;
+}) => {
+  const Brand = BRANDS[source];
   // The server snapshot carries progress at fetch time; count forward locally
   // so the elapsed time and bar move between polls.
   const [now, setNow] = useState(() => Date.now());
@@ -136,7 +166,7 @@ const NowPlayingCard = ({ track }: { track: NowPlaying }) => {
   return (
     <div className="card card-body shadow-xl p-5 sm:p-6">
       <div className="flex items-center gap-2 mb-4 text-xs uppercase tracking-widest text-base-content/40">
-        <FaSpotify className="text-success w-4 h-4" />
+        <Brand.icon className="text-success w-4 h-4" />
         {track.isPlaying ? 'Playing now' : 'Paused'}
         {track.isPlaying && (
           <span className="ml-auto flex items-center gap-1.5 text-success normal-case tracking-normal">
@@ -161,16 +191,21 @@ const NowPlayingCard = ({ track }: { track: NowPlaying }) => {
             title
           )}
 
-          <div className="progress mt-3 w-full">
-            <div
-              className="h-full rounded-full bg-success transition-[width] duration-1000 ease-linear"
-              style={{ width: `${percent}%` }}
-            />
-          </div>
-          <div className="spotify-clock mt-1.5 flex justify-between text-[11px] text-base-content/40">
-            <span>{clock(elapsed)}</span>
-            <span>{clock(track.durationMs)}</span>
-          </div>
+          {/* Last.fm reports no length or position, so no bar rather than a lie. */}
+          {track.durationMs > 0 && (
+            <>
+              <div className="progress mt-3 w-full">
+                <div
+                  className="h-full rounded-full bg-success transition-[width] duration-1000 ease-linear"
+                  style={{ width: `${percent}%` }}
+                />
+              </div>
+              <div className="spotify-clock mt-1.5 flex justify-between text-[11px] text-base-content/40">
+                <span>{clock(elapsed)}</span>
+                <span>{clock(track.durationMs)}</span>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -249,7 +284,11 @@ const ArtistRow = ({
 );
 
 const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
-  const { data, loading, error, refresh } = useSpotifyListening();
+  const { data, loading, error, refresh } = useListening();
+  const brand = BRANDS[data?.source ?? 'spotify'];
+  // Last.fm has no durations, so "minutes listened" would always read 0.
+  const durationKnown = data?.source === 'spotify';
+  const profile = data?.profileUrl ?? profileUrl;
 
   const stats = data?.stats ?? null;
   const recent = useMemo(
@@ -264,20 +303,18 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
       <header className="mb-8 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
           <p className="text-xs uppercase tracking-[0.2em] text-base-content/40 mb-2">
-            Spotify
+            {brand.name}
           </p>
           <h1 className="text-2xl sm:text-3xl font-bold text-base-content flex items-center gap-3">
-            <FaSpotify className="text-success" />
+            <brand.icon className="text-success" />
             Listening
           </h1>
-          <p className="text-sm text-base-content/50 mt-2">
-            Recent tracks, live now-playing and the numbers behind them.
-          </p>
+          <p className="text-sm text-base-content/50 mt-2">{brand.blurb}</p>
         </div>
         <div className="flex items-center gap-2">
-          {profileUrl && (
+          {profile && (
             <a
-              href={profileUrl}
+              href={profile}
               target="_blank"
               rel="noreferrer"
               className="btn btn-sm btn-outline gap-2 rounded-full"
@@ -327,7 +364,7 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
       {!loading && !error && data && !data.connected && (
         <div className="card card-body shadow-xl p-6">
           <div className="flex items-center gap-2 text-base-content mb-2">
-            <FaSpotify className="text-success" />
+            <brand.icon className="text-success" />
             <h2 className="font-semibold">Listening is offline</h2>
           </div>
           <p className="text-sm text-base-content/60 leading-relaxed">
@@ -349,7 +386,10 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-1 space-y-6">
               {data.nowPlaying ? (
-                <NowPlayingCard track={data.nowPlaying} />
+                <NowPlayingCard
+                  track={data.nowPlaying}
+                  source={brand.name === 'Last.fm' ? 'lastfm' : data.source}
+                />
               ) : data.lastPlayed ? (
                 <LastPlayedCard play={data.lastPlayed} />
               ) : (
@@ -370,16 +410,24 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
                     plays
                   </span>
                 </p>
-                <p className="text-xs text-base-content/50 mt-1">
-                  {listeningTime(data.stats?.last24h.minutes ?? 0).value}{' '}
-                  {listeningTime(data.stats?.last24h.minutes ?? 0).unit} of
-                  music
-                </p>
+                {durationKnown && (
+                  <p className="text-xs text-base-content/50 mt-1">
+                    {listeningTime(data.stats?.last24h.minutes ?? 0).value}{' '}
+                    {listeningTime(data.stats?.last24h.minutes ?? 0).unit} of
+                    music
+                  </p>
+                )}
               </div>
             </div>
 
             <div className="lg:col-span-2 grid grid-cols-2 gap-4 content-start">
-              <StatTile label="Listened" value={time.value} unit={time.unit} />
+              {durationKnown && (
+                <StatTile
+                  label="Listened"
+                  value={time.value}
+                  unit={time.unit}
+                />
+              )}
               <StatTile
                 label="Plays"
                 value={String(stats?.plays ?? 0)}
@@ -455,9 +503,7 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
                   />
                 ))
               ) : (
-                <p className="text-xs text-base-content/40">
-                  Spotify has no recent plays to show.
-                </p>
+                <p className="text-xs text-base-content/40">{brand.empty}</p>
               )}
             </div>
           </section>

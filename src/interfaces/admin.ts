@@ -21,10 +21,13 @@ export interface AdminSession {
   };
 }
 
+export type ListeningSource = 'spotify' | 'lastfm';
+
 export interface SiteSettings {
   seo: { title: string; description: string };
   github: { username: string };
   lanyard: { userId: string };
+  listening: { source: ListeningSource; lastfmUsername: string };
   social: Record<string, string>;
   updatedAt: string | null;
 }
@@ -33,6 +36,10 @@ export interface AdminIntegrations {
   lanyard: {
     keyConfigured: boolean;
     userId: string;
+  };
+  lastfm: {
+    keyConfigured: boolean;
+    username: string;
   };
   spotify: {
     appConfigured: boolean;
