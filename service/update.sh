@@ -66,8 +66,11 @@ fi
 nyxen_report
 
 was_running=0
+was_failed=0
 if nyxen_service_running; then
     was_running=1
+elif nyxen_service_failed; then
+    was_failed=1
 fi
 
 if [ "$do_pull" -eq 1 ] && [ "${NYXEN_DRY_RUN:-0}" != "1" ]; then
@@ -84,6 +87,12 @@ if [ "$do_build" -eq 1 ] && [ "${NYXEN_DRY_RUN:-0}" != "1" ]; then
     nyxen_build
 fi
 
+# Leftover from the Vercel-style layout; the server no longer reads it.
+if [ -d "$NYXEN_WORKDIR/dist-api" ] && [ "${NYXEN_DRY_RUN:-0}" != "1" ]; then
+    say "Removing the unused dist-api/ bundle"
+    nyxen_remove "$NYXEN_WORKDIR/dist-api" || warn "could not remove $NYXEN_WORKDIR/dist-api"
+fi
+
 nyxen_install_unit
 nyxen_install_cli
 nyxen_reload
@@ -98,6 +107,14 @@ if [ "$was_running" -eq 1 ] && [ "$restart_service" -eq 1 ]; then
         note "Restarted Nyxen with the new definition and build."
     else
         warn "restart failed; check 'nyxen service logs'"
+    fi
+elif [ "$was_failed" -eq 1 ] && [ "$restart_service" -eq 1 ]; then
+    # Failed, not stopped by hand: bring it back on the new build.
+    say "Starting the service, which had failed"
+    if "$NYXEN_BIN_DIR/nyxen" service start; then
+        note "Started Nyxen with the new definition and build."
+    else
+        warn "start failed; check 'nyxen service logs'"
     fi
 else
     note "Nyxen was not running, so it was not restarted."

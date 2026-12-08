@@ -139,7 +139,11 @@ is now the only copy.
 ## Troubleshooting
 
 - **Service exits immediately** — `nyxen service logs`; usually a missing
-  `dist/index.html` (run `nyxen build`) or a port already in use.
+  `dist-server/server.mjs` or `dist/index.html` (run `nyxen build`) or a port
+  already in use.
+- **The site went down after a pull** — the installed unit still started the old
+  entry point. `nyxen update` rebuilds and re-renders the unit, and starts the
+  service when systemd left it in the failed state.
 - **`/commissions` 404s** — the host must be running the new build; check
   `curl -sI http://127.0.0.1:8787/commissions`.
 - **API 502** — the server logs the failing route; usually a missing credential

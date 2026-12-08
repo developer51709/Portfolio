@@ -298,7 +298,8 @@ cmd_start() {
         fail "the Nyxen service is already running; stop it first with 'nyxen service stop'"
     fi
     [ -x "$NYXEN_NODE" ] || fail "$NYXEN_NODE is missing; re-run service/update.sh"
-    [ -f "$NYXEN_WORKDIR/dist-server/server.mjs" ] || fail "$NYXEN_WORKDIR/dist-server/server.mjs not found"
+    [ -f "$NYXEN_WORKDIR/dist-server/server.mjs" ] \
+        || fail "$NYXEN_WORKDIR/dist-server/server.mjs not found; run 'nyxen build' first"
     [ -f "$NYXEN_WORKDIR/dist/index.html" ] || fail "dist/index.html is missing; run 'nyxen build' first"
     cd "$NYXEN_WORKDIR" || fail "cannot enter $NYXEN_WORKDIR"
     if [ -f "$NYXEN_ENV_FILE" ]; then

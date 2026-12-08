@@ -10,7 +10,11 @@ SERVICE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SERVICE_DIR/.." && pwd)"
 UNIT_FILENAME="nyxen.service"
 CLI_TEMPLATE="$SERVICE_DIR/cli/bin/nyxen"
+# Runtime entry the unit and the CLI start, and the source it is built from.
+# gather() checks the source, so a fresh checkout that has never been built can
+# still run setup/update (which build it) instead of dying on a missing artifact.
 HOST_ENTRY="dist-server/server.mjs"
+SERVER_SOURCE="server/index.ts"
 
 if [ -t 2 ] && [ -z "${NO_COLOR:-}" ]; then
     C_BOLD=$'\033[1m'
@@ -91,8 +95,8 @@ nyxen_gather() {
     NYXEN_OWNER=""
     NYXEN_GROUP=""
 
-    [ -f "$NYXEN_WORKDIR/$HOST_ENTRY" ] \
-        || die "$NYXEN_WORKDIR/$HOST_ENTRY not found; run this script from the Nyxen repository"
+    [ -f "$NYXEN_WORKDIR/$SERVER_SOURCE" ] \
+        || die "$NYXEN_WORKDIR/$SERVER_SOURCE not found; run this script from the Nyxen repository"
 
     NYXEN_MODE="$(nyxen_detect_mode)"
     NYXEN_NODE="$(nyxen_detect_node)" || die "no node binary found; install Node.js 20 or later"
@@ -269,6 +273,13 @@ nyxen_service_running() {
             ;;
         *) return 1 ;;
     esac
+}
+
+# A failed unit was meant to be running and is not: an update should bring it
+# back, unlike a service somebody stopped on purpose.
+nyxen_service_failed() {
+    [ "$NYXEN_MODE" = "systemd" ] || return 1
+    nyxen_systemd is-failed --quiet "$NYXEN_UNIT_NAME" 2>/dev/null
 }
 
 # Build the site and the bundled server that serves it.
