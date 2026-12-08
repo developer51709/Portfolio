@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import { FaChartLine, FaMusic, FaPlay } from 'react-icons/fa';
 import {
+  ListeningAlbum,
   ListeningArtist,
+  ListeningMonth,
   ListeningPlay,
   ListeningTrack,
   NowPlaying,
@@ -13,10 +15,14 @@ const RECENT_LIMIT = 20;
 
 const BRAND = {
   name: 'stats.fm',
-  blurb: 'Recent streams, what’s playing now and the numbers behind them.',
+  blurb:
+    'Every stream stats.fm has, the all-time top lists and what’s playing now.',
   icon: FaChartLine,
   empty: 'Nothing streamed yet.',
 };
+
+const formatCount = (value: number): string =>
+  Math.max(0, value).toLocaleString();
 
 const clock = (ms: number): string => {
   const total = Math.max(0, Math.floor(ms / 1000));
@@ -27,7 +33,16 @@ const clock = (ms: number): string => {
 
 /** Listening time reads better as hours once there is more than one. */
 const listeningTime = (minutes: number): { value: string; unit: string } => {
-  if (minutes >= 60) return { value: (minutes / 60).toFixed(1), unit: 'hours' };
+  if (minutes >= 60) {
+    const hours = minutes / 60;
+    return {
+      value: hours.toLocaleString(undefined, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      }),
+      unit: 'hours',
+    };
+  }
   return { value: String(Math.round(minutes)), unit: 'minutes' };
 };
 
@@ -36,6 +51,20 @@ const ago = (iso: string): string => {
   if (!Number.isFinite(at)) return '';
   return formatDistanceToNow(at, { addSuffix: true });
 };
+
+const monthName = (month: string): string =>
+  new Date(`${month}-01T00:00:00Z`).toLocaleDateString(undefined, {
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+
+const monthTick = (month: string): string =>
+  new Date(`${month}-01T00:00:00Z`).toLocaleDateString(undefined, {
+    month: 'short',
+    year: '2-digit',
+    timeZone: 'UTC',
+  });
 
 const Skeleton = ({ className = '' }: { className?: string }) => (
   <div className={`animate-pulse rounded-lg bg-base-content/10 ${className}`} />
@@ -247,34 +276,137 @@ const ArtistRow = ({
       <div className="flex items-baseline justify-between gap-2">
         <p className="text-sm text-base-content truncate">{artist.name}</p>
         <span className="text-xs text-base-content/40 flex-shrink-0">
-          {artist.plays} {artist.plays === 1 ? 'play' : 'plays'}
+          {artist.plays != null
+            ? `${formatCount(artist.plays)} ${artist.plays === 1 ? 'play' : 'plays'}`
+            : `#${artist.rank}`}
         </span>
       </div>
-      <div className="progress mt-1.5 h-1.5 w-full">
-        <div
-          className="h-full rounded-full bg-primary"
-          style={{ width: `${max > 0 ? (artist.plays / max) * 100 : 0}%` }}
-        />
-      </div>
+      {artist.plays != null && max > 0 && (
+        <div className="progress mt-1.5 h-1.5 w-full">
+          <div
+            className="h-full rounded-full bg-primary"
+            style={{ width: `${(artist.plays / max) * 100}%` }}
+          />
+        </div>
+      )}
     </div>
   </div>
 );
 
+const AlbumRow = ({ album }: { album: ListeningAlbum }) => {
+  const body = (
+    <>
+      <Artwork src={album.albumArt} alt={album.name} size="w-11 h-11" />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm text-base-content truncate" title={album.name}>
+          {album.name}
+        </p>
+        <p className="text-xs text-base-content/50 truncate">
+          {album.artists.join(', ') || 'Unknown artist'}
+        </p>
+      </div>
+      <span className="text-xs text-base-content/40 tabular-nums flex-shrink-0">
+        {album.plays != null
+          ? `${formatCount(album.plays)} ${album.plays === 1 ? 'play' : 'plays'}`
+          : `#${album.rank}`}
+      </span>
+    </>
+  );
+
+  return album.url ? (
+    <a
+      href={album.url}
+      target="_blank"
+      rel="noreferrer"
+      className="flex items-center gap-3 rounded-xl px-2 py-2 -mx-2 hover:bg-base-content/5 transition-colors"
+    >
+      {body}
+    </a>
+  ) : (
+    <div className="flex items-center gap-3 px-2 py-2 -mx-2">{body}</div>
+  );
+};
+
+const MonthlyChart = ({ months }: { months: ListeningMonth[] }) => {
+  const max = Math.max(...months.map((month) => month.plays), 1);
+  const total = months.reduce((sum, month) => sum + month.plays, 0);
+  // About six labels, so they stay readable on a phone instead of one per
+  // narrow bar, where every tick would be cut to its first letter.
+  const labelStep = Math.max(1, Math.ceil(months.length / 6));
+
+  return (
+    <section className="card card-body shadow-xl p-5 sm:p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 mb-5">
+        <h2 className="text-sm font-semibold text-base-content">
+          Listening by month
+        </h2>
+        <span className="text-xs text-base-content/40">
+          {months.length} months · {formatCount(total)} plays
+        </span>
+      </div>
+
+      <div
+        className="flex h-40 items-end gap-1"
+        role="img"
+        aria-label="Play counts for every month in the listening history"
+      >
+        {months.map((month) => {
+          const time = listeningTime(month.minutes);
+          return (
+            <div
+              key={month.month}
+              className="group flex h-full min-w-0 flex-1 flex-col justify-end"
+              title={`${monthName(month.month)}: ${formatCount(month.plays)} plays · ${time.value} ${time.unit}`}
+            >
+              <span
+                className="w-full rounded-t-[3px] bg-primary/55 transition-colors group-hover:bg-primary"
+                style={{
+                  height: `${Math.max(2, (month.plays / max) * 100)}%`,
+                }}
+              />
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="mt-2 flex gap-1" aria-hidden="true">
+        {months.map((month, index) => (
+          <span
+            key={month.month}
+            className="min-w-0 flex-1 overflow-visible whitespace-nowrap text-center text-[9px] text-base-content/35"
+          >
+            {index === 0 ||
+            index === months.length - 1 ||
+            index % labelStep === 0
+              ? monthTick(month.month)
+              : ''}
+          </span>
+        ))}
+      </div>
+    </section>
+  );
+};
+
 const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
   const { data, loading, error, refresh } = useListening();
   const brand = BRAND;
-  // Only show listening time when the source actually provided durations
-  // rather than printing a permanent zero.
-  const durationKnown = (data?.stats?.minutes ?? 0) > 0;
   const profile = data?.profileUrl ?? profileUrl;
 
   const stats = data?.stats ?? null;
+  const lifetime = stats?.lifetime === true;
   const recent = useMemo(
     () => (data?.history ?? []).slice(0, RECENT_LIMIT),
     [data?.history],
   );
-  const artistMax = stats?.topArtists[0]?.plays ?? 0;
+  const artistMax = Math.max(
+    0,
+    ...(stats?.topArtists ?? []).map((artist) => artist.plays ?? 0),
+  );
   const time = listeningTime(stats?.minutes ?? 0);
+  const rangeLabel =
+    stats?.spanStart && stats?.spanEnd
+      ? `${monthName(stats.spanStart.slice(0, 7))} – ${monthName(stats.spanEnd.slice(0, 7))}`
+      : null;
 
   return (
     <div className="max-w-5xl mx-auto">
@@ -380,46 +512,109 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
                   Last 24 hours
                 </p>
                 <p className="text-2xl font-bold text-base-content">
-                  {data.stats?.last24h.plays ?? 0}{' '}
+                  {formatCount(stats?.last24h.plays ?? 0)}{' '}
                   <span className="text-sm font-normal text-base-content/50">
                     plays
                   </span>
                 </p>
-                {durationKnown && (
+                {(stats?.last24h.minutes ?? 0) > 0 && (
                   <p className="text-xs text-base-content/50 mt-1">
-                    {listeningTime(data.stats?.last24h.minutes ?? 0).value}{' '}
-                    {listeningTime(data.stats?.last24h.minutes ?? 0).unit} of
-                    music
+                    {listeningTime(stats?.last24h.minutes ?? 0).value}{' '}
+                    {listeningTime(stats?.last24h.minutes ?? 0).unit} of music
                   </p>
                 )}
               </div>
             </div>
 
-            <div className="lg:col-span-2 grid grid-cols-2 gap-4 content-start">
-              {durationKnown && (
-                <StatTile
-                  label="Listened"
-                  value={time.value}
-                  unit={time.unit}
-                />
+            <div className="lg:col-span-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+                <p className="text-[11px] uppercase tracking-widest text-base-content/40">
+                  {lifetime ? 'Lifetime listening' : 'Recent listening'}
+                </p>
+                {rangeLabel && (
+                  <span className="text-xs text-base-content/40">
+                    {rangeLabel}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 content-start">
+                {lifetime ? (
+                  <>
+                    <StatTile
+                      label="Listened"
+                      value={time.value}
+                      unit={time.unit}
+                    />
+                    <StatTile
+                      label="Plays"
+                      value={formatCount(stats?.plays ?? 0)}
+                      unit="all time"
+                    />
+                    <StatTile
+                      label="Artists"
+                      value={formatCount(stats?.uniqueArtists ?? 0)}
+                      unit="unique"
+                    />
+                    <StatTile
+                      label="Tracks"
+                      value={formatCount(stats?.uniqueTracks ?? 0)}
+                      unit="unique"
+                    />
+                    <StatTile
+                      label="Albums"
+                      value={formatCount(stats?.uniqueAlbums ?? 0)}
+                      unit="unique"
+                    />
+                    <StatTile
+                      label="Per day"
+                      value={String(stats?.averagePerDay.plays ?? 0)}
+                      unit="plays on average"
+                    />
+                  </>
+                ) : (
+                  <>
+                    <StatTile
+                      label="Listened"
+                      value={time.value}
+                      unit={time.unit}
+                    />
+                    <StatTile
+                      label="Plays"
+                      value={formatCount(stats?.plays ?? 0)}
+                      unit={`over ${stats?.windowHours ?? 0} hours`}
+                    />
+                    <StatTile
+                      label="Artists"
+                      value={formatCount(stats?.uniqueArtists ?? 0)}
+                      unit="unique"
+                    />
+                    <StatTile
+                      label="Tracks"
+                      value={formatCount(stats?.uniqueTracks ?? 0)}
+                      unit="unique"
+                    />
+                  </>
+                )}
+              </div>
+
+              {lifetime ? (
+                <p className="mt-3 text-xs text-base-content/40">
+                  {formatCount(stats?.activeDays ?? 0)} active days across{' '}
+                  {formatCount(stats?.days ?? 0)} tracked days
+                </p>
+              ) : (
+                <p className="mt-3 text-xs text-base-content/40">
+                  stats.fm lifetime stats are unavailable, so these numbers
+                  cover the latest streams.
+                </p>
               )}
-              <StatTile
-                label="Plays"
-                value={String(stats?.plays ?? 0)}
-                unit={`over ${stats?.windowHours ?? 0} hours`}
-              />
-              <StatTile
-                label="Artists"
-                value={String(stats?.uniqueArtists ?? 0)}
-                unit="unique"
-              />
-              <StatTile
-                label="Tracks"
-                value={String(stats?.uniqueTracks ?? 0)}
-                unit="unique"
-              />
             </div>
           </div>
+
+          {lifetime && stats?.months.length ? (
+            <MonthlyChart months={stats.months} />
+          ) : null}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <section className="card card-body shadow-xl p-5 sm:p-6">
@@ -430,13 +625,17 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
                 {stats?.topArtists.length ? (
                   stats.topArtists.map((artist) => (
                     <ArtistRow
-                      key={artist.name}
+                      key={`${artist.rank}-${artist.name}`}
                       artist={artist}
                       max={artistMax}
                     />
                   ))
                 ) : (
-                  <p className="text-xs text-base-content/40">No plays yet.</p>
+                  <p className="text-xs text-base-content/40">
+                    {stats?.plays
+                      ? 'Top artists are unavailable right now.'
+                      : 'No plays yet.'}
+                  </p>
                 )}
               </div>
             </section>
@@ -447,19 +646,40 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
               </h2>
               <div className="space-y-1">
                 {stats?.topTracks.length ? (
-                  stats.topTracks.map((track, index) => (
+                  stats.topTracks.map((track) => (
                     <TrackLine
-                      key={`${track.id ?? track.title}-${index}`}
+                      key={`${track.rank}-${track.id ?? track.title}`}
                       track={track}
-                      meta={`${track.plays}×`}
+                      meta={
+                        track.plays != null
+                          ? `${formatCount(track.plays)}×`
+                          : `#${track.rank}`
+                      }
                     />
                   ))
                 ) : (
-                  <p className="text-xs text-base-content/40">No plays yet.</p>
+                  <p className="text-xs text-base-content/40">
+                    {stats?.plays
+                      ? 'Top tracks are unavailable right now.'
+                      : 'No plays yet.'}
+                  </p>
                 )}
               </div>
             </section>
           </div>
+
+          {stats?.topAlbums.length ? (
+            <section className="card card-body shadow-xl p-5 sm:p-6">
+              <h2 className="text-sm font-semibold text-base-content mb-4">
+                Top albums
+              </h2>
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                {stats.topAlbums.map((album) => (
+                  <AlbumRow key={`${album.rank}-${album.name}`} album={album} />
+                ))}
+              </div>
+            </section>
+          ) : null}
 
           <section className="card card-body shadow-xl p-5 sm:p-6">
             <div className="flex items-baseline justify-between mb-4">

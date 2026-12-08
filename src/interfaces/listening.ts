@@ -15,21 +15,50 @@ export interface ListeningPlay extends ListeningTrack {
 }
 
 export interface ListeningArtist {
+  rank: number;
   name: string;
-  plays: number;
-  minutes: number;
+  /** Null when stats.fm withholds play counts behind its paid tier. */
+  plays: number | null;
+  minutes: number | null;
   albumArt: string | null;
 }
 
+export interface ListeningAlbum {
+  rank: number;
+  name: string;
+  artists: string[];
+  albumArt: string | null;
+  url: string | null;
+  plays: number | null;
+  minutes: number | null;
+}
+
+export interface ListeningMonth {
+  /** `YYYY-MM` */
+  month: string;
+  plays: number;
+  minutes: number;
+}
+
 export interface ListeningStats {
+  /** True when the numbers come from stats.fm's lifetime endpoints. */
+  lifetime: boolean;
+  spanStart: string | null;
+  spanEnd: string | null;
+  days: number;
+  activeDays: number;
   plays: number;
   minutes: number;
   uniqueTracks: number;
   uniqueArtists: number;
+  uniqueAlbums: number;
+  averagePerDay: { plays: number; minutes: number };
   windowHours: number;
   last24h: { plays: number; minutes: number };
   topArtists: ListeningArtist[];
-  topTracks: Array<ListeningTrack & { plays: number }>;
+  topTracks: Array<ListeningTrack & { rank: number; plays: number | null }>;
+  topAlbums: ListeningAlbum[];
+  months: ListeningMonth[];
 }
 
 export interface NowPlaying extends ListeningTrack {
