@@ -5,6 +5,7 @@ import {
   AiOutlineShoppingCart,
 } from 'react-icons/ai';
 import { FaHeart } from 'react-icons/fa';
+import { routeHref } from '../../hooks/usePathRoute';
 
 export type PageRoute =
   | ''
@@ -31,18 +32,21 @@ export const NAV_ITEMS: { label: string; route: PageRoute; icon: ReactNode }[] =
 
 interface PageLayoutProps {
   route: PageRoute;
-  onNavigate: (route: PageRoute) => void;
   children: ReactNode;
 }
 
-const PageLayout = ({ route, onNavigate, children }: PageLayoutProps) => (
+const PageLayout = ({ route, children }: PageLayoutProps) => (
   <>
     <nav className="sticky top-0 z-40 flex justify-center px-4 pt-4">
       <div className="glass-btn rounded-full shadow-lg flex items-center gap-1 p-1.5">
         {NAV_ITEMS.map((item) => (
-          <button
+          // A real href keeps the nav shareable and middle-clickable; the
+          // router intercepts a plain left click through `data-route`.
+          <a
             key={item.route}
-            onClick={() => onNavigate(item.route)}
+            href={routeHref(item.route)}
+            data-route={item.route}
+            aria-current={route === item.route ? 'page' : undefined}
             className={`btn btn-sm btn-ghost gap-2 rounded-full normal-case ${
               route === item.route
                 ? 'bg-primary text-primary-content hover:bg-primary'
@@ -51,7 +55,7 @@ const PageLayout = ({ route, onNavigate, children }: PageLayoutProps) => (
           >
             {item.icon}
             <span className="hidden sm:inline">{item.label}</span>
-          </button>
+          </a>
         ))}
       </div>
     </nav>
@@ -60,11 +64,19 @@ const PageLayout = ({ route, onNavigate, children }: PageLayoutProps) => (
     </div>
     <footer className="relative z-10 text-center pb-10 text-base-content/40 text-xs">
       <div className="flex items-center justify-center gap-4 mb-2">
-        <a href="#/terms" className="link link-hover">
+        <a
+          href={routeHref('terms')}
+          data-route="terms"
+          className="link link-hover"
+        >
           Terms of Service
         </a>
         <span className="text-base-content/20">·</span>
-        <a href="#/privacy" className="link link-hover">
+        <a
+          href={routeHref('privacy')}
+          data-route="privacy"
+          className="link link-hover"
+        >
           Privacy Policy
         </a>
       </div>

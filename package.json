@@ -19,7 +19,9 @@
     "lint:fix": "eslint . --fix --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
     "prettier": "prettier --check \"./**/*.{js,jsx,ts,tsx,css,md,json}\"",
     "prettier:fix": "prettier --write \"./**/*.{js,jsx,ts,tsx,css,md,json}\"",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "host": "node host/server.mjs",
+    "build:api": "node scripts/build-api.mjs"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",
@@ -38,6 +40,7 @@
     "@vitejs/plugin-react": "^4.4.1",
     "axios": "^1.10.0",
     "date-fns": "^4.1.0",
+    "esbuild": "^0.28.2",
     "eslint": "^8.57.0",
     "eslint-config-prettier": "^10.1.5",
     "eslint-plugin-prettier": "^5.1.3",

@@ -20,7 +20,7 @@ import ProjectsPage from './projects-page';
 import SponsorCard from './sponsor-card';
 import ThreeBackground from './three-background';
 import PageLayout, { PageRoute, SponsorButton } from './page-layout';
-import { useHashRoute } from '../hooks/useHashRoute';
+import { usePathRoute } from '../hooks/usePathRoute';
 import { useGithubStats } from '../hooks/useGithubStats';
 import GithubStatsCard from './github-stats-card';
 import TechStack from './tech-stack';
@@ -56,7 +56,7 @@ const GitProfile = ({ config }: { config: Config }) => {
   const [loading, setLoading] = useState<boolean>(false);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [githubProjects, setGithubProjects] = useState<GithubProject[]>([]);
-  const [route, navigate] = useHashRoute();
+  const [route, navigate] = usePathRoute();
   const [sponsorOpenState, setSponsorOpenState] = useState<boolean>(false);
   const {
     data: statsData,
@@ -192,13 +192,13 @@ const GitProfile = ({ config }: { config: Config }) => {
     }
   };
 
-  // Unknown hashes (e.g. old #/articles links) fall back to the home page.
+  // Unknown paths (e.g. old /articles links) fall back to the home page.
   const validRoute: PageRoute = KNOWN_ROUTES.includes(route as PageRoute)
     ? (route as PageRoute)
     : '';
 
   // The popup is UI state, not a route: opening it must not disturb the page
-  // behind it (no unmount, no scroll reset). #/sponsor is still honoured as a
+  // behind it (no unmount, no scroll reset). /sponsor is still honoured as a
   // deep link, rendered over the home page.
   const pageRoute: PageRoute = validRoute === 'sponsor' ? '' : validRoute;
   const sponsorOpen = sponsorOpenState || validRoute === 'sponsor';
@@ -217,8 +217,8 @@ const GitProfile = ({ config }: { config: Config }) => {
     }
 
     const dismiss = () => setSponsorOpenState(false);
-    window.addEventListener('hashchange', dismiss);
-    return () => window.removeEventListener('hashchange', dismiss);
+    window.addEventListener('popstate', dismiss);
+    return () => window.removeEventListener('popstate', dismiss);
   }, [sponsorOpen]);
 
   return (
@@ -241,7 +241,7 @@ const GitProfile = ({ config }: { config: Config }) => {
             />
           )}
 
-          <PageLayout route={pageRoute} onNavigate={(r) => navigate(r)}>
+          <PageLayout route={pageRoute}>
             {pageRoute === '' && (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="col-span-1 grid grid-cols-1 gap-6 content-start">

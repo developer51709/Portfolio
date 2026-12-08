@@ -39,7 +39,7 @@ interface SponsorCardProps {
 /**
  * Sponsor popup — lets visitors donate crypto via OxaPay without leaving the
  * page they were on. It opens over the current route (deep-linkable at
- * #/sponsor) and can be dismissed with the close button, the backdrop, or Esc.
+ * /sponsor) and can be dismissed with the close button, the backdrop, or Esc.
  *
  * The popup does not simply appear: it starts as the floating Sponsor button's
  * geometry and expands into the card (the shared `usePopupMorph` FLIP), while

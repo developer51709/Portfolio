@@ -14,6 +14,7 @@ import {
   FaServer,
 } from 'react-icons/fa';
 import { SanitizedSocial } from '../../interfaces/sanitized-config';
+import { routeHref } from '../../hooks/usePathRoute';
 
 interface CommissionTier {
   icon: ReactNode;
@@ -291,11 +292,19 @@ const CommissionsPage = ({ social, discordId }: CommissionsPageProps) => {
           </li>
           <li>
             Every project includes a written agreement up front — read the{' '}
-            <a href="#/terms" className="link link-hover text-primary">
+            <a
+              href={routeHref('terms')}
+              data-route="terms"
+              className="link link-hover text-primary"
+            >
               Terms of Service
             </a>{' '}
             and{' '}
-            <a href="#/privacy" className="link link-hover text-primary">
+            <a
+              href={routeHref('privacy')}
+              data-route="privacy"
+              className="link link-hover text-primary"
+            >
               Privacy Policy
             </a>
             .

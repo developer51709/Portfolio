@@ -1,0 +1,29 @@
+# Template: service/setup.sh and service/update.sh render @PLACEHOLDER@ values
+# into this file, add User=/Group= for system-level units, and install the
+# result as nyxen.service. Do not copy it to /etc/systemd/system by hand.
+[Unit]
+Description=Nyxen portfolio site and API
+Documentation=file://@NYXEN_WORKDIR@/service/SETUP.md
+# Without Wants=, network-online.target is only ordered against, never pulled
+# in, so the host can boot before DNS and the upstream APIs are reachable.
+Wants=network-online.target
+After=network-online.target
+# A host that keeps dying right after starting has a problem retrying cannot
+# fix — usually the port is taken by a stale process. Give up and say so.
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=@NYXEN_WORKDIR@
+EnvironmentFile=-@NYXEN_ENV_FILE@
+Environment=NODE_ENV=production
+# Quoted so a Node path containing spaces still starts.
+ExecStart="@NYXEN_NODE@" host/server.mjs
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+[Install]
+WantedBy=@NYXEN_WANTED_BY@

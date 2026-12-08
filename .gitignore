@@ -25,3 +25,7 @@ dist-ssr
 /freebuff-sites-build/
 
 /sites/.wrangler/
+
+# VM host
+.env
+/dist-api/

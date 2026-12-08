@@ -1,0 +1,707 @@
+#!/usr/bin/env bash
+# nyxen — run the Nyxen site and control its service, config and Cloudflare tunnel.
+#
+# This is a template: service/setup.sh and service/update.sh fill in the values
+# below and install the result on PATH. Edit this file (not the installed copy)
+# and re-run service/update.sh. Run unrendered from the repository it only
+# reports an unknown mode.
+set -uo pipefail
+
+NYXEN_MODE="@NYXEN_MODE@"
+NYXEN_SCOPE="@NYXEN_SCOPE@"
+NYXEN_UNIT="@NYXEN_UNIT_NAME@"
+NYXEN_UNIT_PATH="@NYXEN_UNIT_PATH@"
+NYXEN_WORKDIR="@NYXEN_WORKDIR@"
+NYXEN_NODE="@NYXEN_NODE@"
+NYXEN_ENV_FILE="@NYXEN_ENV_FILE@"
+NYXEN_STATE_DIR="@NYXEN_STATE_DIR@"
+NYXEN_DATA_DIR="@NYXEN_DATA_DIR@"
+
+NYXEN_PID_FILE="$NYXEN_STATE_DIR/nyxen.pid"
+NYXEN_LOG_FILE="$NYXEN_STATE_DIR/nyxen.log"
+TUNNEL_SERVICE="nyxen-tunnel.service"
+TUNNEL_DEFAULT_PORT="8787"
+
+usage() {
+    cat <<'EOF'
+Usage: nyxen <command> [args]
+
+  help                 Show this help
+  start                Run the site and API in the foreground (Ctrl+C stops it)
+  build                Install dependencies and rebuild dist/ and dist-api/
+  update               Pull, rebuild, refresh the service definition and restart
+  edit-env             Open the server's .env file in $EDITOR
+  status               Show service state and the local health check
+
+Service (the site running in the background):
+  service start        Start the service
+  service stop         Stop it
+  service restart      Restart it
+  service status       Show whether it is running
+  service logs         Follow the service log
+  service enable       Start it automatically at boot
+  service disable      Stop starting it automatically at boot
+  service edit         Open the service definition in an editor
+  service mode         Show how this install is supervised
+
+Cloudflare tunnel:
+  tunnel setup         Install cloudflared and create the tunnel service
+  tunnel dev           Run a temporary quick tunnel to the site's local port
+  tunnel start         Start the tunnel service
+  tunnel status        Show tunnel, token and service status
+  tunnel restart       Restart the tunnel service
+  tunnel test [url]    Check the site and APIs answer locally and through the tunnel
+EOF
+}
+
+usage_service() {
+    cat <<'EOF'
+Usage: nyxen service <command>
+
+  start | stop | restart | status | logs | enable | disable | edit | mode
+EOF
+}
+
+usage_tunnel() {
+    cat <<'EOF'
+Usage: nyxen tunnel <command>
+
+  setup      Install cloudflared and create the tunnel service (interactive)
+  dev        Run a temporary quick tunnel to the site's local port
+  start      Start the tunnel service
+  status     Show tunnel, token and service status
+  restart    Restart the tunnel service
+  test       Check the site and APIs locally and through the tunnel URL
+             (uses PUBLIC_URL from .env unless a URL is given)
+EOF
+}
+
+fail() {
+    echo "error: $*" >&2
+    exit 1
+}
+
+note() {
+    echo "    $*"
+}
+
+as_root() {
+    if [ "$(id -u)" -eq 0 ]; then
+        "$@"
+    elif command -v sudo >/dev/null 2>&1; then
+        sudo "$@"
+    else
+        return 1
+    fi
+}
+
+# Install a file, creating its directory and escalating through sudo only
+# when the destination needs it.
+install_file() {
+    local src="$1" dest="$2" perm="$3" dir
+    dir="$(dirname "$dest")"
+    if [ ! -d "$dir" ]; then
+        mkdir -p "$dir" 2>/dev/null || as_root mkdir -p "$dir" || return 1
+    fi
+    if install -m "$perm" "$src" "$dest" 2>/dev/null; then
+        return 0
+    fi
+    as_root install -D -m "$perm" "$src" "$dest"
+}
+
+# --------------------------------------------------------------------------
+# Service management
+# --------------------------------------------------------------------------
+
+systemd() {
+    if [ "$NYXEN_SCOPE" = "user" ]; then
+        systemctl --user "$@"
+    else
+        as_root systemctl "$@"
+    fi
+}
+
+service_running() {
+    case "$NYXEN_MODE" in
+        systemd) systemd is-active --quiet "$NYXEN_UNIT" ;;
+        process)
+            [ -f "$NYXEN_PID_FILE" ] \
+                && kill -0 "$(cat "$NYXEN_PID_FILE" 2>/dev/null)" 2>/dev/null
+            ;;
+        *) return 1 ;;
+    esac
+}
+
+service_start() {
+    case "$NYXEN_MODE" in
+        systemd)
+            systemd start "$NYXEN_UNIT" || return 1
+            sleep 1
+            service_running || return 1
+            ;;
+        process)
+            if service_running; then
+                echo "already running (pid $(cat "$NYXEN_PID_FILE"))"
+                return 0
+            fi
+            mkdir -p "$NYXEN_STATE_DIR" || fail "cannot create $NYXEN_STATE_DIR"
+            (
+                cd "$NYXEN_WORKDIR" || exit 1
+                nohup "$NYXEN_NODE" host/server.mjs >>"$NYXEN_LOG_FILE" 2>&1 &
+                echo $! >"$NYXEN_PID_FILE"
+            ) || return 1
+            sleep 1
+            service_running || return 1
+            ;;
+        *) fail "unknown mode '$NYXEN_MODE'; re-run service/update.sh" ;;
+    esac
+}
+
+service_stop() {
+    case "$NYXEN_MODE" in
+        systemd) systemd stop "$NYXEN_UNIT" ;;
+        process)
+            if ! service_running; then
+                echo "not running"
+                return 0
+            fi
+            kill "$(cat "$NYXEN_PID_FILE")" 2>/dev/null || true
+            rm -f "$NYXEN_PID_FILE"
+            ;;
+        *) fail "unknown mode '$NYXEN_MODE'; re-run service/update.sh" ;;
+    esac
+}
+
+service_restart() {
+    case "$NYXEN_MODE" in
+        systemd) systemd restart "$NYXEN_UNIT" ;;
+        process)
+            service_stop
+            sleep 1
+            service_start
+            ;;
+        *) fail "unknown mode '$NYXEN_MODE'; re-run service/update.sh" ;;
+    esac
+}
+
+service_status() {
+    case "$NYXEN_MODE" in
+        systemd)
+            if service_running; then
+                echo "running (systemd $NYXEN_SCOPE unit: $NYXEN_UNIT_PATH)"
+            else
+                echo "stopped (systemd $NYXEN_SCOPE unit: $NYXEN_UNIT_PATH)"
+                return 1
+            fi
+            ;;
+        process)
+            if service_running; then
+                echo "running (pid $(cat "$NYXEN_PID_FILE"), log $NYXEN_LOG_FILE)"
+            else
+                echo "stopped (log $NYXEN_LOG_FILE)"
+                return 1
+            fi
+            ;;
+        *) fail "unknown mode '$NYXEN_MODE'; re-run service/update.sh" ;;
+    esac
+}
+
+service_logs() {
+    case "$NYXEN_MODE" in
+        systemd)
+            if [ "$NYXEN_SCOPE" = "user" ]; then
+                journalctl --user -u "$NYXEN_UNIT" -f
+            else
+                as_root journalctl -u "$NYXEN_UNIT" -f
+            fi
+            ;;
+        process)
+            [ -f "$NYXEN_LOG_FILE" ] || fail "no log yet at $NYXEN_LOG_FILE"
+            tail -n 50 -f "$NYXEN_LOG_FILE"
+            ;;
+        *) fail "unknown mode '$NYXEN_MODE'; re-run service/update.sh" ;;
+    esac
+}
+
+service_enable() {
+    case "$NYXEN_MODE" in
+        systemd) systemd enable "$NYXEN_UNIT" ;;
+        process)
+            note "no service manager: start it with 'nyxen service start' after boot"
+            ;;
+        *) fail "unknown mode '$NYXEN_MODE'; re-run service/update.sh" ;;
+    esac
+}
+
+service_disable() {
+    case "$NYXEN_MODE" in
+        systemd) systemd disable "$NYXEN_UNIT" ;;
+        process) note "nothing to disable without a service manager" ;;
+        *) fail "unknown mode '$NYXEN_MODE'; re-run service/update.sh" ;;
+    esac
+}
+
+service_edit() {
+    local editor="${EDITOR:-nano}"
+    case "$NYXEN_MODE" in
+        systemd)
+            [ -n "$NYXEN_UNIT_PATH" ] || fail "no unit path; re-run service/update.sh"
+            command -v "$editor" >/dev/null 2>&1 || fail "editor '$editor' not found; set EDITOR"
+            if [ -w "$NYXEN_UNIT_PATH" ]; then
+                exec "$editor" "$NYXEN_UNIT_PATH"
+            fi
+            exec as_root "$editor" "$NYXEN_UNIT_PATH"
+            ;;
+        process)
+            echo "No unit file: the host runs as a background process." >&2
+            echo "Edit service/cli/bin/nyxen in the repository and run service/update.sh." >&2
+            return 1
+            ;;
+        *) fail "unknown mode '$NYXEN_MODE'; re-run service/update.sh" ;;
+    esac
+}
+
+service_mode() {
+    case "$NYXEN_MODE" in
+        systemd) echo "systemd ($NYXEN_SCOPE unit: $NYXEN_UNIT_PATH)" ;;
+        process) echo "background process (pid/log in $NYXEN_STATE_DIR)" ;;
+        *) echo "unknown mode '$NYXEN_MODE'; re-run service/update.sh" ;;
+    esac
+    echo "repository: $NYXEN_WORKDIR"
+    echo "node:       $NYXEN_NODE"
+    echo "env file:   $NYXEN_ENV_FILE"
+    echo "data dir:   $NYXEN_DATA_DIR"
+}
+
+cmd_service() {
+    case "${1:-}" in
+        start) service_start ;;
+        stop) service_stop ;;
+        restart) service_restart ;;
+        status) service_status ;;
+        logs) service_logs ;;
+        enable) service_enable ;;
+        disable) service_disable ;;
+        edit) service_edit ;;
+        mode) service_mode ;;
+        ""|help|-h|--help) usage_service ;;
+        *) fail "unknown service command '$1' (try: nyxen help)" ;;
+    esac
+}
+
+# --------------------------------------------------------------------------
+# Site
+# --------------------------------------------------------------------------
+
+cmd_start() {
+    if service_running; then
+        fail "the Nyxen service is already running; stop it first with 'nyxen service stop'"
+    fi
+    [ -x "$NYXEN_NODE" ] || fail "$NYXEN_NODE is missing; re-run service/update.sh"
+    [ -f "$NYXEN_WORKDIR/host/server.mjs" ] || fail "$NYXEN_WORKDIR/host/server.mjs not found"
+    [ -f "$NYXEN_WORKDIR/dist/index.html" ] || fail "dist/index.html is missing; run 'nyxen build' first"
+    cd "$NYXEN_WORKDIR" || fail "cannot enter $NYXEN_WORKDIR"
+    if [ -f "$NYXEN_ENV_FILE" ]; then
+        set -a
+        # shellcheck disable=SC1090
+        . "$NYXEN_ENV_FILE"
+        set +a
+    fi
+    echo "Running Nyxen in the foreground from $NYXEN_WORKDIR (Ctrl+C stops it)." >&2
+    exec "$NYXEN_NODE" host/server.mjs
+}
+
+cmd_build() {
+    cd "$NYXEN_WORKDIR" || fail "cannot enter $NYXEN_WORKDIR"
+    echo "Installing dependencies..." >&2
+    npm ci || fail "npm ci failed"
+    echo "Building the site..." >&2
+    npm run build || fail "the site build failed"
+    echo "Bundling the API handlers..." >&2
+    npm run build:api || fail "the API build failed"
+    note "Rebuilt dist/ and dist-api/"
+}
+
+cmd_update() {
+    exec "$NYXEN_WORKDIR/service/update.sh" "$@"
+}
+
+cmd_edit_env() {
+    local editor="${EDITOR:-nano}"
+
+    if [ ! -f "$NYXEN_ENV_FILE" ]; then
+        if [ -f "$NYXEN_WORKDIR/host/.env.example" ]; then
+            cp "$NYXEN_WORKDIR/host/.env.example" "$NYXEN_ENV_FILE" \
+                || fail "cannot create $NYXEN_ENV_FILE"
+            echo "Created $NYXEN_ENV_FILE from host/.env.example."
+        else
+            : >"$NYXEN_ENV_FILE" || fail "cannot create $NYXEN_ENV_FILE"
+            echo "Created an empty $NYXEN_ENV_FILE."
+        fi
+        chmod 600 "$NYXEN_ENV_FILE" 2>/dev/null || true
+    fi
+
+    command -v "$editor" >/dev/null 2>&1 || fail "editor '$editor' not found; set EDITOR to one you have"
+    exec "$editor" "$NYXEN_ENV_FILE"
+}
+
+# Read one KEY=value from the server's .env, unquoted and without whitespace.
+env_value() {
+    local key="$1" value=""
+    [ -f "$NYXEN_ENV_FILE" ] || return 0
+    value="$(sed -n "s/^[[:space:]]*$key[[:space:]]*=[[:space:]]*//p" "$NYXEN_ENV_FILE" | tail -n 1)"
+    value="$(printf '%s' "$value" | tr -d '\r' | tr -d '"' | tr -d "'" | tr -d '[:space:]')"
+    printf '%s\n' "$value"
+}
+
+site_port() {
+    local port
+    port="$(env_value PORT)"
+    case "$port" in
+        ""|*[!0-9]*) port="$TUNNEL_DEFAULT_PORT" ;;
+    esac
+    printf '%s\n' "$port"
+}
+
+local_health() {
+    local port
+    port="$(site_port)"
+    curl -fsS --max-time 5 "http://127.0.0.1:$port/health" >/dev/null 2>&1
+}
+
+cmd_status() {
+    service_status || true
+    if command -v curl >/dev/null 2>&1; then
+        if local_health; then
+            echo "health:     ok on http://127.0.0.1:$(site_port)/health"
+        else
+            echo "health:     no answer on http://127.0.0.1:$(site_port)/health"
+        fi
+    fi
+}
+
+# --------------------------------------------------------------------------
+# Cloudflare tunnel
+# --------------------------------------------------------------------------
+
+# Where the tunnel unit and token live, mirroring the service's systemd scope.
+tunnel_paths() {
+    if [ "$NYXEN_MODE" = "systemd" ] && [ "$NYXEN_SCOPE" = "user" ]; then
+        TUNNEL_SCOPE="user"
+        TUNNEL_UNIT_PATH="$HOME/.config/systemd/user/$TUNNEL_SERVICE"
+        TUNNEL_TOKEN_FILE="$HOME/.config/cloudflared/nyxen-token"
+    elif [ "$NYXEN_MODE" = "systemd" ]; then
+        TUNNEL_SCOPE="system"
+        TUNNEL_UNIT_PATH="/etc/systemd/system/$TUNNEL_SERVICE"
+        TUNNEL_TOKEN_FILE="/etc/cloudflared/nyxen-token"
+    else
+        TUNNEL_SCOPE="none"
+        TUNNEL_UNIT_PATH=""
+        TUNNEL_TOKEN_FILE="$NYXEN_STATE_DIR/tunnel.token"
+    fi
+}
+
+tunnel_systemctl() {
+    if [ "$TUNNEL_SCOPE" = "user" ]; then
+        systemctl --user "$@"
+    else
+        as_root systemctl "$@"
+    fi
+}
+
+require_systemd() {
+    case "$TUNNEL_SCOPE" in
+        user|system) return 0 ;;
+    esac
+    fail "the tunnel service needs systemd, which is not in use here (mode: $NYXEN_MODE); use 'nyxen tunnel dev' or run cloudflared yourself"
+}
+
+find_cloudflared() {
+    local candidate
+    if candidate="$(command -v cloudflared 2>/dev/null)"; then
+        printf '%s\n' "$candidate"
+        return 0
+    fi
+    for candidate in /usr/local/bin/cloudflared "$HOME/.local/bin/cloudflared"; do
+        if [ -x "$candidate" ]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+install_cloudflared() {
+    local arch url dir tmp
+    case "$(uname -m)" in
+        x86_64|amd64) arch=amd64 ;;
+        aarch64|arm64) arch=arm64 ;;
+        armv7l|armv6l|arm) arch=arm ;;
+        i386|i686) arch=386 ;;
+        *) fail "unsupported architecture $(uname -m) for the cloudflared download" ;;
+    esac
+
+    url="https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$arch"
+    dir="/usr/local/bin"
+    if [ ! -w "$dir" ]; then
+        dir="$HOME/.local/bin"
+    fi
+    mkdir -p "$dir"
+    tmp="$(mktemp)"
+    echo "Installing cloudflared ($arch) into $dir..." >&2
+
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --retry 2 -o "$tmp" "$url" || { rm -f "$tmp"; fail "could not download cloudflared from $url"; }
+    elif command -v wget >/dev/null 2>&1; then
+        wget -qO "$tmp" "$url" || { rm -f "$tmp"; fail "could not download cloudflared from $url"; }
+    else
+        rm -f "$tmp"
+        fail "curl or wget is needed to install cloudflared"
+    fi
+
+    if ! install -m 0755 "$tmp" "$dir/cloudflared" 2>/dev/null; then
+        as_root install -D -m 0755 "$tmp" "/usr/local/bin/cloudflared" \
+            || { rm -f "$tmp"; fail "could not install cloudflared"; }
+        dir="/usr/local/bin"
+    fi
+    rm -f "$tmp"
+
+    printf '%s\n' "$dir/cloudflared"
+}
+
+ensure_cloudflared() {
+    local bin
+    if bin="$(find_cloudflared)"; then
+        printf '%s\n' "$bin"
+        return 0
+    fi
+    install_cloudflared
+}
+
+write_token_file() {
+    local token="$1" tmp
+    tmp="$(mktemp)"
+    ( umask 077; printf '%s\n' "$token" >"$tmp" )
+    if ! install_file "$tmp" "$TUNNEL_TOKEN_FILE" 0600; then
+        rm -f "$tmp"
+        fail "cannot write $TUNNEL_TOKEN_FILE"
+    fi
+    rm -f "$tmp"
+}
+
+write_tunnel_unit() {
+    local cloudflared="$1" tmp wanted
+    tmp="$(mktemp)"
+    if [ "$TUNNEL_SCOPE" = "user" ]; then
+        wanted="default.target"
+    else
+        wanted="multi-user.target"
+    fi
+
+    {
+        printf '[Unit]\n'
+        printf 'Description=Cloudflare Tunnel for Nyxen\n'
+        printf 'After=network-online.target\n'
+        printf 'Wants=network-online.target\n'
+        printf '\n[Service]\n'
+        printf 'Type=simple\n'
+        printf 'ExecStart="%s" --no-autoupdate tunnel run --token-file "%s"\n' "$cloudflared" "$TUNNEL_TOKEN_FILE"
+        printf 'Restart=on-failure\n'
+        printf 'RestartSec=5\n'
+        printf 'TimeoutStopSec=30\n'
+        printf '\n[Install]\n'
+        printf 'WantedBy=%s\n' "$wanted"
+    } >"$tmp"
+
+    if ! install_file "$tmp" "$TUNNEL_UNIT_PATH" 0644; then
+        rm -f "$tmp"
+        fail "cannot write $TUNNEL_UNIT_PATH"
+    fi
+    rm -f "$tmp"
+}
+
+cmd_tunnel_setup() {
+    local cloudflared token answer
+
+    tunnel_paths
+    if [ -z "${CLOUDFLARED_TUNNEL_TOKEN:-}" ] && [ ! -t 0 ]; then
+        fail "tunnel setup needs an interactive terminal, or set CLOUDFLARED_TUNNEL_TOKEN"
+    fi
+
+    cloudflared="$(ensure_cloudflared)" || exit 1
+    echo "Using $cloudflared"
+
+    echo "Local port: $(site_port) (from PORT in $NYXEN_ENV_FILE, default $TUNNEL_DEFAULT_PORT)"
+
+    token="${CLOUDFLARED_TUNNEL_TOKEN:-}"
+    if [ -z "$token" ]; then
+        [ -t 0 ] || fail "tunnel setup needs an interactive terminal, or set CLOUDFLARED_TUNNEL_TOKEN"
+        cat >&2 <<EOF
+
+Create a tunnel at https://one.dash.cloudflare.com -> Networks -> Tunnels, point
+a public hostname at this host (for example nyxen.dev -> http://localhost:$(site_port)),
+then copy the connector token from the tunnel's "Install connector" screen.
+EOF
+        printf 'Tunnel token: ' >&2
+        IFS= read -rs token || true
+        printf '\n' >&2
+        [ -n "$token" ] || fail "no token entered"
+        case "$token" in
+            *[[:space:]]*) fail "that token contains whitespace; copy it again" ;;
+        esac
+        case "$token" in
+            eyJ*) ;;
+            *) echo "warning: that does not look like a tunnel token (they start with eyJ)" >&2 ;;
+        esac
+        printf 'Save it to %s and install the tunnel service? [y/N] ' "$TUNNEL_TOKEN_FILE" >&2
+        IFS= read -r answer || true
+        case "$answer" in
+            y|Y|yes|YES) ;;
+            *) echo "Cancelled." >&2; return 1 ;;
+        esac
+    fi
+
+    write_token_file "$token"
+    echo "Token saved to $TUNNEL_TOKEN_FILE (mode 600)."
+
+    if [ "$TUNNEL_SCOPE" = "none" ]; then
+        echo "No systemd here, so there is no boot service to create. Start the tunnel with:" >&2
+        echo "  $cloudflared --no-autoupdate tunnel run --token-file $TUNNEL_TOKEN_FILE" >&2
+        return 0
+    fi
+
+    write_tunnel_unit "$cloudflared"
+    tunnel_systemctl daemon-reload || fail "systemctl daemon-reload failed"
+    tunnel_systemctl enable --now "$TUNNEL_SERVICE" || fail "could not enable $TUNNEL_SERVICE"
+
+    echo "Tunnel service installed and started: $TUNNEL_UNIT_PATH"
+    if [ "$TUNNEL_SCOPE" = "user" ]; then
+        note "Run 'loginctl enable-linger $USER' so the tunnel keeps running after you log out."
+    fi
+    note "Check it with: nyxen tunnel status"
+}
+
+cmd_tunnel_dev() {
+    local cloudflared port
+    cloudflared="$(ensure_cloudflared)" || exit 1
+    port="$(site_port)"
+
+    echo "Starting a temporary Cloudflare tunnel to http://127.0.0.1:$port" >&2
+    echo "cloudflared prints the public trycloudflare.com URL below; Ctrl+C stops it." >&2
+    exec "$cloudflared" --no-autoupdate tunnel --url "http://127.0.0.1:$port"
+}
+
+cmd_tunnel_start() {
+    tunnel_paths
+    require_systemd
+    [ -s "$TUNNEL_TOKEN_FILE" ] || fail "no tunnel token at $TUNNEL_TOKEN_FILE; run 'nyxen tunnel setup'"
+    tunnel_systemctl start "$TUNNEL_SERVICE"
+}
+
+cmd_tunnel_restart() {
+    tunnel_paths
+    require_systemd
+    tunnel_systemctl restart "$TUNNEL_SERVICE"
+}
+
+cmd_tunnel_status() {
+    local cloudflared
+    tunnel_paths
+
+    if cloudflared="$(find_cloudflared)"; then
+        echo "cloudflared: $("$cloudflared" --version 2>&1 | head -n 1)"
+    else
+        echo "cloudflared: not installed (run 'nyxen tunnel setup')"
+    fi
+
+    if [ -s "$TUNNEL_TOKEN_FILE" ]; then
+        echo "token:       $TUNNEL_TOKEN_FILE (present)"
+    else
+        echo "token:       missing ($TUNNEL_TOKEN_FILE)"
+    fi
+
+    case "$TUNNEL_SCOPE" in
+        user|system)
+            if tunnel_systemctl is-active --quiet "$TUNNEL_SERVICE"; then
+                echo "service:     running ($TUNNEL_UNIT_PATH)"
+            else
+                echo "service:     stopped ($TUNNEL_UNIT_PATH)"
+            fi
+            ;;
+        *) echo "service:     none (no systemd; use 'nyxen tunnel dev')" ;;
+    esac
+
+    if command -v curl >/dev/null 2>&1; then
+        if local_health; then
+            echo "local:       ok on http://127.0.0.1:$(site_port)/health"
+        else
+            echo "local:       no answer on http://127.0.0.1:$(site_port)/health"
+        fi
+    fi
+}
+
+cmd_tunnel_test() {
+    local url="${1:-}" port public
+    port="$(site_port)"
+    public="$url"
+    if [ -z "$public" ]; then
+        public="$(env_value PUBLIC_URL)"
+    fi
+
+    if command -v curl >/dev/null 2>&1; then
+        echo "Local health:"
+        curl -fsS --max-time 5 "http://127.0.0.1:$port/health" >/dev/null 2>&1 \
+            && note "ok  http://127.0.0.1:$port/health" \
+            || note "failed  http://127.0.0.1:$port/health"
+
+        echo "Local site:"
+        curl -fsS --max-time 5 "http://127.0.0.1:$port/" >/dev/null 2>&1 \
+            && note "ok  http://127.0.0.1:$port/" \
+            || note "failed  http://127.0.0.1:$port/"
+    else
+        echo "curl is not installed, so only DNS was checked." >&2
+    fi
+
+    if [ -z "$public" ]; then
+        note "No public URL: pass one (nyxen tunnel test https://nyxen.dev) or set PUBLIC_URL in $NYXEN_ENV_FILE"
+        return 0
+    fi
+
+    public="${public%/}"
+    echo "Through the tunnel ($public):"
+    for path in / /health /commissions /api/cards/profile; do
+        if command -v curl >/dev/null 2>&1; then
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$public$path" || true)"
+            note "$path -> ${code:-no answer}"
+        fi
+    done
+}
+
+cmd_tunnel() {
+    case "${1:-}" in
+        setup) cmd_tunnel_setup ;;
+        dev) cmd_tunnel_dev ;;
+        start) cmd_tunnel_start ;;
+        status) cmd_tunnel_status ;;
+        restart) cmd_tunnel_restart ;;
+        test) shift || true; cmd_tunnel_test "${1:-}" ;;
+        ""|help|-h|--help) usage_tunnel ;;
+        *) fail "unknown tunnel command '$1' (try: nyxen help)" ;;
+    esac
+}
+
+# --------------------------------------------------------------------------
+# Dispatch
+# --------------------------------------------------------------------------
+
+case "${1:-}" in
+    help|-h|--help|"") usage ;;
+    start) cmd_start ;;
+    build) cmd_build ;;
+    update) shift || true; cmd_update "$@" ;;
+    edit-env) cmd_edit_env ;;
+    status) cmd_status ;;
+    service) shift || true; cmd_service "$@" ;;
+    tunnel) shift || true; cmd_tunnel "$@" ;;
+    *) fail "unknown command '$1' (try: nyxen help)" ;;
+esac

@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Register the Nyxen site and API with the service manager on this machine and
+# put the `nyxen` command on PATH.
+#
+#   service/setup.sh               install, build, enable at boot, and start
+#   service/setup.sh --no-start    install and enable, but do not start
+#   service/setup.sh --no-build    install without rebuilding dist/ and dist-api/
+#   service/setup.sh --dry-run     print what would be written, change nothing
+#   service/setup.sh --uninstall   stop and remove the unit and the command
+#
+# Works with systemd, as a system unit when it can use root/sudo, otherwise as
+# a --user unit under ~/.config/systemd/user (force it with --user). Without
+# systemd, `nyxen start` runs the host in the background with a pidfile and a
+# log instead.
+#
+# Safe to re-run. After pulling changes, use service/update.sh instead so a
+# running service is restarted with the new definition.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=service/lib.sh
+. "$SCRIPT_DIR/lib.sh"
+
+usage() {
+    cat <<'EOF'
+Usage: service/setup.sh [options]
+
+Installs the Nyxen service definition and the `nyxen` command.
+
+  --no-start    install and enable at boot, but do not start it now
+  --no-build    do not run npm ci / npm run build / npm run build:api
+  --dry-run     show the rendered files without installing anything
+  --uninstall   stop Nyxen and remove the unit and the nyxen command
+  --user        use a systemd --user unit even when root/sudo is available
+  -h, --help    show this help
+
+Environment:
+  NYXEN_SERVICE_USER   account a systemd system unit should run as
+  NYXEN_SERVICE_GROUP  group for that unit (defaults to the user's group)
+EOF
+}
+
+# Remove everything setup.sh installed, leaving the repository and its data.
+nyxen_uninstall() {
+    say "Removing the Nyxen service"
+
+    if [ -x "$NYXEN_BIN_DIR/nyxen" ]; then
+        "$NYXEN_BIN_DIR/nyxen" service stop >/dev/null 2>&1 || true
+        "$NYXEN_BIN_DIR/nyxen" service disable >/dev/null 2>&1 || true
+    fi
+
+    case "$NYXEN_MODE" in
+        systemd)
+            nyxen_systemd stop "$NYXEN_UNIT_NAME" 2>/dev/null || true
+            nyxen_systemd disable "$NYXEN_UNIT_NAME" 2>/dev/null || true
+            nyxen_remove "$NYXEN_UNIT_PATH" || warn "could not remove $NYXEN_UNIT_PATH"
+            nyxen_systemd daemon-reload 2>/dev/null || true
+            ;;
+        process)
+            if [ -f "$NYXEN_STATE_DIR/nyxen.pid" ]; then
+                kill "$(cat "$NYXEN_STATE_DIR/nyxen.pid")" 2>/dev/null || true
+                rm -f "$NYXEN_STATE_DIR/nyxen.pid"
+            fi
+            ;;
+    esac
+
+    nyxen_remove "$NYXEN_BIN_DIR/nyxen" || warn "could not remove $NYXEN_BIN_DIR/nyxen"
+
+    note "Removed the unit and the nyxen command; the repository, its builds and its data are untouched."
+    if [ -d "$NYXEN_STATE_DIR" ]; then
+        note "Old logs are still in $NYXEN_STATE_DIR"
+    fi
+}
+
+start_service=1
+do_build=1
+uninstall=0
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h|--help) usage; exit 0 ;;
+        --no-start) start_service=0 ;;
+        --no-build) do_build=0 ;;
+        --dry-run) NYXEN_DRY_RUN=1 ;;
+        --uninstall) uninstall=1 ;;
+        --user) NYXEN_FORCE_USER_UNIT=1 ;;
+        *) die "unknown option: $1 (try --help)" ;;
+    esac
+    shift
+done
+
+say "Nyxen service setup"
+nyxen_gather
+nyxen_report
+
+if [ "$uninstall" -eq 1 ]; then
+    nyxen_uninstall
+    exit 0
+fi
+
+if [ "${NYXEN_DRY_RUN:-0}" != "1" ]; then
+    if [ ! -f "$NYXEN_ENV_FILE" ]; then
+        install -m 0600 "$REPO_ROOT/host/.env.example" "$NYXEN_ENV_FILE" 2>/dev/null \
+            || cp "$REPO_ROOT/host/.env.example" "$NYXEN_ENV_FILE"
+        warn "$NYXEN_ENV_FILE created from host/.env.example — add your API credentials before going live (nyxen edit-env)"
+    fi
+    if [ -d "$NYXEN_DATA_DIR" ] || nyxen_sudo mkdir -p "$NYXEN_DATA_DIR" 2>/dev/null; then
+        if [ -n "${NYXEN_OWNER:-}" ]; then
+            nyxen_sudo chown -R "$NYXEN_OWNER:${NYXEN_GROUP:-$NYXEN_OWNER}" "$NYXEN_DATA_DIR" 2>/dev/null || true
+        fi
+    else
+        warn "could not create $NYXEN_DATA_DIR; set DATA_DIR in $NYXEN_ENV_FILE to a writable path"
+    fi
+fi
+
+if [ "$do_build" -eq 1 ] && [ "${NYXEN_DRY_RUN:-0}" != "1" ]; then
+    nyxen_build
+fi
+
+nyxen_install_unit
+nyxen_install_cli
+nyxen_reload
+
+if [ "${NYXEN_DRY_RUN:-0}" = "1" ]; then
+    say "dry-run: no changes were made"
+    exit 0
+fi
+
+if ! "$NYXEN_BIN_DIR/nyxen" service enable; then
+    warn "could not enable Nyxen at boot; you can still use 'nyxen service start'"
+fi
+
+if [ "$start_service" -eq 1 ]; then
+    if ! "$NYXEN_BIN_DIR/nyxen" service start; then
+        warn "Nyxen did not start; check 'nyxen service logs' and $NYXEN_ENV_FILE"
+    elif [ "$NYXEN_MODE" = "systemd" ]; then
+        # systemd reports success as soon as it forks, so a host that exits
+        # immediately (port taken, wrong account, missing dist/) would
+        # otherwise look like a finished install.
+        sleep 2
+        if ! "$NYXEN_BIN_DIR/nyxen" service status >/dev/null 2>&1; then
+            warn "Nyxen stopped right after starting; check 'nyxen service logs'"
+        else
+            port="$(grep -E '^PORT=' "$NYXEN_ENV_FILE" 2>/dev/null | tail -n 1 | cut -d= -f2 | tr -d '[:space:]')"
+            note "Checking http://127.0.0.1:${port:-8787}/health"
+            if have curl && curl -fsS "http://127.0.0.1:${port:-8787}/health" >/dev/null 2>&1; then
+                note "Host answers on port ${port:-8787}"
+            else
+                warn "the host did not answer on port ${port:-8787}; check 'nyxen service logs'"
+            fi
+        fi
+    fi
+fi
+
+say "Done"
+note "Run the host in the foreground with: nyxen start"
+note "Control the service with: nyxen service start|stop|restart|status|logs"
+note "Point a Cloudflare tunnel at it with: nyxen tunnel setup"
+note "Re-run service/update.sh after pulling changes to refresh the unit and command."
