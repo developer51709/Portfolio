@@ -260,7 +260,7 @@ const NikoCard = ({
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-base-content/40">
                   <FaDiscord className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  Flagship · Discord bot
+                  Featured · Discord bot
                 </p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
                   <h2 className="text-2xl font-bold leading-tight text-base-content sm:text-3xl">
