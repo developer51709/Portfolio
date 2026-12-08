@@ -23,7 +23,13 @@ import {
   Sessions,
   STATE_COOKIE,
 } from '../auth.ts';
-import { HttpError, json, type RouteContext } from '../http/response.ts';
+import { rateLimiter } from '../http/rate-limit.ts';
+import {
+  HttpError,
+  json,
+  redirect,
+  type RouteContext,
+} from '../http/response.ts';
 import {
   createInvoice,
   deleteInvoice,
@@ -31,6 +37,7 @@ import {
   listInvoices,
   updateInvoice,
 } from '../invoices.ts';
+import { decideReview, deleteReview, listReviews } from '../reviews.ts';
 import { createOxaPayment } from '../services/oxapay.ts';
 import {
   readSettings,
@@ -42,38 +49,11 @@ const LANYARD_API = 'https://api.lanyard.rest/v1';
 const noStore = (data: unknown, status = 200): Response =>
   json(data, { status, headers: { 'cache-control': 'no-store' } });
 
-const redirect = (location: string, cookies: string[] = []): Response => {
-  const response = new Response(null, {
-    status: 302,
-    headers: { location, 'cache-control': 'no-store' },
-  });
-  for (const cookie of cookies) response.headers.append('set-cookie', cookie);
-  return response;
-};
-
 const clearCookie = (context: RouteContext, name: string): string =>
   buildCookie(name, '', {
     maxAgeSeconds: 0,
     secure: isSecureRequest(context),
   });
-
-/** Crude per-IP limit, enough to stop the login route being hammered. */
-function rateLimiter(limit: number, windowMs: number) {
-  const hits = new Map<string, { count: number; resetAt: number }>();
-  return (context: RouteContext): boolean => {
-    const ip =
-      context.request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-      'unknown';
-    const now = Date.now();
-    const entry = hits.get(ip);
-    if (!entry || entry.resetAt < now) {
-      hits.set(ip, { count: 1, resetAt: now + windowMs });
-      return false;
-    }
-    entry.count += 1;
-    return entry.count > limit;
-  };
-}
 
 function lanyardKey(): string {
   return process.env.LANYARD_API_KEY ?? '';
@@ -131,6 +111,9 @@ export interface AdminRoutes {
   invoiceUpdate(context: RouteContext): Promise<Response>;
   invoiceDelete(context: RouteContext): Promise<Response>;
   invoiceCheckout(context: RouteContext): Promise<Response>;
+  reviewsList(context: RouteContext): Promise<Response>;
+  reviewDecide(context: RouteContext): Promise<Response>;
+  reviewDelete(context: RouteContext): Promise<Response>;
 }
 
 export function createAdminRoutes(config: Config): AdminRoutes {
@@ -188,7 +171,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
       }
 
       const state = states.create();
-      return redirect(discordAuthorizeUrl(discord, state), [
+      return redirect(discordAuthorizeUrl(discord, state, 'none'), [
         buildCookie(STATE_COOKIE, state, {
           maxAgeSeconds: 600,
           secure: isSecureRequest(context),
@@ -409,6 +392,34 @@ export function createAdminRoutes(config: Config): AdminRoutes {
       requireSession(context);
       requireMutation(context);
       await deleteInvoice(config.dataDir, invoiceId(context));
+      return noStore({ ok: true });
+    },
+
+    async reviewsList(context) {
+      requireSession(context);
+      return noStore({ reviews: await listReviews(config.dataDir) });
+    },
+
+    async reviewDecide(context) {
+      requireSession(context);
+      requireMutation(context);
+      const decision = (context.body as { status?: unknown } | null)?.status;
+      if (decision !== 'approved' && decision !== 'denied') {
+        throw new HttpError(400, 'status must be approved or denied');
+      }
+      const review = await decideReview(
+        config.dataDir,
+        (context.params.id ?? '').trim(),
+        decision,
+      );
+      return noStore({ review });
+    },
+
+    /** Take a published review down for good. */
+    async reviewDelete(context) {
+      requireSession(context);
+      requireMutation(context);
+      await deleteReview(config.dataDir, (context.params.id ?? '').trim());
       return noStore({ ok: true });
     },
 

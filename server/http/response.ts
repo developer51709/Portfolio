@@ -75,6 +75,19 @@ export function text(body: string, status = 200): Response {
 }
 
 /**
+ * A redirect that is never cached. OAuth callbacks need their `Set-Cookie`
+ * headers kept, so they are appended after the response is built.
+ */
+export function redirect(location: string, cookies: string[] = []): Response {
+  const response = new Response(null, {
+    status: 302,
+    headers: { location, 'cache-control': 'no-store' },
+  });
+  for (const cookie of cookies) response.headers.append('set-cookie', cookie);
+  return response;
+}
+
+/**
  * An SVG card. Cards are images, so they carry their own cache lifetime and the
  * disk cache can keep them past that for stale-while-revalidate.
  */

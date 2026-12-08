@@ -21,21 +21,21 @@ export interface AdminUser {
   avatar: string | null;
 }
 
-interface Session {
-  user: AdminUser;
+interface Session<T> {
+  user: T;
   expiresAt: number;
 }
 
-export class Sessions {
-  private readonly sessions = new Map<string, Session>();
+export class Sessions<T extends { id: string } = AdminUser> {
+  private readonly sessions = new Map<string, Session<T>>();
 
-  create(user: AdminUser): string {
+  create(user: T): string {
     const id = randomBytes(32).toString('hex');
     this.sessions.set(id, { user, expiresAt: Date.now() + SESSION_TTL_MS });
     return id;
   }
 
-  get(id: string | undefined): AdminUser | null {
+  get(id: string | undefined): T | null {
     if (!id) return null;
     const session = this.sessions.get(id);
     if (!session) return null;
@@ -130,7 +130,10 @@ export interface DiscordConfig {
 }
 
 /** `null` when Discord login has not been configured on this deployment. */
-export function discordConfig(origin: string): DiscordConfig | null {
+export function discordConfig(
+  origin: string,
+  callbackPath = '/api/admin/callback',
+): DiscordConfig | null {
   const clientId = process.env.DISCORD_CLIENT_ID;
   const clientSecret = process.env.DISCORD_CLIENT_SECRET;
   if (!clientId || !clientSecret) return null;
@@ -138,13 +141,15 @@ export function discordConfig(origin: string): DiscordConfig | null {
     clientId,
     clientSecret,
     adminId: process.env.ADMIN_DISCORD_ID ?? '',
-    redirectUri: `${origin}/api/admin/callback`,
+    redirectUri: `${origin}${callbackPath}`,
   };
 }
 
 export function discordAuthorizeUrl(
   config: DiscordConfig,
   state: string,
+  /** `none` skips the consent screen; visitors need it the first time. */
+  prompt?: 'none' | 'consent',
 ): string {
   const params = new URLSearchParams({
     client_id: config.clientId,
@@ -152,8 +157,8 @@ export function discordAuthorizeUrl(
     scope: 'identify',
     redirect_uri: config.redirectUri,
     state,
-    prompt: 'none',
   });
+  if (prompt) params.set('prompt', prompt);
   return `https://discord.com/oauth2/authorize?${params.toString()}`;
 }
 
@@ -183,9 +188,19 @@ export async function exchangeDiscordCode(
   return body.access_token ?? null;
 }
 
-export async function fetchDiscordUser(
+/** The account behind an access token: both the handle and the display name. */
+export interface DiscordProfile {
+  id: string;
+  /** The Discord handle, without the `@`. */
+  username: string;
+  /** The name Discord shows, which may differ from the handle. */
+  displayName: string;
+  avatar: string | null;
+}
+
+export async function fetchDiscordProfile(
   accessToken: string,
-): Promise<AdminUser | null> {
+): Promise<DiscordProfile | null> {
   const response = await fetch('https://discord.com/api/users/@me', {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
@@ -197,13 +212,26 @@ export async function fetchDiscordUser(
     global_name?: string | null;
     avatar?: string | null;
   };
-  if (!user.id) return null;
+  if (!user.id || !user.username) return null;
 
   return {
     id: user.id,
-    username: user.global_name || user.username || 'Discord user',
+    username: user.username,
+    displayName: user.global_name || user.username,
     avatar: user.avatar
       ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=128`
       : null,
+  };
+}
+
+export async function fetchDiscordUser(
+  accessToken: string,
+): Promise<AdminUser | null> {
+  const profile = await fetchDiscordProfile(accessToken);
+  if (!profile) return null;
+  return {
+    id: profile.id,
+    username: profile.displayName,
+    avatar: profile.avatar,
   };
 }

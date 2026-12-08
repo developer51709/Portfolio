@@ -27,6 +27,7 @@ import TechStack from './tech-stack';
 import AboutCard from './about-card';
 import InvoicePage from './invoice-page';
 import ListeningPage from './listening-page';
+import ReviewsPage from './reviews-page';
 import AdminPage from './admin-page';
 import LegalPage, { PRIVACY_DOC, TERMS_DOC } from './legal-page';
 
@@ -35,6 +36,7 @@ import LegalPage, { PRIVACY_DOC, TERMS_DOC } from './legal-page';
  *   ''           -> Home (profile, Discord presence, GitHub stats, tech stack)
  *   projects     -> GitHub projects grid
  *   listening    -> stats.fm
+ *   reviews      -> visitor reviews, with a Discord sign-in popup
  *   invoice/<id> -> A payment invoice, rendered without the site chrome
  *   sponsor      -> OxaPay donation popup, overlaid on the current page
  *   terms        -> Commission terms of service
@@ -45,6 +47,7 @@ const KNOWN_ROUTES: PageRoute[] = [
   '',
   'projects',
   'listening',
+  'reviews',
   'sponsor',
   'terms',
   'privacy',
@@ -311,6 +314,8 @@ const GitProfile = ({ config }: { config: Config }) => {
                 }
               />
             )}
+
+            {pageRoute === 'reviews' && <ReviewsPage />}
 
             {pageRoute === 'terms' && (
               <LegalPage document={TERMS_DOC} onBack={() => navigate('')} />

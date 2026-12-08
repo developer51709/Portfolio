@@ -18,6 +18,7 @@ import githubContributions from './routes/github-contributions.ts';
 import githubStats from './routes/github-stats.ts';
 import { listening } from './routes/listening.ts';
 import niko from './routes/niko.ts';
+import { createReviewRoutes } from './routes/reviews.ts';
 import { siteSettings } from './routes/site-settings.ts';
 import socialProfile from './routes/social-profile.ts';
 import spotifyUser from './routes/spotify-user.ts';
@@ -76,6 +77,14 @@ export function createApp(config: Config): App {
   // Public settings the app merges over gitprofile.config.ts at boot.
   api.get('/api/site-settings', siteSettings(config), { ttlSeconds: 60 });
 
+  // Visitor reviews: the approved list is public, the rest is owner-only.
+  const reviews = createReviewRoutes(config.dataDir);
+  api.get('/api/reviews', reviews.list, { ttlSeconds: 15 });
+  api.get('/api/reviews/session', reviews.session, { ttlSeconds: 0 });
+  api.get('/api/reviews/login', reviews.login, { ttlSeconds: 0 });
+  api.get('/api/reviews/callback', reviews.callback, { ttlSeconds: 0 });
+  api.post('/api/reviews', reviews.submit, { ttlSeconds: 0 });
+
   // Admin console. Nothing here is cacheable: sessions, settings and secrets
   // must never be served from the disk cache.
   const admin = createAdminRoutes(config);
@@ -97,6 +106,9 @@ export function createApp(config: Config): App {
   api.post('/api/admin/invoices/:id/checkout', admin.invoiceCheckout, {
     ttlSeconds: 0,
   });
+  api.get('/api/admin/reviews', admin.reviewsList, { ttlSeconds: 0 });
+  api.put('/api/admin/reviews/:id', admin.reviewDecide, { ttlSeconds: 0 });
+  api.delete('/api/admin/reviews/:id', admin.reviewDelete, { ttlSeconds: 0 });
   /** Refreshes in flight, so a stampede of stale hits starts one upstream call. */
   const inflight = new Map<string, Promise<CachedBody | null>>();
 

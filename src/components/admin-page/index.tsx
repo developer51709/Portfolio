@@ -17,6 +17,7 @@ import {
   FaSearch,
   FaShareAlt,
   FaSignOutAlt,
+  FaStar,
   FaTimes,
 } from 'react-icons/fa';
 import {
@@ -29,6 +30,7 @@ import SeoPage from './seo';
 import SitePage from './site';
 import SocialsPage from './socials';
 import InvoicesPage from './invoices';
+import ReviewsAdminPage from './reviews';
 import type { AdminPageProps, FormState, SettingsPatch } from './types';
 import { ApiError, Banner, api, message } from './ui';
 
@@ -52,6 +54,13 @@ const PAGES: PageDefinition[] = [
     blurb: 'Traffic, cache health and what the site is showing right now.',
     icon: <FaChartLine className="w-4 h-4" />,
     component: OverviewPage,
+  },
+  {
+    id: 'reviews',
+    label: 'Reviews',
+    blurb: 'Approve or deny reviews that visitors left on the public page.',
+    icon: <FaStar className="w-4 h-4" />,
+    component: ReviewsAdminPage,
   },
   {
     id: 'seo',
