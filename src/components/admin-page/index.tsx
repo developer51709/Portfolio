@@ -9,8 +9,8 @@ import {
 import {
   FaCheck,
   FaDiscord,
+  FaHeadphones,
   FaKey,
-  FaLastfm,
   FaMusic,
   FaPlus,
   FaSignOutAlt,
@@ -90,7 +90,7 @@ interface FormState {
   username: string;
   userId: string;
   listeningSource: ListeningSource;
-  lastfmUsername: string;
+  listenbrainzUsername: string;
   social: Record<string, string>;
 }
 
@@ -100,7 +100,7 @@ const toForm = (settings: SiteSettings): FormState => ({
   username: settings.github.username,
   userId: settings.lanyard.userId,
   listeningSource: settings.listening.source,
-  lastfmUsername: settings.listening.lastfmUsername,
+  listenbrainzUsername: settings.listening.listenbrainzUsername,
   social: { ...settings.social },
 });
 
@@ -294,7 +294,7 @@ const AdminPage = () => {
             lanyard: { userId: form.userId },
             listening: {
               source: form.listeningSource,
-              lastfmUsername: form.lastfmUsername,
+              listenbrainzUsername: form.listenbrainzUsername,
             },
             social: form.social,
           }),
@@ -603,20 +603,22 @@ const AdminPage = () => {
               }
             >
               <option value="spotify">Spotify</option>
-              <option value="lastfm">Last.fm</option>
+              <option value="listenbrainz">ListenBrainz</option>
             </select>
           </label>
           <label className="block">
-            <span className={labelClass}>Last.fm username</span>
+            <span className={labelClass}>ListenBrainz username</span>
             <input
               className={inputClass}
-              value={form?.lastfmUsername ?? ''}
+              value={form?.listenbrainzUsername ?? ''}
               maxLength={64}
-              placeholder={settings?.integrations.lastfm.username || 'username'}
+              placeholder={
+                settings?.integrations.listenbrainz.username || 'username'
+              }
               onChange={(event) =>
                 setForm((current) =>
                   current
-                    ? { ...current, lastfmUsername: event.target.value }
+                    ? { ...current, listenbrainzUsername: event.target.value }
                     : current,
                 )
               }
@@ -624,20 +626,18 @@ const AdminPage = () => {
           </label>
         </div>
 
-        {form?.listeningSource === 'lastfm' &&
-          (settings?.integrations.lastfm.keyConfigured ? (
-            <p className="text-xs text-base-content/45 mt-3 flex items-center gap-1.5">
-              <FaLastfm className="w-3 h-3" />
-              Scrobbles come from Last.fm; save the username, then the page
-              switches once the change is saved.
-            </p>
-          ) : (
-            <p className="text-xs text-warning mt-3">
-              Add <code>LASTFM_API_KEY</code> to the server environment (from
-              last.fm/api/account/create) to read scrobbles. Until then the page
-              says listening is unavailable.
-            </p>
-          ))}
+        {form?.listeningSource === 'listenbrainz' && (
+          <p className="text-xs text-base-content/45 mt-3 flex items-center gap-1.5">
+            <FaHeadphones className="w-3 h-3" />
+            Listens come from ListenBrainz, which needs no key. Save the
+            username and the page switches.
+            {!settings?.integrations.listenbrainz.tokenConfigured && (
+              <span className="text-base-content/35">
+                An optional LISTENBRAINZ_TOKEN raises the rate limit.
+              </span>
+            )}
+          </p>
+        )}
       </Section>
 
       <Section

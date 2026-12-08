@@ -41,7 +41,7 @@ export interface NowPlaying extends ListeningTrack {
 /**
  * Machine-readable cause of an unavailable page. `premium` is Spotify's plan
  * requirement (403 PREMIUM_REQUIRED), `scope` a permission the authorization
- * never granted, `not-found` a username Last.fm does not know — they need
+ * never granted, `not-found` a username ListenBrainz does not know — they need
  * different fixes, so they are never conflated.
  */
 export type ListeningReason =
@@ -54,7 +54,7 @@ export type ListeningReason =
   | 'not-found';
 
 /** Which service answered; the page branches on this for labels and icons. */
-export type ListeningSource = 'spotify' | 'lastfm';
+export type ListeningSource = 'spotify' | 'listenbrainz';
 
 export interface ListeningResponse {
   connected: boolean;

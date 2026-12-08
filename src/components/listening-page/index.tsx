@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
-import { FaLastfm, FaMusic, FaPlay, FaSpotify } from 'react-icons/fa';
+import { FaHeadphones, FaMusic, FaPlay, FaSpotify } from 'react-icons/fa';
 import {
   ListeningArtist,
   ListeningPlay,
@@ -26,11 +26,11 @@ const BRANDS: Record<
     icon: FaSpotify,
     empty: 'Spotify has no recent plays to show.',
   },
-  lastfm: {
-    name: 'Last.fm',
-    blurb: 'Recent scrobbles, what’s playing now and the numbers behind them.',
-    icon: FaLastfm,
-    empty: 'Nothing scrobbled yet.',
+  listenbrainz: {
+    name: 'ListenBrainz',
+    blurb: 'Recent listens, what’s playing now and the numbers behind them.',
+    icon: FaHeadphones,
+    empty: 'Nothing listened to yet.',
   },
 };
 
@@ -191,7 +191,8 @@ const NowPlayingCard = ({
             title
           )}
 
-          {/* Last.fm reports no length or position, so no bar rather than a lie. */}
+          {/* ListenBrainz reports no position, and often no length, so no bar
+              rather than a lie. */}
           {track.durationMs > 0 && (
             <>
               <div className="progress mt-3 w-full">
@@ -286,8 +287,9 @@ const ArtistRow = ({
 const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
   const { data, loading, error, source, refresh } = useListening();
   const brand = BRANDS[data?.source ?? source ?? 'spotify'];
-  // Last.fm has no durations, so "minutes listened" would always read 0.
-  const durationKnown = data?.source === 'spotify';
+  // ListenBrainz often has no durations, so only show listening time when the
+  // source actually provided some rather than printing a permanent zero.
+  const durationKnown = (data?.stats?.minutes ?? 0) > 0;
   const profile = data?.profileUrl ?? profileUrl;
 
   const stats = data?.stats ?? null;
@@ -386,10 +388,7 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-1 space-y-6">
               {data.nowPlaying ? (
-                <NowPlayingCard
-                  track={data.nowPlaying}
-                  source={brand.name === 'Last.fm' ? 'lastfm' : data.source}
-                />
+                <NowPlayingCard track={data.nowPlaying} source={data.source} />
               ) : data.lastPlayed ? (
                 <LastPlayedCard play={data.lastPlayed} />
               ) : (

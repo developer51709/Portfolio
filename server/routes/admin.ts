@@ -278,13 +278,13 @@ export function createAdminRoutes(config: Config): AdminRoutes {
             keyConfigured: Boolean(lanyardKey()),
             userId: lanyardTarget(settings, user.id),
           },
-          lastfm: {
-            // The key never leaves the server; the console only says whether
-            // Last.fm mode can work at all.
-            keyConfigured: Boolean(process.env.LASTFM_API_KEY),
+          listenbrainz: {
+            // The API is public; a token only relaxes the rate limits, and it
+            // never leaves the server.
+            tokenConfigured: Boolean(process.env.LISTENBRAINZ_TOKEN),
             username:
-              settings.listening.lastfmUsername ||
-              process.env.LASTFM_USERNAME ||
+              settings.listening.listenbrainzUsername ||
+              process.env.LISTENBRAINZ_USERNAME ||
               '',
           },
           spotify: {
