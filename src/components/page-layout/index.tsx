@@ -4,16 +4,18 @@ import {
   AiOutlineHome,
   AiOutlineShoppingCart,
 } from 'react-icons/ai';
-import { FaHeart } from 'react-icons/fa';
+import { FaHeart, FaSpotify } from 'react-icons/fa';
 import { routeHref } from '../../hooks/usePathRoute';
 
 export type PageRoute =
   | ''
   | 'projects'
+  | 'listening'
   | 'commissions'
   | 'sponsor'
   | 'terms'
-  | 'privacy';
+  | 'privacy'
+  | 'admin';
 
 export const NAV_ITEMS: { label: string; route: PageRoute; icon: ReactNode }[] =
   [
@@ -22,6 +24,11 @@ export const NAV_ITEMS: { label: string; route: PageRoute; icon: ReactNode }[] =
       label: 'Projects',
       route: 'projects',
       icon: <AiOutlineGithub className="w-4 h-4" />,
+    },
+    {
+      label: 'Listening',
+      route: 'listening',
+      icon: <FaSpotify className="w-4 h-4" />,
     },
     {
       label: 'Commissions',

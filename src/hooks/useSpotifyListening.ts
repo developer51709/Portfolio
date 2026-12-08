@@ -1,0 +1,81 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ListeningResponse } from '../interfaces/spotify-listening';
+
+/** How often the page asks for a fresh snapshot while it is on screen. */
+const POLL_INTERVAL = 20_000;
+
+/**
+ * Listening history plus what is playing right now.
+ *
+ * The server caches the snapshot for 20 seconds, so polling here is one Spotify
+ * call per interval for the whole site, not one per visitor. Polling pauses when
+ * the tab is hidden and resumes with an immediate fetch when it comes back, so a
+ * background tab costs nothing.
+ */
+export function useSpotifyListening(): {
+  data: ListeningResponse | null;
+  loading: boolean;
+  error: string | null;
+  refresh: () => void;
+} {
+  const [data, setData] = useState<ListeningResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const mounted = useRef(true);
+
+  const load = useCallback(async (signal: AbortSignal) => {
+    try {
+      const response = await fetch('/api/spotify-listening', { signal });
+      const body = (await response
+        .json()
+        .catch(() => null)) as ListeningResponse | null;
+
+      if (!response.ok) {
+        throw new Error(
+          body && 'error' in body && body.error
+            ? body.error
+            : `Listening is unavailable (${response.status})`,
+        );
+      }
+      if (!mounted.current) return;
+      setData(body);
+      // `connected: false` is a normal state, not a request failure.
+      setError(null);
+    } catch (err) {
+      if ((err as Error).name === 'AbortError' || !mounted.current) return;
+      setError((err as Error).message || 'Listening is unavailable');
+    } finally {
+      if (mounted.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    const controller = new AbortController();
+
+    void load(controller.signal);
+
+    const poll = () => {
+      if (document.visibilityState === 'visible') {
+        void load(controller.signal);
+      }
+    };
+    const interval = window.setInterval(poll, POLL_INTERVAL);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void load(controller.signal);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      mounted.current = false;
+      controller.abort();
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [load, reloadToken]);
+
+  const refresh = useCallback(() => setReloadToken((token) => token + 1), []);
+
+  return { data, loading, error, refresh };
+}

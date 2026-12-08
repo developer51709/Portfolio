@@ -75,19 +75,73 @@ sudo systemctl restart nyxen
 nyxen status
 ```
 
-| Variable                                      | Purpose                                    |
-| --------------------------------------------- | ------------------------------------------ |
-| `PORT`                                        | Local port, default `8787`                 |
-| `DATA_DIR`                                    | Persistent cache, default `/var/lib/nyxen` |
-| `GITHUB_TOKEN`                                | GitHub stats, contributions and cards      |
-| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | Spotify profile + now playing              |
-| `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`   | Twitch profile                             |
-| `OXAPAY_MERCHANT_API_KEY` / `OXAPAY_SANDBOX`  | Sponsor checkout                           |
-| `ALLOWED_ORIGINS`                             | Origins allowed to call `/api` directly    |
-| `PUBLIC_URL`                                  | Used by `nyxen tunnel test`                |
+| Variable                                      | Purpose                                        |
+| --------------------------------------------- | ---------------------------------------------- |
+| `PORT`                                        | Local port, default `8787`                     |
+| `DATA_DIR`                                    | Persistent cache, default `/var/lib/nyxen`     |
+| `GITHUB_TOKEN`                                | GitHub stats, contributions and cards          |
+| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | Spotify profile + listening page               |
+| `SPOTIFY_REFRESH_TOKEN`                       | Listening page (recently played/now playing)   |
+| `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`   | Twitch profile                                 |
+| `OXAPAY_MERCHANT_API_KEY` / `OXAPAY_SANDBOX`  | Sponsor checkout                               |
+| `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | Admin sign-in (`/admin`)                       |
+| `ADMIN_DISCORD_ID`                            | The only Discord account allowed into `/admin` |
+| `LANYARD_API_KEY`                             | Lanyard KV management from `/admin`            |
+| `ALLOWED_ORIGINS`                             | Origins allowed to call `/api` directly        |
+| `PUBLIC_URL`                                  | Used by `nyxen tunnel test`                    |
 
 Keep this file root-owned (`chmod 600 .env`); the service reads it via
 `EnvironmentFile`.
+
+### Listening page
+
+The `/listening` page reads recently played tracks and the current track, which
+Spotify only exposes to the account itself. Once the client id and secret are
+in `.env`, create the account authorization:
+
+```bash
+npm run spotify:auth                    # opens an authorize URL, listens on 127.0.0.1:8888
+npm run spotify:auth -- --write         # …and writes SPOTIFY_REFRESH_TOKEN into .env
+nyxen service restart
+```
+
+The redirect URI (`http://127.0.0.1:8888/callback` by default) must be listed on
+the Spotify app under Dashboard → Edit settings → Redirect URIs. On a headless
+VM either forward the port (`ssh -L 8888:127.0.0.1:8888 user@vm`) or approve,
+copy the `code` parameter from the URL you land on, and run
+`npm run spotify:auth -- --code <code> --write`.
+
+Without the token the page still renders and says listening is not connected;
+`/health` and the server log are unaffected.
+
+### Admin console
+
+`/admin` is a private console for the site owner: site settings, Lanyard KV and
+the Spotify connection. Access is a Discord OAuth login whose account id must
+equal `ADMIN_DISCORD_ID`.
+
+1. Discord Developer Portal → your application → OAuth2 → Redirects, add
+   `https://nyxen.dev/api/admin/callback` (and
+   `http://127.0.0.1:8787/api/admin/callback` if you browse the VM directly).
+2. Set `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and `ADMIN_DISCORD_ID` in
+   `.env`, then `nyxen service restart`.
+3. Open `https://nyxen.dev/admin` and sign in.
+
+What it writes:
+
+- `DATA_DIR/site-settings.json` — site title/description, GitHub username,
+  Lanyard user id and social handles. `/api/site-settings` exposes these to the
+  app, which merges them over `gitprofile.config.ts` at boot; clearing a field
+  falls back to the repository config. Page titles and the description apply in
+  the browser immediately, while crawler metadata still comes from the build.
+- `DATA_DIR/secrets.json` (mode 0600, never served) — the Spotify refresh token
+  stored when you connect an account from the page. The listening route prefers
+  it over `SPOTIFY_REFRESH_TOKEN`, so the page works without editing `.env`.
+- Lanyard KV changes go straight to Lanyard with `LANYARD_API_KEY`; the key is
+  never sent to the browser.
+
+The session cookie is HttpOnly, same-site, seven days, and kept in memory: a
+service restart signs you out but changes nothing else.
 
 ## 4. Cloudflare Tunnel
 

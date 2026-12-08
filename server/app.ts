@@ -11,11 +11,14 @@ import type { Config } from './config.ts';
 import { ResponseCache } from './http/cache.ts';
 import { bytes, HttpError, json, type RouteContext } from './http/response.ts';
 import { Router } from './http/router.ts';
+import { createAdminRoutes } from './routes/admin.ts';
 import cards from './routes/cards.ts';
 import createInvoice from './routes/create-invoice.ts';
 import githubContributions from './routes/github-contributions.ts';
 import githubStats from './routes/github-stats.ts';
+import { siteSettings } from './routes/site-settings.ts';
 import socialProfile from './routes/social-profile.ts';
+import { spotifyListening } from './routes/spotify-listening.ts';
 import spotifyUser from './routes/spotify-user.ts';
 import { StaticFiles } from './static.ts';
 
@@ -57,8 +60,36 @@ export function createApp(config: Config): App {
   });
   api.get('/api/github-stats', githubStats, { ttlSeconds: 15 * 60 });
   api.get('/api/social-profile', socialProfile, { ttlSeconds: 2 * 60 });
+  api.get('/api/spotify-listening', spotifyListening(config), {
+    ttlSeconds: 20,
+  });
   api.get('/api/spotify-user', spotifyUser, { ttlSeconds: 30 * 60 });
   api.post('/api/create-invoice', createInvoice, { ttlSeconds: 0 });
+
+  // Public settings the app merges over gitprofile.config.ts at boot.
+  api.get('/api/site-settings', siteSettings(config), { ttlSeconds: 60 });
+
+  // Admin console. Nothing here is cacheable: sessions, settings and secrets
+  // must never be served from the disk cache.
+  const admin = createAdminRoutes(config);
+  api.get('/api/admin/session', admin.session, { ttlSeconds: 0 });
+  api.get('/api/admin/login', admin.login, { ttlSeconds: 0 });
+  api.get('/api/admin/callback', admin.callback, { ttlSeconds: 0 });
+  api.post('/api/admin/logout', admin.logout, { ttlSeconds: 0 });
+  api.get('/api/admin/settings', admin.getSettings, { ttlSeconds: 0 });
+  api.put('/api/admin/settings', admin.putSettings, { ttlSeconds: 0 });
+  api.get('/api/admin/lanyard/kv', admin.lanyardList, { ttlSeconds: 0 });
+  api.put('/api/admin/lanyard/kv/:key', admin.lanyardSet, { ttlSeconds: 0 });
+  api.delete('/api/admin/lanyard/kv/:key', admin.lanyardDelete, {
+    ttlSeconds: 0,
+  });
+  api.get('/api/admin/spotify/login', admin.spotifyLogin, { ttlSeconds: 0 });
+  api.get('/api/admin/spotify/callback', admin.spotifyCallback, {
+    ttlSeconds: 0,
+  });
+  api.post('/api/admin/spotify/disconnect', admin.spotifyDisconnect, {
+    ttlSeconds: 0,
+  });
 
   /** Refreshes in flight, so a stampede of stale hits starts one upstream call. */
   const inflight = new Map<string, Promise<CachedBody | null>>();
@@ -116,7 +147,8 @@ export function createApp(config: Config): App {
           new Response(null, {
             status: 204,
             headers: {
-              'access-control-allow-methods': 'GET, HEAD, OPTIONS, POST',
+              'access-control-allow-methods':
+                'GET, HEAD, OPTIONS, POST, PUT, DELETE',
               'access-control-allow-headers': 'Accept, Content-Type',
               'access-control-max-age': '86400',
             },
@@ -177,20 +209,38 @@ export function createApp(config: Config): App {
           try {
             const response = await match.handler(context);
             const buffer = Buffer.from(await response.arrayBuffer());
+            // Handlers own their headers (`Location`, `Set-Cookie`, `Allow`,
+            // `Cache-Control`…); only the length is recomputed by the transport.
+            const headers: Array<[string, string]> = [];
+            response.headers.forEach((value, name) => {
+              if (name === 'content-length' || name === 'set-cookie') return;
+              headers.push([name, value]);
+            });
+            const cookies = (
+              response.headers as Headers & { getSetCookie?: () => string[] }
+            ).getSetCookie?.();
+            for (const cookie of cookies ?? [])
+              headers.push(['set-cookie', cookie]);
             return {
               status: response.status,
               contentType:
                 response.headers.get('content-type') ??
                 'application/octet-stream',
               cacheControl: response.headers.get('cache-control') ?? undefined,
+              headers,
               body: buffer,
             };
           } catch (error) {
             stats.apiErrors += 1;
             if (error instanceof HttpError) {
+              const headers: Array<[string, string]> = [
+                ['content-type', 'application/json; charset=utf-8'],
+                ...Object.entries(error.headers),
+              ];
               return {
                 status: error.status,
                 contentType: 'application/json; charset=utf-8',
+                headers,
                 body: Buffer.from(JSON.stringify({ error: error.message })),
               };
             }
@@ -205,6 +255,8 @@ export function createApp(config: Config): App {
         const store = (result: CachedBody, ttlMs: number) => {
           if (result.status !== 200 || result.body.length === 0) return;
           if (result.body.length > config.maxBodyBytes) return;
+          if (result.headers.some(([name]) => name === 'set-cookie')) return;
+          if (/no-store/i.test(result.cacheControl ?? '')) return;
           return cache
             .write(
               key,
@@ -289,21 +341,24 @@ interface CachedBody {
   status: number;
   contentType: string;
   cacheControl?: string;
+  /** Every header the handler set, including repeated `set-cookie` values. */
+  headers: Array<[string, string]>;
   body: Buffer;
 }
 
 function renderBody(body: CachedBody, cacheStatus: string): Response {
-  const response = new Response(bytes(body.body), {
-    status: body.status,
-    headers: {
-      'content-type': body.contentType,
-      'x-cache': cacheStatus,
-    },
-  });
-  if (body.cacheControl) {
-    response.headers.set('cache-control', body.cacheControl);
+  const headers = new Headers();
+  for (const [name, value] of body.headers) headers.append(name, value);
+  if (!headers.has('content-type')) {
+    headers.set('content-type', body.contentType);
   }
-  return response;
+  headers.set('x-cache', cacheStatus);
+
+  const bodyless = body.status === 204 || body.status === 304;
+  return new Response(bodyless ? null : bytes(body.body), {
+    status: body.status,
+    headers,
+  });
 }
 
 function cacheResponse(

@@ -1,6 +1,11 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import GitProfile from './components/gitprofile.tsx';
+import {
+  applySeo,
+  loadSiteSettings,
+  mergeSiteSettings,
+} from './utils/siteSettings.ts';
 
 // NOTE: The old `isKnownPath` pathname gate here was the cause of the whole
 // site rendering the 404 page in production: it stripped trailing slashes
@@ -9,8 +14,17 @@ import GitProfile from './components/gitprofile.tsx';
 // homepage. The path router (`/projects`, `/commissions`, ...) handles all
 // navigation client-side, so every path renders the app; unknown paths fall
 // back to the home page inside GitProfile.
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <GitProfile config={CONFIG} />
-  </React.StrictMode>,
-);
+const root = ReactDOM.createRoot(document.getElementById('root')!);
+
+void (async () => {
+  // The admin console can override parts of gitprofile.config.ts at runtime;
+  // the fetch is bounded, so a slow API just means the compiled config is used.
+  const settings = await loadSiteSettings();
+  applySeo(settings);
+
+  root.render(
+    <React.StrictMode>
+      <GitProfile config={mergeSiteSettings(CONFIG, settings)} />
+    </React.StrictMode>,
+  );
+})();

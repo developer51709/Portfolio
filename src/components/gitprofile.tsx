@@ -26,24 +26,30 @@ import GithubStatsCard from './github-stats-card';
 import TechStack from './tech-stack';
 import AboutCard from './about-card';
 import CommissionsPage from './commissions-page';
+import ListeningPage from './listening-page';
+import AdminPage from './admin-page';
 import LegalPage, { PRIVACY_DOC, TERMS_DOC } from './legal-page';
 
 /**
  * Multi-page GitProfile shell. Routes:
  *   ''           -> Home (profile, Discord presence, GitHub stats, tech stack)
  *   projects     -> GitHub projects grid
+ *   listening    -> Spotify listening history and live stats
  *   commissions  -> Commission pricing page
  *   sponsor      -> OxaPay donation popup, overlaid on the current page
  *   terms        -> Commission terms of service
  *   privacy      -> Commission privacy policy
+ *   admin        -> Owner-only console (Discord sign-in required)
  */
 const KNOWN_ROUTES: PageRoute[] = [
   '',
   'projects',
+  'listening',
   'commissions',
   'sponsor',
   'terms',
   'privacy',
+  'admin',
 ];
 
 const GitProfile = ({ config }: { config: Config }) => {
@@ -230,7 +236,7 @@ const GitProfile = ({ config }: { config: Config }) => {
         />
       ) : (
         <>
-          {!['terms', 'privacy'].includes(pageRoute) && (
+          {!['terms', 'privacy', 'admin'].includes(pageRoute) && (
             <SponsorButton
               onClick={() => setSponsorOpenState(true)}
               hidden={sponsorOpen}
@@ -288,6 +294,16 @@ const GitProfile = ({ config }: { config: Config }) => {
               </div>
             )}
 
+            {pageRoute === 'listening' && (
+              <ListeningPage
+                profileUrl={
+                  sanitizedConfig.social.spotify
+                    ? `https://open.spotify.com/user/${sanitizedConfig.social.spotify}`
+                    : undefined
+                }
+              />
+            )}
+
             {pageRoute === 'commissions' && (
               <CommissionsPage
                 social={sanitizedConfig.social}
@@ -302,6 +318,8 @@ const GitProfile = ({ config }: { config: Config }) => {
             {pageRoute === 'privacy' && (
               <LegalPage document={PRIVACY_DOC} onBack={() => navigate('')} />
             )}
+
+            {pageRoute === 'admin' && <AdminPage />}
           </PageLayout>
 
           {/* The popup overlays whatever page is mounted, which keeps it — and

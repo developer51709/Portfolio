@@ -54,6 +54,14 @@ export class Router {
     return this.add('POST', pattern, handler, options);
   }
 
+  put(pattern: string, handler: RouteHandler, options?: RouteOptions): this {
+    return this.add('PUT', pattern, handler, options);
+  }
+
+  delete(pattern: string, handler: RouteHandler, options?: RouteOptions): this {
+    return this.add('DELETE', pattern, handler, options);
+  }
+
   add(
     method: string,
     pattern: string,

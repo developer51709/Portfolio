@@ -44,10 +44,17 @@ async function send(
   res: ServerResponse,
   response: Response,
 ): Promise<void> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string | string[]> = {};
   response.headers.forEach((value, name) => {
+    // Multiple cookies are joined with ", " by Headers, which breaks them, so
+    // they are collected separately and handed to Node as an array.
+    if (name === 'set-cookie') return;
     headers[name] = value;
   });
+  const cookies = (
+    response.headers as Headers & { getSetCookie?: () => string[] }
+  ).getSetCookie?.();
+  if (cookies?.length) headers['set-cookie'] = cookies;
 
   const status = response.status;
   const bodyless = status === 204 || status === 304;
@@ -60,12 +67,15 @@ async function send(
     payload.length > 1024 &&
     !bodyless &&
     !headers['content-encoding'] &&
-    COMPRESSIBLE.test(headers['content-type'] ?? '') &&
+    COMPRESSIBLE.test(String(headers['content-type'] ?? '')) &&
     /\bgzip\b/i.test(accepts)
   ) {
     payload = gzipSync(payload);
     headers['content-encoding'] = 'gzip';
-    headers.vary = [headers.vary, 'Accept-Encoding'].filter(Boolean).join(', ');
+    const vary = headers.vary;
+    headers.vary = [typeof vary === 'string' ? vary : '', 'Accept-Encoding']
+      .filter(Boolean)
+      .join(', ');
   }
 
   if (!bodyless) headers['content-length'] = String(payload.length);
