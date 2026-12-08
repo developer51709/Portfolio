@@ -27,11 +27,11 @@ interface ProjectsPageProps {
  */
 const FEATURED_ORDER = [
   'Niko',
-  'AetherAI',
-  'AstraCLI',
+  'Portfolio',
+  'aeris',
+  'Kairo',
   'RedTunnel',
   'Noxie',
-  'DynoGo',
 ];
 
 const rankOf = (name: string): number => {
