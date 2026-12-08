@@ -1,13 +1,9 @@
 import { FormEvent } from 'react';
-import { FaGithub, FaIdBadge, FaMusic } from 'react-icons/fa';
+import { FaGithub } from 'react-icons/fa';
 import type { AdminPageProps } from './types';
 import { Section, SaveRow, inputClass, labelClass } from './ui';
 
 const SitePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
-  const statsfm = (
-    CONFIG as { listening?: { statsfm?: { username?: string } } }
-  ).listening?.statsfm?.username;
-
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     void save({
@@ -54,32 +50,6 @@ const SitePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             label="Save site identity"
           />
         </div>
-      </Section>
-
-      <Section
-        icon={<FaMusic className="w-4 h-4" />}
-        title="Listening"
-        description="The /listening page reads a public stats.fm profile. No key or connection is involved."
-      >
-        <div className="flex items-center gap-3 text-sm text-base-content/70">
-          <FaIdBadge className="w-3.5 h-3.5 text-base-content/40" />
-          {statsfm ? (
-            <>
-              Reading <code className="text-primary">{statsfm}</code> from{' '}
-              <code>gitprofile.config.ts</code>
-            </>
-          ) : (
-            <>
-              Set <code>listening.statsfm.username</code> in{' '}
-              <code>gitprofile.config.ts</code>
-            </>
-          )}
-        </div>
-        <p className="text-xs text-base-content/45 mt-2">
-          Changing it needs a rebuild, since it sits with the rest of the site
-          identity rather than in the runtime settings. The profile has to be
-          public and connected to Spotify on stats.fm.
-        </p>
       </Section>
     </form>
   );

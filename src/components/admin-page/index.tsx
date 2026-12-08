@@ -76,6 +76,8 @@ const PAGES: PageDefinition[] = [
 
 const DEFAULT_PAGE = PAGES[0].id;
 const SIDEBAR_KEY = 'nyxen.console.sidebar';
+/** Matches the drawer's transform transition so it unmounts once it is off-screen. */
+const DRAWER_MS = 300;
 
 const toForm = (settings: SiteSettings): FormState => ({
   title: settings.seo.title,
@@ -133,6 +135,12 @@ const SignIn = ({ session }: { session: AdminSession | null }) => {
   );
 };
 
+/** Labels collapse to zero width, so the icon rail settles instead of popping. */
+const labelClass = (collapsed: boolean): string =>
+  `overflow-hidden whitespace-nowrap transition-all duration-300 ease-in-out ${
+    collapsed ? 'max-w-0 opacity-0' : 'max-w-[12rem] opacity-100'
+  }`;
+
 const Sidebar = ({
   active,
   collapsed,
@@ -150,17 +158,19 @@ const Sidebar = ({
   session: AdminSession;
   onSignOut: () => void;
 }) => (
-  <div className="flex h-full flex-col">
+  <div className="flex h-full flex-col overflow-hidden">
     <div
       className={`flex items-center gap-2 px-3 py-4 ${
         collapsed ? 'justify-center' : 'justify-between'
       }`}
     >
-      {!collapsed && (
-        <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-base-content/40">
-          Console
-        </span>
-      )}
+      <span
+        className={`text-[11px] font-semibold uppercase tracking-[0.2em] text-base-content/40 ${labelClass(
+          collapsed,
+        )}`}
+      >
+        Console
+      </span>
       <div className="flex items-center gap-1">
         {onClose && (
           <button
@@ -197,16 +207,16 @@ const Sidebar = ({
             onClick={() => onNavigate(page.id)}
             title={collapsed ? page.label : undefined}
             aria-current={selected ? 'page' : undefined}
-            className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors ${
-              collapsed ? 'justify-center px-0' : ''
+            className={`flex w-full items-center rounded-xl px-3 py-2.5 text-sm transition-all duration-300 ease-in-out ${
+              collapsed ? 'justify-center px-0 gap-0' : 'gap-3'
             } ${
               selected
                 ? 'bg-primary/15 text-primary font-medium'
                 : 'text-base-content/60 hover:bg-base-content/5 hover:text-base-content'
             }`}
           >
-            {page.icon}
-            {!collapsed && <span className="truncate">{page.label}</span>}
+            <span className="flex-shrink-0">{page.icon}</span>
+            <span className={labelClass(collapsed)}>{page.label}</span>
           </button>
         );
       })}
@@ -214,8 +224,8 @@ const Sidebar = ({
 
     <div className="border-t border-base-content/10 p-2">
       <div
-        className={`flex items-center gap-2 rounded-xl px-2 py-2 ${
-          collapsed ? 'justify-center' : ''
+        className={`flex rounded-xl px-2 py-2 transition-all duration-300 ${
+          collapsed ? 'flex-col items-center gap-1' : 'items-center gap-2'
         }`}
       >
         {session.user?.avatar ? (
@@ -229,34 +239,25 @@ const Sidebar = ({
             <FaDiscord className="w-3.5 h-3.5" />
           </span>
         )}
-        {!collapsed && (
-          <span className="text-xs text-base-content/80 truncate flex-1">
-            {session.user?.username}
-          </span>
-        )}
-        {!collapsed && (
-          <button
-            type="button"
-            onClick={onSignOut}
-            aria-label="Sign out"
-            title="Sign out"
-            className="btn btn-xs btn-ghost rounded-full text-base-content/50"
-          >
-            <FaSignOutAlt className="w-3.5 h-3.5" />
-          </button>
-        )}
-      </div>
-      {collapsed && (
+        <span
+          className={`text-xs text-base-content/80 truncate flex-1 ${labelClass(
+            collapsed,
+          )}`}
+        >
+          {session.user?.username}
+        </span>
         <button
           type="button"
           onClick={onSignOut}
           aria-label="Sign out"
           title="Sign out"
-          className="btn btn-xs btn-ghost rounded-full w-full mt-1 text-base-content/50"
+          className={`btn btn-xs btn-ghost rounded-full text-base-content/50 flex-shrink-0 ${labelClass(
+            collapsed,
+          )}`}
         >
           <FaSignOutAlt className="w-3.5 h-3.5" />
         </button>
-      )}
+      </div>
     </div>
   </div>
 );
@@ -275,6 +276,20 @@ const AdminPage = () => {
     () => window.localStorage.getItem(SIDEBAR_KEY) === 'collapsed',
   );
   const [menuOpen, setMenuOpen] = useState(false);
+  /** The drawer stays mounted while it slides out, then unmounts. */
+  const [menuMounted, setMenuMounted] = useState(false);
+  const [menuShown, setMenuShown] = useState(false);
+
+  useEffect(() => {
+    if (menuOpen) {
+      const frame = requestAnimationFrame(() => setMenuShown(true));
+      return () => cancelAnimationFrame(frame);
+    }
+    setMenuShown(false);
+    if (!menuMounted) return;
+    const timer = window.setTimeout(() => setMenuMounted(false), DRAWER_MS);
+    return () => window.clearTimeout(timer);
+  }, [menuOpen, menuMounted]);
 
   const loadSettings = useCallback(async () => {
     const data = await api<AdminSettingsResponse>('/api/admin/settings');
@@ -312,6 +327,13 @@ const AdminPage = () => {
     setActive(id);
     setMenuOpen(false);
   }, []);
+
+  const openMenu = useCallback(() => {
+    setMenuMounted(true);
+    setMenuOpen(true);
+  }, []);
+
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
 
   const toggleSidebar = useCallback(() => {
     setCollapsed((current) => {
@@ -417,7 +439,7 @@ const AdminPage = () => {
       <div className="lg:flex lg:gap-6 lg:items-start">
         {/* Desktop sidebar: an icon rail once collapsed. */}
         <aside
-          className={`hidden lg:block sticky top-6 glass-surface rounded-2xl transition-[width] duration-200 ${
+          className={`hidden lg:block sticky top-6 glass-surface rounded-2xl overflow-hidden transition-[width] duration-300 ease-in-out ${
             collapsed ? 'w-16' : 'w-56'
           }`}
         >
@@ -435,7 +457,7 @@ const AdminPage = () => {
           <header className="flex items-start gap-3 mb-6">
             <button
               type="button"
-              onClick={() => setMenuOpen(true)}
+              onClick={openMenu}
               aria-label="Open menu"
               className="btn btn-sm btn-ghost rounded-full lg:hidden"
             >
@@ -471,21 +493,29 @@ const AdminPage = () => {
       </div>
 
       {/* Mobile drawer: the same navigation, over the content. */}
-      {menuOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden">
+      {menuMounted && (
+        <div
+          className={`fixed inset-0 z-40 lg:hidden transition-opacity duration-300 ${
+            menuShown ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          }`}
+        >
           <button
             type="button"
             aria-label="Close menu"
-            onClick={() => setMenuOpen(false)}
+            onClick={closeMenu}
             className="absolute inset-0 bg-black/50"
           />
-          <div className="relative h-full w-64 glass-surface shadow-2xl">
+          <div
+            className={`relative h-full w-64 glass-surface shadow-2xl transition-transform duration-300 ease-out ${
+              menuShown ? 'translate-x-0' : '-translate-x-full'
+            }`}
+          >
             <Sidebar
               active={page.id}
               collapsed={false}
               onNavigate={navigate}
               onToggle={toggleSidebar}
-              onClose={() => setMenuOpen(false)}
+              onClose={closeMenu}
               session={session}
               onSignOut={() => void signOut()}
             />
