@@ -496,6 +496,14 @@
   cursor: pointer;
 }
 
+/* With a mouse the bubble opens on hover rather than on click, so it is not a
+   click target there. */
+@media (hover: hover) and (pointer: fine) {
+  .discord-profile-status.is-clamped {
+    cursor: default;
+  }
+}
+
 .discord-profile-status.is-clamped:hover {
   background: #313338;
 }
@@ -529,6 +537,10 @@
   z-index: 4;
 }
 
+/* The opened overlay is painted at the bubble's two-line height and grows to
+   the height of its full text, so the bubble opens downwards from its own
+   bottom edge rather than fading in. Its height is set inline by the component
+   on the frame after it mounts, which is what the transition animates. */
 .discord-profile-status.is-expanded .discord-profile-status-text {
   position: absolute;
   z-index: 1;
@@ -537,12 +549,30 @@
   right: 0;
   display: block;
   max-height: 50vh;
-  overflow-y: auto;
+  overflow: hidden auto;
   padding: 10px 12px;
   background: inherit;
   border-radius: 10px;
   box-shadow: 0 18px 42px rgb(0 0 0 / 0.55);
   -webkit-line-clamp: unset;
+  /* Clipping during the growth would otherwise flash a scrollbar and reflow
+     the lines mid-animation; the box still scrolls by wheel and touch. */
+  scrollbar-width: none;
+  transition:
+    max-height 200ms cubic-bezier(0.32, 0.72, 0, 1),
+    box-shadow 200ms ease;
+}
+
+.discord-profile-status.is-expanded
+  .discord-profile-status-text::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .discord-profile-status.is-expanded .discord-profile-status-text {
+    transition: none;
+  }
 }
 
 .discord-profile-status-emoji {
@@ -729,6 +759,7 @@ svg {
 
 .discord-profile-about {
   margin-top: 14px;
+  margin-bottom: 10px;
   padding-top: 12px;
   border-top: 1px solid #3f4147;
 }

@@ -257,8 +257,10 @@ const StatusEmoji: React.FC<{ emoji: LanyardActivityEmoji }> = ({ emoji }) => {
 /**
  * Discord's custom-status bubble, ported from the Niko bots website's staff
  * profile pages: a thought bubble whose two circular tails point back at the
- * avatar, with the text clamped to two lines and expanded on click. An
- * emoji-only status becomes the compact square Discord shows for one.
+ * avatar, with the text clamped to two lines, opened by hovering it with a
+ * mouse and by tapping it on a touch screen (where a tap outside closes it
+ * again). An emoji-only status becomes the compact square Discord shows for
+ * one.
  */
 const CustomStatusBubble: React.FC<{ activity: LanyardActivity }> = ({
   activity,
@@ -267,16 +269,68 @@ const CustomStatusBubble: React.FC<{ activity: LanyardActivity }> = ({
   const text = (activity.state || '').trim();
   const [expanded, setExpanded] = useState(false);
   const [clamped, setClamped] = useState(false);
+  const [openedByTap, setOpenedByTap] = useState(false);
+  const [rendered, setRendered] = useState(false);
+  const [openHeight, setOpenHeight] = useState<number | null>(null);
   const textRef = useRef<HTMLSpanElement>(null);
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const collapsedHeight = useRef(0);
 
+  // Overflow is only measured while the text sits in its normal two-line
+  // clamp. Measuring the opened overlay would read its full height and mark a
+  // long status as not clamped, which used to leave the bubble dead after its
+  // first collapse.
   useLayoutEffect(() => {
     const node = textRef.current;
-    if (expanded || !text || !node) {
-      setClamped(false);
+    if (!node || !text || rendered) return;
+    setClamped(node.scrollHeight > node.clientHeight + 1);
+  }, [rendered, text, emoji?.id, emoji?.name]);
+
+  // A status opened by a finger or pen closes when the next press lands
+  // anywhere outside the bubble; a mouse closes it by leaving instead.
+  useEffect(() => {
+    if (!expanded || !openedByTap) return;
+    const closeOnOutsidePress = (event: PointerEvent) => {
+      if (bubbleRef.current?.contains(event.target as Node)) return;
+      setExpanded(false);
+      setOpenedByTap(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsidePress);
+    return () =>
+      document.removeEventListener('pointerdown', closeOnOutsidePress);
+  }, [expanded, openedByTap]);
+
+  // The opened overlay stays mounted for the length of its closing animation,
+  // so its height can shrink back to the two-line footprint before it is
+  // removed. Keep the 220ms in step with the transition in index.css.
+  useEffect(() => {
+    if (expanded) {
+      setRendered(true);
       return;
     }
-    setClamped(node.scrollHeight > node.clientHeight + 1);
-  }, [expanded, text, emoji?.id, emoji?.name]);
+    if (!rendered) return;
+    const timer = setTimeout(() => setRendered(false), 220);
+    return () => clearTimeout(timer);
+  }, [expanded, rendered]);
+
+  // The overlay is painted at the bubble's collapsed height and then grows to
+  // the height of its full text, so the bubble looks like it opens downwards
+  // from its own bottom edge. Measuring on the frame after it mounts gives the
+  // CSS transition a height to animate to.
+  useLayoutEffect(() => {
+    const node = textRef.current;
+    if (!expanded || !rendered || !node) {
+      setOpenHeight(null);
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      // Reading the height settles the collapsed inline height as the value the
+      // transition starts from before the target height is applied.
+      void node.offsetHeight;
+      setOpenHeight(Math.min(node.scrollHeight, window.innerHeight * 0.5));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [expanded, rendered, text]);
 
   if (!text) {
     return (
@@ -286,12 +340,37 @@ const CustomStatusBubble: React.FC<{ activity: LanyardActivity }> = ({
     );
   }
 
+  // Remembered before the overlay mounts, so opening starts from exactly the
+  // height the bubble has while it is clamped to two lines.
+  const rememberCollapsedHeight = () => {
+    collapsedHeight.current = bubbleRef.current?.offsetHeight ?? 0;
+  };
+
   const expandable = clamped || expanded;
-  const toggle = () => setExpanded((current) => !current);
+  const overlayMaxHeight = rendered
+    ? expanded && openHeight
+      ? openHeight
+      : collapsedHeight.current || undefined
+    : undefined;
+  const toggle = () => {
+    if (!expanded) rememberCollapsedHeight();
+    setExpanded(!expanded);
+    setOpenedByTap(false);
+  };
+  // A finger or pen taps the bubble open on a touch screen; a mouse opens it
+  // by resting on it, so the two are told apart by the pointer that fired the
+  // event rather than by the device's hover capability.
+  const toggleFromTap = () => {
+    if (!expandable) return;
+    if (!expanded) rememberCollapsedHeight();
+    setExpanded(!expanded);
+    setOpenedByTap(!expanded);
+  };
 
   return (
     <div
-      className={`discord-profile-status${expanded ? ' is-expanded' : ''}${
+      ref={bubbleRef}
+      className={`discord-profile-status${rendered ? ' is-expanded' : ''}${
         clamped ? ' is-clamped' : ''
       }`}
       role={expandable ? 'button' : undefined}
@@ -307,7 +386,22 @@ const CustomStatusBubble: React.FC<{ activity: LanyardActivity }> = ({
       title={
         expandable ? (expanded ? 'Show less' : 'Show full status') : undefined
       }
-      onClick={expandable ? toggle : undefined}
+      onPointerUp={(event) => {
+        // A mouse is covered by hover and the keyboard by the key handler
+        // below, so only a finger or pen taps the bubble here.
+        if (event.pointerType === 'mouse') return;
+        toggleFromTap();
+      }}
+      onPointerEnter={(event) => {
+        if (event.pointerType !== 'mouse' || !clamped) return;
+        rememberCollapsedHeight();
+        setExpanded(true);
+        setOpenedByTap(false);
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType !== 'mouse') return;
+        setExpanded(false);
+      }}
       onKeyDown={
         expandable
           ? (event) => {
@@ -318,15 +412,19 @@ const CustomStatusBubble: React.FC<{ activity: LanyardActivity }> = ({
           : undefined
       }
     >
-      {/* The expanded text is an overlay, so a hidden clamped copy keeps the
+      {/* The opened text is an overlay, so a hidden clamped copy keeps the
           bubble's two-line footprint and nothing below it is pushed. */}
-      {expanded && (
+      {rendered && (
         <span className="discord-profile-status-ghost" aria-hidden="true">
           {emoji && <StatusEmoji emoji={emoji} />}
           {text}
         </span>
       )}
-      <span ref={textRef} className="discord-profile-status-text">
+      <span
+        ref={textRef}
+        className="discord-profile-status-text"
+        style={{ maxHeight: overlayMaxHeight }}
+      >
         {emoji && <StatusEmoji emoji={emoji} />}
         {text}
       </span>
