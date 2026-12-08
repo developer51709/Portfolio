@@ -61,7 +61,8 @@ export function createApp(config: Config): App {
   api.get('/api/github-stats', githubStats, { ttlSeconds: 15 * 60 });
   api.get('/api/social-profile', socialProfile, { ttlSeconds: 2 * 60 });
   // Spotify or Last.fm, depending on the listening mode in the site settings.
-  api.get('/api/listening', listening(config), { ttlSeconds: 20 });
+  // Cached inside the route so switching the mode takes effect immediately.
+  api.get('/api/listening', listening(config), { ttlSeconds: 0 });
   api.get('/api/spotify-user', spotifyUser, { ttlSeconds: 30 * 60 });
   api.post('/api/create-invoice', createInvoice, { ttlSeconds: 0 });
 

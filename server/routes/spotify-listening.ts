@@ -212,7 +212,10 @@ export function spotifyListening(config: Config) {
     } catch (error) {
       console.error('spotify-listening error:', error);
       return json(
-        { error: 'Couldn’t reach Spotify just now. Try again in a moment.' },
+        {
+          error: 'Couldn’t reach Spotify just now. Try again in a moment.',
+          source: 'spotify',
+        },
         { status: 502 },
       );
     }

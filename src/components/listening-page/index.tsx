@@ -284,8 +284,8 @@ const ArtistRow = ({
 );
 
 const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
-  const { data, loading, error, refresh } = useListening();
-  const brand = BRANDS[data?.source ?? 'spotify'];
+  const { data, loading, error, source, refresh } = useListening();
+  const brand = BRANDS[data?.source ?? source ?? 'spotify'];
   // Last.fm has no durations, so "minutes listened" would always read 0.
   const durationKnown = data?.source === 'spotify';
   const profile = data?.profileUrl ?? profileUrl;

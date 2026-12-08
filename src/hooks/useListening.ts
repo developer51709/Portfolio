@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ListeningResponse } from '../interfaces/listening';
+import { ListeningResponse, ListeningSource } from '../interfaces/listening';
 
 /** How often the page asks for a fresh snapshot while it is on screen. */
 const POLL_INTERVAL = 20_000;
@@ -20,9 +20,12 @@ export function useListening(): {
   data: ListeningResponse | null;
   loading: boolean;
   error: string | null;
+  /** Known from the payload, so a failed request still brands the page right. */
+  source: ListeningSource | null;
   refresh: () => void;
 } {
   const [data, setData] = useState<ListeningResponse | null>(null);
+  const [source, setSource] = useState<ListeningSource | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
@@ -34,6 +37,7 @@ export function useListening(): {
       const body = (await response
         .json()
         .catch(() => null)) as ListeningResponse | null;
+      if (mounted.current && body?.source) setSource(body.source);
 
       if (!response.ok) {
         throw new Error(
@@ -79,5 +83,5 @@ export function useListening(): {
 
   const refresh = useCallback(() => setReloadToken((token) => token + 1), []);
 
-  return { data, loading, error, refresh };
+  return { data, loading, error, source, refresh };
 }

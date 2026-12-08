@@ -172,7 +172,7 @@ export function lastfmListening(config: Config) {
             recent.body?.error ? `, code ${recent.body.error}` : ''
           })`,
         );
-        return json({ error: UNREACHABLE }, { status: 502 });
+        return json({ error: UNREACHABLE, source: 'lastfm' }, { status: 502 });
       }
 
       const tracks = recent.body.recenttracks.track ?? [];
@@ -225,7 +225,7 @@ export function lastfmListening(config: Config) {
       return json(payload);
     } catch (error) {
       console.error('lastfm-listening error:', error);
-      return json({ error: UNREACHABLE }, { status: 502 });
+      return json({ error: UNREACHABLE, source: 'lastfm' }, { status: 502 });
     }
   };
 }
