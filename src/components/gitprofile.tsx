@@ -25,7 +25,7 @@ import { useGithubStats } from '../hooks/useGithubStats';
 import GithubStatsCard from './github-stats-card';
 import TechStack from './tech-stack';
 import AboutCard from './about-card';
-import CommissionsPage from './commissions-page';
+import InvoicePage from './invoice-page';
 import ListeningPage from './listening-page';
 import AdminPage from './admin-page';
 import LegalPage, { PRIVACY_DOC, TERMS_DOC } from './legal-page';
@@ -35,7 +35,7 @@ import LegalPage, { PRIVACY_DOC, TERMS_DOC } from './legal-page';
  *   ''           -> Home (profile, Discord presence, GitHub stats, tech stack)
  *   projects     -> GitHub projects grid
  *   listening    -> stats.fm
- *   commissions  -> Commission pricing page
+ *   invoice/<id> -> A payment invoice, rendered without the site chrome
  *   sponsor      -> OxaPay donation popup, overlaid on the current page
  *   terms        -> Commission terms of service
  *   privacy      -> Commission privacy policy
@@ -45,7 +45,6 @@ const KNOWN_ROUTES: PageRoute[] = [
   '',
   'projects',
   'listening',
-  'commissions',
   'sponsor',
   'terms',
   'privacy',
@@ -196,6 +195,13 @@ const GitProfile = ({ config }: { config: Config }) => {
     }
   };
 
+  // Invoices are standalone: no nav, background or sponsor button, so the page
+  // reads as a bill rather than a portfolio page. The invoice subdomain redirects
+  // its short links here.
+  const invoiceId = route.startsWith('invoice/')
+    ? route.slice('invoice/'.length)
+    : '';
+
   // Unknown paths (e.g. old /articles links) fall back to the home page.
   const validRoute: PageRoute = KNOWN_ROUTES.includes(route as PageRoute)
     ? (route as PageRoute)
@@ -224,6 +230,8 @@ const GitProfile = ({ config }: { config: Config }) => {
     window.addEventListener('popstate', dismiss);
     return () => window.removeEventListener('popstate', dismiss);
   }, [sponsorOpen]);
+
+  if (invoiceId) return <InvoicePage invoiceId={invoiceId} />;
 
   return (
     <div className="fade-in min-h-screen">
@@ -301,13 +309,6 @@ const GitProfile = ({ config }: { config: Config }) => {
                     ? `https://open.spotify.com/user/${sanitizedConfig.social.spotify}`
                     : undefined
                 }
-              />
-            )}
-
-            {pageRoute === 'commissions' && (
-              <CommissionsPage
-                social={sanitizedConfig.social}
-                discordId={sanitizedConfig.lanyard.userId}
               />
             )}
 

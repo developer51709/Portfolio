@@ -670,7 +670,7 @@ cmd_tunnel_test() {
 
     public="${public%/}"
     echo "Through the tunnel ($public):"
-    for path in / /health /commissions /api/cards/profile; do
+    for path in / /health /projects /api/cards/profile; do
         if command -v curl >/dev/null 2>&1; then
             code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$public$path" || true)"
             note "$path -> ${code:-no answer}"

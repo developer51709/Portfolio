@@ -39,6 +39,8 @@ export interface AdminIntegrations {
 export interface AdminSettingsResponse {
   settings: SiteSettings;
   integrations: AdminIntegrations;
+  /** Public base for invoice links, when the owner configured a subdomain. */
+  invoiceOrigin: string | null;
 }
 
 export interface LanyardKey {

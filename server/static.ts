@@ -3,7 +3,7 @@
  *
  * Hashed asset filenames are immutable; the app shell is revalidated on every
  * visit. Extensionless paths fall back to `index.html` so SPA routes such as
- * `/commissions` work from a cold URL.
+ * `/projects` work from a cold URL.
  */
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';

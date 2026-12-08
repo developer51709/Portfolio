@@ -20,6 +20,7 @@ import { listening } from './routes/listening.ts';
 import { siteSettings } from './routes/site-settings.ts';
 import socialProfile from './routes/social-profile.ts';
 import spotifyUser from './routes/spotify-user.ts';
+import { invoices } from './routes/invoices.ts';
 import { StaticFiles } from './static.ts';
 
 export interface Stats {
@@ -66,6 +67,7 @@ export function createApp(config: Config): App {
   const listeningRoute = listening();
   api.get('/api/listening', listeningRoute, { ttlSeconds: 0 });
   api.get('/api/spotify-user', spotifyUser, { ttlSeconds: 30 * 60 });
+  api.get('/api/invoices/:id', invoices(config), { ttlSeconds: 0 });
   api.post('/api/create-invoice', createInvoice, { ttlSeconds: 0 });
 
   // Public settings the app merges over gitprofile.config.ts at boot.
@@ -85,6 +87,13 @@ export function createApp(config: Config): App {
   api.delete('/api/admin/lanyard/kv/:key', admin.lanyardDelete, {
     ttlSeconds: 0,
   });
+  api.get('/api/admin/invoices', admin.invoicesList, { ttlSeconds: 0 });
+  api.post('/api/admin/invoices', admin.invoiceCreate, { ttlSeconds: 0 });
+  api.put('/api/admin/invoices/:id', admin.invoiceUpdate, { ttlSeconds: 0 });
+  api.delete('/api/admin/invoices/:id', admin.invoiceDelete, { ttlSeconds: 0 });
+  api.post('/api/admin/invoices/:id/checkout', admin.invoiceCheckout, {
+    ttlSeconds: 0,
+  });
   /** Refreshes in flight, so a stampede of stale hits starts one upstream call. */
   const inflight = new Map<string, Promise<CachedBody | null>>();
 
@@ -97,6 +106,31 @@ export function createApp(config: Config): App {
     if (!allowed) return {};
     return { 'access-control-allow-origin': origin, vary: 'Origin' };
   };
+
+  /**
+   * True for any host that serves the invoice view. `*` matches one label, so
+   * `*.invoices.example.dev` covers per-client subdomains without listing them.
+   */
+  const isInvoiceHost = (hostname: string): boolean =>
+    (config.invoiceHosts ?? []).some((pattern) => {
+      const escaped = pattern
+        .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/\*/g, '[^.]+');
+      return new RegExp(`^${escaped}$`, 'i').test(hostname);
+    });
+
+  /** Root of an invoice subdomain: no id to show, so say how the links work. */
+  const invoicePortal = (): Response =>
+    new Response(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Invoice</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0d12;color:#e5e7eb;font:15px/1.6 system-ui,sans-serif;text-align:center;padding:2rem}strong{display:block;font-size:1.25rem;margin-bottom:.5rem}</style></head><body><div><strong>Invoice portal</strong>Open the link from your invoice to see it here.</div></body></html>`,
+      {
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+          'x-robots-tag': 'noindex, nofollow',
+        },
+      },
+    );
 
   const withCors = (request: Request, response: Response): Response => {
     const headers = corsHeaders(request);
@@ -172,6 +206,29 @@ export function createApp(config: Config): App {
             static: config.distDir,
           }),
         );
+      }
+
+      // Invoice subdomains get folder-style links: `/<inv_...>` is redirected
+      // to the canonical `/invoice/<id>` route, and the bare root explains the
+      // portal instead of showing the portfolio.
+      if (
+        (method === 'GET' || method === 'HEAD') &&
+        (config.invoiceHosts ?? []).length > 0 &&
+        isInvoiceHost(url.hostname)
+      ) {
+        if (url.pathname === '/' || url.pathname === '') {
+          return invoicePortal();
+        }
+        const short = url.pathname.match(/^\/(inv_[a-z0-9]+)\/?$/);
+        if (short) {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location: `/invoice/${short[1]}${url.search}`,
+              'cache-control': 'no-store',
+            },
+          });
+        }
       }
 
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
@@ -335,7 +392,14 @@ export function createApp(config: Config): App {
       // app shell instead of a 404.
       if (!path.extname(url.pathname)) {
         const shell = await staticFiles.shell();
-        if (shell) return withCors(request, shell);
+        if (shell) {
+          const response = withCors(request, shell);
+          // An invoice link is private; a crawler that finds it must not index it.
+          if (url.pathname.startsWith('/invoice/')) {
+            response.headers.set('x-robots-tag', 'noindex, nofollow');
+          }
+          return response;
+        }
       }
 
       return withCors(request, json({ error: 'Not found' }, { status: 404 }));

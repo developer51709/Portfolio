@@ -22,7 +22,7 @@ export const TERMS_DOC: LegalDocument = {
   sections: [
     {
       heading: '1. Quotes & Estimates',
-      body: 'Prices shown on the commissions page are starting-point estimates in USD. The final price is confirmed in a written quote before any work begins. Quotes are valid for 14 days and may change if the scope changes after work starts.',
+      body: 'Prices quoted for commission work are starting-point estimates in USD. The final price is confirmed in a written quote before any work begins. Quotes are valid for 14 days and may change if the scope changes after work starts.',
     },
     {
       heading: '2. Payment',
@@ -50,7 +50,7 @@ export const TERMS_DOC: LegalDocument = {
     },
     {
       heading: '8. Warranty & Support',
-      body: 'Delivered work includes a 30-day warranty covering bugs reported in the delivered scope — fixed free of charge. Work beyond the warranty is quoted as a new commission (see Bug Fixes pricing).',
+      body: 'Delivered work includes a 30-day warranty covering bugs reported in the delivered scope — fixed free of charge. Work beyond the warranty is quoted as a new commission.',
     },
     {
       heading: '9. Liability',
@@ -66,7 +66,7 @@ export const TERMS_DOC: LegalDocument = {
     },
     {
       heading: '12. Contact',
-      body: 'Questions about these terms? Reach out through Discord or email — contact details are on the commissions page.',
+      body: 'Questions about these terms? Reach out through Discord or email — contact details are on the home page.',
     },
   ],
 };
@@ -121,7 +121,7 @@ export const PRIVACY_DOC: LegalDocument = {
     },
     {
       heading: '9. Contact',
-      body: 'Privacy questions? Reach out through Discord or email — contact details are on the commissions page.',
+      body: 'Privacy questions? Reach out through Discord or email — contact details are on the home page.',
     },
   ],
 };

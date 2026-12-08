@@ -26,7 +26,8 @@ server/
   services/         upstream clients shared by routes
 ```
 
-Real paths are served from the same host: `/commissions`, `/terms`, `/privacy`
+Real paths are served from the same host: `/projects`, `/listening`, `/invoice/<id>`,
+`/terms`, `/privacy`
 and `/projects` answer with the app shell, so the site no longer uses `#/…`.
 
 ## 1. Create the VM
@@ -122,6 +123,8 @@ collapsible sidebar:
   showing right now.
 - **SEO** — the page title and description.
 - **Socials** — the social links and the Lanyard KV store.
+- **Invoices** — create payment invoices, copy their private links, generate an
+  OxaPay checkout and mark them paid or void.
 - **Site** — the GitHub username and the Discord id behind the presence card.
 
 A new page is one entry in the sidebar registry in
@@ -148,6 +151,31 @@ What it writes:
 
 The session cookie is HttpOnly, same-site, seven days, and kept in memory: a
 service restart signs you out but changes nothing else.
+
+### Invoices
+
+Invoices are stored in `DATA_DIR/invoices.json` (mode 0600) and issued from
+`/admin` → Invoices. Each one gets an unguessable link at `/invoice/<id>`; the
+public endpoint omits the client's email and the gateway's tracking id, so a
+forwarded link shares the bill, not the contact details. "Create checkout" asks
+OxaPay for a hosted payment page and stores its URL on the invoice, which the
+client page then offers as a **Pay** button.
+
+To put the links on a dedicated subdomain, point a wildcard CNAME at the tunnel
+(`*.invoices.nyxen.dev` → the same tunnel hostname) and add a wildcard ingress
+rule, then set:
+
+```bash
+INVOICE_ORIGIN=https://invoices.nyxen.dev
+INVOICE_HOSTS=invoices.nyxen.dev,*.invoices.nyxen.dev
+```
+
+`INVOICE_HOSTS` is matched against the request's `Host`; `*` matches one label,
+so `client.invoices.nyxen.dev` works without listing it. On those hosts
+`/inv_…` redirects to the canonical `/invoice/…` page and `/` answers with a
+small portal note instead of the portfolio. Unset the variables to keep links on
+the main domain (`/invoice/<id>`); the console's copy button follows
+`INVOICE_ORIGIN` when it is set.
 
 ## 4. Cloudflare Tunnel
 
@@ -179,7 +207,7 @@ nyxen build                  # rebuild the site and the server only
 
 ```bash
 curl -s http://127.0.0.1:8787/health
-curl -sI http://127.0.0.1:8787/commissions | head -3     # 200 text/html
+curl -sI http://127.0.0.1:8787/projects | head -3        # 200 text/html
 curl -sI http://127.0.0.1:8787/assets/$(ls dist/assets | head -1)
 curl -si http://127.0.0.1:8787/api/cards/profile | head -5
 ```
@@ -204,8 +232,8 @@ is now the only copy.
 - **The site went down after a pull** — the installed unit still started the old
   entry point. `nyxen update` rebuilds and re-renders the unit, and starts the
   service when systemd left it in the failed state.
-- **`/commissions` 404s** — the host must be running the new build; check
-  `curl -sI http://127.0.0.1:8787/commissions`.
+- **A page 404s under its path** — the host must be running the new build; check
+  `curl -sI http://127.0.0.1:8787/projects`.
 - **API 502** — the server logs the failing route; usually a missing credential
   for that route (`/health` and the log line name it).
 - **Tunnel is up but 502** — the host is down or on a different port; run

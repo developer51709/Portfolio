@@ -12,6 +12,7 @@ import {
   FaChevronLeft,
   FaChevronRight,
   FaDiscord,
+  FaFileInvoiceDollar,
   FaGlobe,
   FaSearch,
   FaShareAlt,
@@ -27,6 +28,7 @@ import OverviewPage from './overview';
 import SeoPage from './seo';
 import SitePage from './site';
 import SocialsPage from './socials';
+import InvoicesPage from './invoices';
 import type { AdminPageProps, FormState, SettingsPatch } from './types';
 import { ApiError, Banner, api, message } from './ui';
 
@@ -57,6 +59,13 @@ const PAGES: PageDefinition[] = [
     blurb: 'The page title and description people see in search and previews.',
     icon: <FaSearch className="w-4 h-4" />,
     component: SeoPage,
+  },
+  {
+    id: 'invoices',
+    label: 'Invoices',
+    blurb: 'Issue payment invoices, share their links and track what is paid.',
+    icon: <FaFileInvoiceDollar className="w-4 h-4" />,
+    component: InvoicesPage,
   },
   {
     id: 'socials',

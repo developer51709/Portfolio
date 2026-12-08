@@ -1,12 +1,11 @@
 /**
- * Creates an OxaPay invoice for the sponsorship popup.
+ * The public sponsorship checkout.
  *
- * The merchant key never leaves the server. Requests are rate limited per IP in
- * memory, which is enough to stop casual abuse of a donation form.
+ * Creates an OxaPay invoice from the popup form. Requests are rate limited per
+ * IP in memory, which is enough to stop casual abuse of a donation form.
  */
-import { json, requireEnv, type RouteContext } from '../http/response.ts';
-
-const OXAPAY_INVOICE_URL = 'https://api.oxapay.com/v1/payment/invoice';
+import { json, type RouteContext } from '../http/response.ts';
+import { createOxaPayment } from '../services/oxapay.ts';
 
 const hits = new Map<string, { count: number; resetAt: number }>();
 const RATE_LIMIT = 10;
@@ -33,8 +32,6 @@ interface InvoiceBody {
 export default async function createInvoice(
   context: RouteContext,
 ): Promise<Response> {
-  const apiKey = requireEnv('OXAPAY_MERCHANT_API_KEY');
-
   const forwarded = context.request.headers.get('x-forwarded-for');
   const ip = forwarded?.split(',')[0]?.trim() || 'unknown';
   if (isRateLimited(ip)) {
@@ -49,56 +46,20 @@ export default async function createInvoice(
     return json({ error: 'A positive `amount` is required' }, { status: 400 });
   }
 
-  try {
-    const response = await fetch(OXAPAY_INVOICE_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        // OxaPay v1 authenticates via the `merchant_api_key` header.
-        merchant_api_key: apiKey,
-      },
-      body: JSON.stringify({
-        amount: amountNum,
-        ...(currency ? { currency: String(currency) } : {}),
-        ...(email ? { email: String(email) } : {}),
-        description:
-          (description as string) || 'Sponsorship / donation via portfolio',
-        sandbox: process.env.OXAPAY_SANDBOX === 'true',
-      }),
-    });
+  const result = await createOxaPayment({
+    amount: amountNum,
+    currency: currency ? String(currency) : undefined,
+    email: email ? String(email) : undefined,
+    description:
+      (description as string) || 'Sponsorship / donation via portfolio',
+  });
 
-    // OxaPay may return plain text on gateway errors — never assume JSON.
-    const raw = await response.text();
-    let data: {
-      status?: number;
-      message?: string;
-      data?: { payment_url?: string; track_id?: string };
-      error?: { message?: string };
-    } | null = null;
-    try {
-      data = JSON.parse(raw);
-    } catch {
-      console.error('OxaPay returned non-JSON response:', raw.slice(0, 300));
-    }
-
-    if (!response.ok || !data?.data?.payment_url) {
-      return json(
-        {
-          error:
-            data?.error?.message ||
-            data?.message ||
-            `Failed to create OxaPay invoice (HTTP ${response.status})`,
-        },
-        { status: response.ok ? 502 : response.status },
-      );
-    }
-
-    return json({
-      paymentUrl: data.data.payment_url,
-      trackId: data.data.track_id,
-    });
-  } catch (err) {
-    console.error('OxaPay invoice error:', err);
-    return json({ error: 'Payment gateway is unavailable' }, { status: 502 });
+  if (!result.ok) {
+    return json({ error: result.error }, { status: result.status });
   }
+
+  return json({
+    paymentUrl: result.paymentUrl,
+    trackId: result.trackId,
+  });
 }

@@ -24,6 +24,10 @@ export interface Config {
   staleTtlMs: number;
   /** Largest response body kept in the cache, and largest request body read. */
   maxBodyBytes: number;
+  /** Public base for invoice links, e.g. https://invoices.nyxen.dev. */
+  invoiceOrigin: string | null;
+  /** Hostnames that serve the invoice view; `*` matches one label. */
+  invoiceHosts: string[];
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -41,8 +45,25 @@ const list = (value: string | undefined): string[] =>
     .map((entry) => entry.trim())
     .filter(Boolean);
 
+const hostnameOf = (value: string): string =>
+  value
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .split('/')[0]
+    ?.toLowerCase() ?? '';
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const root = env.APP_ROOT ? path.resolve(env.APP_ROOT) : defaultRoot;
+  const invoiceOriginInput = env.INVOICE_ORIGIN?.trim() ?? '';
+  const invoiceOrigin = invoiceOriginInput
+    ? invoiceOriginInput.startsWith('http')
+      ? invoiceOriginInput.replace(/\/+$/, '')
+      : `https://${invoiceOriginInput.replace(/\/+$/, '')}`
+    : null;
+  const invoiceHosts = list(env.INVOICE_HOSTS).map(hostnameOf);
+  if (!invoiceHosts.length && invoiceOrigin) {
+    invoiceHosts.push(hostnameOf(invoiceOrigin));
+  }
 
   return {
     host: env.HOST ?? '127.0.0.1',
@@ -56,5 +77,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     defaultTtlMs: number(env.CACHE_TTL_SECONDS, 60) * 1000,
     staleTtlMs: number(env.STALE_TTL_SECONDS, 6 * 60 * 60) * 1000,
     maxBodyBytes: number(env.MAX_BODY_BYTES, 4_000_000),
+    invoiceOrigin,
+    invoiceHosts,
   };
 }

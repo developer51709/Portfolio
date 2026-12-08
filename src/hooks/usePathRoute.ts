@@ -7,9 +7,9 @@ import { useCallback, useEffect, useState } from 'react';
 const BASE = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
 
 /**
- * Accepts a pathname (`/commissions/`), a route (`commissions`) or a legacy
- * hash (`#/commissions`) and returns the bare route (`commissions`, or `''`
- * for the home page).
+ * Accepts a pathname (`/projects/`), a route (`projects`) or a legacy hash
+ * (`#/projects`) and returns the bare route (`projects`, or `''` for the home
+ * page).
  */
 export const normalizeRoute = (raw: string): string => {
   let path = raw.replace(/^#\/?/, '');
@@ -28,12 +28,12 @@ export const routeHref = (route: string): string => {
 const currentRoute = (): string => normalizeRoute(window.location.pathname);
 
 /**
- * History-API router, so pages live at real URLs (`/commissions`) instead of
+ * History-API router, so pages live at real URLs (`/projects`) instead of
  * behind a fragment. Links carry a real `href` and a `data-route` attribute:
  * the `href` keeps them shareable and middle-clickable, while the attribute
  * lets a plain left click be intercepted here so navigation stays client-side.
  *
- * Legacy `#/commissions` links are rewritten to the path equivalent on first
+ * Legacy `#/projects` links are rewritten to the path equivalent on first
  * load, so old bookmarks still land on the right page.
  */
 export function usePathRoute(): [string, (route: string) => void] {

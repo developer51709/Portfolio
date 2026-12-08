@@ -25,6 +25,14 @@ import {
 } from '../auth.ts';
 import { HttpError, json, type RouteContext } from '../http/response.ts';
 import {
+  createInvoice,
+  deleteInvoice,
+  findInvoice,
+  listInvoices,
+  updateInvoice,
+} from '../invoices.ts';
+import { createOxaPayment } from '../services/oxapay.ts';
+import {
   readSettings,
   updateSettings,
   type SiteSettings,
@@ -105,6 +113,9 @@ async function lanyardRequest(
   return response;
 }
 
+const invoiceId = (context: RouteContext): string =>
+  (context.params.id ?? '').trim();
+
 export interface AdminRoutes {
   session(context: RouteContext): Promise<Response>;
   login(context: RouteContext): Promise<Response>;
@@ -115,6 +126,11 @@ export interface AdminRoutes {
   lanyardList(context: RouteContext): Promise<Response>;
   lanyardSet(context: RouteContext): Promise<Response>;
   lanyardDelete(context: RouteContext): Promise<Response>;
+  invoicesList(context: RouteContext): Promise<Response>;
+  invoiceCreate(context: RouteContext): Promise<Response>;
+  invoiceUpdate(context: RouteContext): Promise<Response>;
+  invoiceDelete(context: RouteContext): Promise<Response>;
+  invoiceCheckout(context: RouteContext): Promise<Response>;
 }
 
 export function createAdminRoutes(config: Config): AdminRoutes {
@@ -249,6 +265,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
             userId: lanyardTarget(settings, user.id),
           },
         },
+        invoiceOrigin: config.invoiceOrigin,
       });
     },
 
@@ -360,6 +377,66 @@ export function createAdminRoutes(config: Config): AdminRoutes {
         );
       }
       return noStore({ ok: true });
+    },
+
+    async invoicesList(context) {
+      requireSession(context);
+      return noStore({ invoices: await listInvoices(config.dataDir) });
+    },
+
+    async invoiceCreate(context) {
+      requireSession(context);
+      requireMutation(context);
+      const invoice = await createInvoice(
+        config.dataDir,
+        (context.body ?? {}) as Record<string, unknown>,
+      );
+      return noStore({ invoice }, 201);
+    },
+
+    async invoiceUpdate(context) {
+      requireSession(context);
+      requireMutation(context);
+      const invoice = await updateInvoice(
+        config.dataDir,
+        invoiceId(context),
+        (context.body ?? {}) as Record<string, unknown>,
+      );
+      return noStore({ invoice });
+    },
+
+    async invoiceDelete(context) {
+      requireSession(context);
+      requireMutation(context);
+      await deleteInvoice(config.dataDir, invoiceId(context));
+      return noStore({ ok: true });
+    },
+
+    async invoiceCheckout(context) {
+      requireSession(context);
+      requireMutation(context);
+
+      const invoice = await findInvoice(config.dataDir, invoiceId(context));
+      if (!invoice) throw new HttpError(404, 'Invoice not found');
+
+      const payment = await createOxaPayment({
+        amount: invoice.amount,
+        currency: invoice.currency,
+        email: invoice.clientEmail || undefined,
+        description: `${invoice.number} — ${invoice.description}`,
+      });
+      if (!payment.ok) {
+        throw new HttpError(
+          payment.status === 400 ? 502 : payment.status,
+          payment.error,
+        );
+      }
+
+      const updated = await updateInvoice(config.dataDir, invoice.id, {
+        paymentUrl: payment.paymentUrl,
+        paymentTrackId: payment.trackId ?? '',
+      });
+      return noStore({ invoice: updated });
     },
   };
 }
