@@ -17,6 +17,7 @@ import createInvoice from './routes/create-invoice.ts';
 import githubContributions from './routes/github-contributions.ts';
 import githubStats from './routes/github-stats.ts';
 import { listening } from './routes/listening.ts';
+import niko from './routes/niko.ts';
 import { siteSettings } from './routes/site-settings.ts';
 import socialProfile from './routes/social-profile.ts';
 import spotifyUser from './routes/spotify-user.ts';
@@ -63,6 +64,8 @@ export function createApp(config: Config): App {
   });
   api.get('/api/github-stats', githubStats, { ttlSeconds: 15 * 60 });
   api.get('/api/social-profile', socialProfile, { ttlSeconds: 2 * 60 });
+  // Niko's own API sends no CORS headers, so the card reads this proxy instead.
+  api.get('/api/niko', niko, { ttlSeconds: 60 });
   // stats.fm, memoized inside the route; `warm()` fills the first snapshot.
   const listeningRoute = listening();
   api.get('/api/listening', listeningRoute, { ttlSeconds: 0 });
