@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { apiUrl } from '../utils/apiUrl';
 
 export interface ContributionDay {
   /** ISO date, `YYYY-MM-DD`. */
@@ -43,9 +42,7 @@ export function useGithubContributions(username: string | undefined) {
     setLoading(true);
 
     fetch(
-      apiUrl(
-        `/api/github-contributions?username=${encodeURIComponent(username)}`,
-      ),
+      `/api/github-contributions?username=${encodeURIComponent(username)}`,
       { signal: controller.signal },
     )
       .then(async (res) => {

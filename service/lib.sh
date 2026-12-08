@@ -10,7 +10,7 @@ SERVICE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SERVICE_DIR/.." && pwd)"
 UNIT_FILENAME="nyxen.service"
 CLI_TEMPLATE="$SERVICE_DIR/cli/bin/nyxen"
-HOST_ENTRY="host/server.mjs"
+HOST_ENTRY="dist-server/server.mjs"
 
 if [ -t 2 ] && [ -z "${NO_COLOR:-}" ]; then
     C_BOLD=$'\033[1m'
@@ -271,7 +271,7 @@ nyxen_service_running() {
     esac
 }
 
-# Build the site and the API bundles the host serves.
+# Build the site and the bundled server that serves it.
 nyxen_build() {
     [ -d "$NYXEN_WORKDIR/node_modules" ] || {
         say "Installing dependencies"
@@ -279,8 +279,8 @@ nyxen_build() {
     }
     say "Building the site"
     ( cd "$NYXEN_WORKDIR" && npm run build ) || die "the site build failed"
-    say "Bundling the API handlers"
-    ( cd "$NYXEN_WORKDIR" && npm run build:api ) || die "the API build failed"
+    say "Building the server"
+    ( cd "$NYXEN_WORKDIR" && npm run build:server ) || die "the server build failed"
     [ -f "$NYXEN_WORKDIR/dist/index.html" ] || die "$NYXEN_WORKDIR/dist/index.html is missing after the build"
-    [ -d "$NYXEN_WORKDIR/dist-api" ] || die "$NYXEN_WORKDIR/dist-api is missing after the build"
+    [ -f "$NYXEN_WORKDIR/$HOST_ENTRY" ] || die "$NYXEN_WORKDIR/$HOST_ENTRY is missing after the build"
 }

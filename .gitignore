@@ -22,10 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-/freebuff-sites-build/
-
-/sites/.wrangler/
-
 # VM host
 .env
-/dist-api/
+/dist-server/

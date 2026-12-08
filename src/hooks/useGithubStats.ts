@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { apiUrl } from '../utils/apiUrl';
 
 export interface TechStackEntry {
   language: string;
@@ -37,12 +36,9 @@ export function useGithubStats(username: string | undefined) {
     setLoading(true);
     setError(null);
 
-    fetch(
-      apiUrl(`/api/github-stats?username=${encodeURIComponent(username)}`),
-      {
-        signal: controller.signal,
-      },
-    )
+    fetch(`/api/github-stats?username=${encodeURIComponent(username)}`, {
+      signal: controller.signal,
+    })
       .then(async (res) => {
         const raw = await res.text();
         let body: unknown;

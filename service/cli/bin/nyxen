@@ -28,7 +28,7 @@ Usage: nyxen <command> [args]
 
   help                 Show this help
   start                Run the site and API in the foreground (Ctrl+C stops it)
-  build                Install dependencies and rebuild dist/ and dist-api/
+  build                Install dependencies and rebuild dist/ and dist-server/
   update               Pull, rebuild, refresh the service definition and restart
   edit-env             Open the server's .env file in $EDITOR
   status               Show service state and the local health check
@@ -147,7 +147,7 @@ service_start() {
             mkdir -p "$NYXEN_STATE_DIR" || fail "cannot create $NYXEN_STATE_DIR"
             (
                 cd "$NYXEN_WORKDIR" || exit 1
-                nohup "$NYXEN_NODE" host/server.mjs >>"$NYXEN_LOG_FILE" 2>&1 &
+                nohup "$NYXEN_NODE" dist-server/server.mjs >>"$NYXEN_LOG_FILE" 2>&1 &
                 echo $! >"$NYXEN_PID_FILE"
             ) || return 1
             sleep 1
@@ -298,7 +298,7 @@ cmd_start() {
         fail "the Nyxen service is already running; stop it first with 'nyxen service stop'"
     fi
     [ -x "$NYXEN_NODE" ] || fail "$NYXEN_NODE is missing; re-run service/update.sh"
-    [ -f "$NYXEN_WORKDIR/host/server.mjs" ] || fail "$NYXEN_WORKDIR/host/server.mjs not found"
+    [ -f "$NYXEN_WORKDIR/dist-server/server.mjs" ] || fail "$NYXEN_WORKDIR/dist-server/server.mjs not found"
     [ -f "$NYXEN_WORKDIR/dist/index.html" ] || fail "dist/index.html is missing; run 'nyxen build' first"
     cd "$NYXEN_WORKDIR" || fail "cannot enter $NYXEN_WORKDIR"
     if [ -f "$NYXEN_ENV_FILE" ]; then
@@ -308,7 +308,7 @@ cmd_start() {
         set +a
     fi
     echo "Running Nyxen in the foreground from $NYXEN_WORKDIR (Ctrl+C stops it)." >&2
-    exec "$NYXEN_NODE" host/server.mjs
+    exec "$NYXEN_NODE" dist-server/server.mjs
 }
 
 cmd_build() {
@@ -318,8 +318,8 @@ cmd_build() {
     echo "Building the site..." >&2
     npm run build || fail "the site build failed"
     echo "Bundling the API handlers..." >&2
-    npm run build:api || fail "the API build failed"
-    note "Rebuilt dist/ and dist-api/"
+    npm run build:server || fail "the server build failed"
+    note "Rebuilt dist/ and dist-server/"
 }
 
 cmd_update() {
@@ -330,10 +330,10 @@ cmd_edit_env() {
     local editor="${EDITOR:-nano}"
 
     if [ ! -f "$NYXEN_ENV_FILE" ]; then
-        if [ -f "$NYXEN_WORKDIR/host/.env.example" ]; then
-            cp "$NYXEN_WORKDIR/host/.env.example" "$NYXEN_ENV_FILE" \
+        if [ -f "$NYXEN_WORKDIR/server/.env.example" ]; then
+            cp "$NYXEN_WORKDIR/server/.env.example" "$NYXEN_ENV_FILE" \
                 || fail "cannot create $NYXEN_ENV_FILE"
-            echo "Created $NYXEN_ENV_FILE from host/.env.example."
+            echo "Created $NYXEN_ENV_FILE from server/.env.example."
         else
             : >"$NYXEN_ENV_FILE" || fail "cannot create $NYXEN_ENV_FILE"
             echo "Created an empty $NYXEN_ENV_FILE."

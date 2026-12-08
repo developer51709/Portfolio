@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { SocialLink } from '../interfaces/social-link';
 import { SocialProfile, SocialProfileStat } from '../interfaces/social-profile';
-import { apiUrl } from '../utils/apiUrl';
 import {
   CLIENT_STAT_PLATFORMS,
   fetchSocialProfileClient,
@@ -30,9 +29,7 @@ async function fetchFromServer(
   signal: AbortSignal,
 ): Promise<SocialProfile> {
   const response = await fetch(
-    apiUrl(
-      `/api/social-profile?platform=${encodeURIComponent(platform)}&handle=${encodeURIComponent(handle)}`,
-    ),
+    `/api/social-profile?platform=${encodeURIComponent(platform)}&handle=${encodeURIComponent(handle)}`,
     { signal },
   );
   if (!response.ok) {

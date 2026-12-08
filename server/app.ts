@@ -1,0 +1,329 @@
+/**
+ * The site's request pipeline, independent of any HTTP server or platform.
+ *
+ * `createApp` takes a WHATWG `Request` and returns a `Response`: static site,
+ * `/api/*` routes with the disk cache in front of them, and `/health`. Node's
+ * server only adapts that to sockets (see `http/node.ts`), which keeps the
+ * routing, caching and CORS rules testable without opening a port.
+ */
+import path from 'node:path';
+import type { Config } from './config.ts';
+import { ResponseCache } from './http/cache.ts';
+import { bytes, HttpError, json, type RouteContext } from './http/response.ts';
+import { Router } from './http/router.ts';
+import cards from './routes/cards.ts';
+import createInvoice from './routes/create-invoice.ts';
+import githubContributions from './routes/github-contributions.ts';
+import githubStats from './routes/github-stats.ts';
+import socialProfile from './routes/social-profile.ts';
+import spotifyUser from './routes/spotify-user.ts';
+import { StaticFiles } from './static.ts';
+
+export interface Stats {
+  cacheHits: number;
+  cacheStale: number;
+  cacheMisses: number;
+  apiErrors: number;
+  staticFiles: number;
+}
+
+export interface App {
+  config: Config;
+  stats: Stats;
+  handle(request: Request): Promise<Response>;
+}
+
+const log = (message: string, extra?: Record<string, unknown>): void => {
+  console.log(
+    `${new Date().toISOString()} ${message}${extra ? ` ${JSON.stringify(extra)}` : ''}`,
+  );
+};
+
+export function createApp(config: Config): App {
+  const cache = new ResponseCache(path.join(config.dataDir, 'cache'));
+  const staticFiles = new StaticFiles(config.distDir);
+  const api = new Router(config.defaultTtlMs);
+  const stats: Stats = {
+    cacheHits: 0,
+    cacheStale: 0,
+    cacheMisses: 0,
+    apiErrors: 0,
+    staticFiles: 0,
+  };
+
+  api.get('/api/cards/:card', cards, { ttlSeconds: 15 * 60 });
+  api.get('/api/github-contributions', githubContributions, {
+    ttlSeconds: 6 * 60 * 60,
+  });
+  api.get('/api/github-stats', githubStats, { ttlSeconds: 15 * 60 });
+  api.get('/api/social-profile', socialProfile, { ttlSeconds: 2 * 60 });
+  api.get('/api/spotify-user', spotifyUser, { ttlSeconds: 30 * 60 });
+  api.post('/api/create-invoice', createInvoice, { ttlSeconds: 0 });
+
+  /** Refreshes in flight, so a stampede of stale hits starts one upstream call. */
+  const inflight = new Map<string, Promise<CachedBody | null>>();
+
+  const corsHeaders = (request: Request): Record<string, string> => {
+    const origin = request.headers.get('origin');
+    if (!origin) return {};
+    const allowed =
+      config.allowedOrigins.length === 0 ||
+      config.allowedOrigins.includes(origin);
+    if (!allowed) return {};
+    return { 'access-control-allow-origin': origin, vary: 'Origin' };
+  };
+
+  const withCors = (request: Request, response: Response): Response => {
+    const headers = corsHeaders(request);
+    for (const [name, value] of Object.entries(headers)) {
+      response.headers.set(name, value);
+    }
+    return response;
+  };
+
+  async function readBody(
+    request: Request,
+  ): Promise<{ body: unknown; tooLarge: boolean }> {
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      return { body: undefined, tooLarge: false };
+    }
+    const raw = await request.arrayBuffer();
+    if (raw.byteLength > config.maxBodyBytes) {
+      return { body: undefined, tooLarge: true };
+    }
+    const text = Buffer.from(raw).toString('utf8');
+    const type = request.headers.get('content-type') ?? '';
+    if (type.includes('application/json')) {
+      try {
+        return { body: text ? JSON.parse(text) : {}, tooLarge: false };
+      } catch {
+        return { body: text, tooLarge: false };
+      }
+    }
+    return { body: text, tooLarge: false };
+  }
+
+  return {
+    config,
+    stats,
+    async handle(request: Request): Promise<Response> {
+      const url = new URL(request.url);
+      const method = request.method.toUpperCase();
+
+      if (method === 'OPTIONS') {
+        return withCors(
+          request,
+          new Response(null, {
+            status: 204,
+            headers: {
+              'access-control-allow-methods': 'GET, HEAD, OPTIONS, POST',
+              'access-control-allow-headers': 'Accept, Content-Type',
+              'access-control-max-age': '86400',
+            },
+          }),
+        );
+      }
+
+      if (url.pathname === '/health') {
+        return withCors(
+          request,
+          json({
+            ok: true,
+            uptimeSeconds: Math.round(process.uptime()),
+            cache: stats,
+            static: config.distDir,
+          }),
+        );
+      }
+
+      if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
+        const match = api.match(method, url.pathname);
+
+        if (!match) {
+          return withCors(
+            request,
+            json({ error: 'Unknown API route' }, { status: 404 }),
+          );
+        }
+        if (!('handler' in match)) {
+          return withCors(
+            request,
+            json(
+              { error: 'Method not allowed' },
+              { status: 405, headers: { allow: match.allow.join(', ') } },
+            ),
+          );
+        }
+
+        const { body, tooLarge } = await readBody(request);
+        if (tooLarge) {
+          return withCors(
+            request,
+            json({ error: 'Request body is too large' }, { status: 413 }),
+          );
+        }
+
+        const context: RouteContext = {
+          request,
+          url,
+          params: match.params,
+          body,
+        };
+        const key = `${url.pathname}${url.search}`;
+        const cacheable =
+          (method === 'GET' || method === 'HEAD') && match.ttlMs > 0;
+
+        const execute = async (): Promise<CachedBody | null> => {
+          try {
+            const response = await match.handler(context);
+            const buffer = Buffer.from(await response.arrayBuffer());
+            return {
+              status: response.status,
+              contentType:
+                response.headers.get('content-type') ??
+                'application/octet-stream',
+              cacheControl: response.headers.get('cache-control') ?? undefined,
+              body: buffer,
+            };
+          } catch (error) {
+            stats.apiErrors += 1;
+            if (error instanceof HttpError) {
+              return {
+                status: error.status,
+                contentType: 'application/json; charset=utf-8',
+                body: Buffer.from(JSON.stringify({ error: error.message })),
+              };
+            }
+            log('api handler failed', {
+              route: url.pathname,
+              error: (error as Error).message,
+            });
+            return null;
+          }
+        };
+
+        const store = (result: CachedBody, ttlMs: number) => {
+          if (result.status !== 200 || result.body.length === 0) return;
+          if (result.body.length > config.maxBodyBytes) return;
+          return cache
+            .write(
+              key,
+              {
+                status: result.status,
+                contentType: result.contentType,
+                body: result.body,
+              },
+              ttlMs,
+            )
+            .catch((error: Error) =>
+              log('cache write failed', { key, error: error.message }),
+            );
+        };
+
+        if (cacheable) {
+          const entry = await cache.read(key);
+          if (entry) {
+            const fresh = Date.now() < entry.expiresAt;
+            if (fresh) {
+              stats.cacheHits += 1;
+            } else {
+              stats.cacheStale += 1;
+              // Serve the stale copy and refresh behind the response.
+              if (Date.now() - entry.storedAt < config.staleTtlMs) {
+                if (!inflight.has(key)) {
+                  const refresh = execute()
+                    .then(async (result) => {
+                      if (result) await store(result, match.ttlMs);
+                      return result;
+                    })
+                    .finally(() => inflight.delete(key));
+                  inflight.set(key, refresh);
+                }
+              }
+            }
+            return withCors(request, cacheResponse(entry, fresh));
+          }
+          stats.cacheMisses += 1;
+        }
+
+        const result = await execute();
+        if (!result) {
+          return withCors(
+            request,
+            json({ error: 'API handler failed' }, { status: 502 }),
+          );
+        }
+        if (cacheable) await store(result, match.ttlMs);
+        return withCors(
+          request,
+          renderBody(result, cacheable ? 'MISS' : 'BYPASS'),
+        );
+      }
+
+      if (method !== 'GET' && method !== 'HEAD') {
+        return withCors(
+          request,
+          json({ error: 'Method not allowed' }, { status: 405 }),
+        );
+      }
+
+      const file = await staticFiles.serve(url.pathname);
+      if (file) {
+        stats.staticFiles += 1;
+        return withCors(request, file);
+      }
+
+      // History fallback: extensionless paths are SPA routes, so answer with the
+      // app shell instead of a 404.
+      if (!path.extname(url.pathname)) {
+        const shell = await staticFiles.shell();
+        if (shell) return withCors(request, shell);
+      }
+
+      return withCors(request, json({ error: 'Not found' }, { status: 404 }));
+    },
+  };
+}
+
+interface CachedBody {
+  status: number;
+  contentType: string;
+  cacheControl?: string;
+  body: Buffer;
+}
+
+function renderBody(body: CachedBody, cacheStatus: string): Response {
+  const response = new Response(bytes(body.body), {
+    status: body.status,
+    headers: {
+      'content-type': body.contentType,
+      'x-cache': cacheStatus,
+    },
+  });
+  if (body.cacheControl) {
+    response.headers.set('cache-control', body.cacheControl);
+  }
+  return response;
+}
+
+function cacheResponse(
+  entry: {
+    status: number;
+    contentType: string;
+    body: Buffer;
+    expiresAt: number;
+  },
+  fresh: boolean,
+): Response {
+  return new Response(bytes(entry.body), {
+    status: entry.status,
+    headers: {
+      'content-type': entry.contentType,
+      'x-cache': fresh ? 'HIT' : 'STALE',
+      'cache-control': `public, max-age=${Math.max(
+        0,
+        Math.floor((entry.expiresAt - Date.now()) / 1000),
+      )}, stale-while-revalidate=86400`,
+    },
+  });
+}

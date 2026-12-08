@@ -4,7 +4,7 @@
 #
 #   service/setup.sh               install, build, enable at boot, and start
 #   service/setup.sh --no-start    install and enable, but do not start
-#   service/setup.sh --no-build    install without rebuilding dist/ and dist-api/
+#   service/setup.sh --no-build    install without rebuilding dist/ and dist-server/
 #   service/setup.sh --dry-run     print what would be written, change nothing
 #   service/setup.sh --uninstall   stop and remove the unit and the command
 #
@@ -28,7 +28,7 @@ Usage: service/setup.sh [options]
 Installs the Nyxen service definition and the `nyxen` command.
 
   --no-start    install and enable at boot, but do not start it now
-  --no-build    do not run npm ci / npm run build / npm run build:api
+  --no-build    do not run npm ci / npm run build / npm run build:server
   --dry-run     show the rendered files without installing anything
   --uninstall   stop Nyxen and remove the unit and the nyxen command
   --user        use a systemd --user unit even when root/sudo is available
@@ -100,9 +100,9 @@ fi
 
 if [ "${NYXEN_DRY_RUN:-0}" != "1" ]; then
     if [ ! -f "$NYXEN_ENV_FILE" ]; then
-        install -m 0600 "$REPO_ROOT/host/.env.example" "$NYXEN_ENV_FILE" 2>/dev/null \
-            || cp "$REPO_ROOT/host/.env.example" "$NYXEN_ENV_FILE"
-        warn "$NYXEN_ENV_FILE created from host/.env.example — add your API credentials before going live (nyxen edit-env)"
+        install -m 0600 "$REPO_ROOT/server/.env.example" "$NYXEN_ENV_FILE" 2>/dev/null \
+            || cp "$REPO_ROOT/server/.env.example" "$NYXEN_ENV_FILE"
+        warn "$NYXEN_ENV_FILE created from server/.env.example — add your API credentials before going live (nyxen edit-env)"
     fi
     if [ -d "$NYXEN_DATA_DIR" ] || nyxen_sudo mkdir -p "$NYXEN_DATA_DIR" 2>/dev/null; then
         if [ -n "${NYXEN_OWNER:-}" ]; then

@@ -25,7 +25,7 @@ Pulls, rebuilds and rewrites the installed service definition and `nyxen`
 command from this repository, then restarts Nyxen if it was running.
 
   --no-pull     skip git pull
-  --no-build    skip npm build / build:api
+  --no-build    skip npm build / build:server
   --no-restart  update the files without restarting the service
   --dry-run     show the rendered files without installing anything
   --user        use a systemd --user unit even when root/sudo is available

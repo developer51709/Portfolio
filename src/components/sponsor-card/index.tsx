@@ -48,7 +48,7 @@ interface SponsorCardProps {
  * for reduced motion.
  *
  * The merchant API key never reaches the browser: donation links are created
- * by the serverless function at /api/create-invoice (deployed on Vercel).
+ * by the server at /api/create-invoice (server/routes/create-invoice.ts).
  */
 const SponsorCard = ({ onClose }: SponsorCardProps) => {
   const [amount, setAmount] = useState<number>(5);

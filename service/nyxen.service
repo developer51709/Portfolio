@@ -19,7 +19,7 @@ WorkingDirectory=@NYXEN_WORKDIR@
 EnvironmentFile=-@NYXEN_ENV_FILE@
 Environment=NODE_ENV=production
 # Quoted so a Node path containing spaces still starts.
-ExecStart="@NYXEN_NODE@" host/server.mjs
+ExecStart="@NYXEN_NODE@" dist-server/server.mjs
 Restart=on-failure
 RestartSec=3
 KillSignal=SIGTERM

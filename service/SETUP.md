@@ -1,13 +1,29 @@
 # Hosting Nyxen on the VM
 
-The whole site runs on one Ubuntu VM, not just the API: `host/server.mjs` serves
-the built SPA, runs the `api/` handlers in-process, caches their responses on
-the persistent disk, and the Cloudflare Tunnel puts it on `nyxen.dev`. The
-`nyxen` CLI and `service/setup.sh` / `service/update.sh` manage all of it.
+The whole site runs on one Ubuntu VM: a single Node process serves the built
+SPA and the API, caches API responses on the persistent disk, and the Cloudflare
+Tunnel puts it on `nyxen.dev`. The `nyxen` CLI and `service/setup.sh` /
+`service/update.sh` manage all of it.
 
 ```
-Cloudflare Tunnel ──▶ host/server.mjs :8787 ──▶ dist/ (site) + dist-api/ (API)
-                                        └────▶ /var/lib/nyxen/cache
+Cloudflare Tunnel ──▶ dist-server/server.mjs :8787 ──▶ dist/ (site)
+                                                  ├──▶ server/routes/ (API)
+                                                  └──▶ /var/lib/nyxen/cache
+```
+
+The server is TypeScript in `server/`; `npm run build:server` bundles it into
+one `dist-server/server.mjs`, so the VM needs no dependencies at runtime.
+
+```
+server/
+  index.ts          entry point: listen, shutdown, signal handling
+  config.ts         environment -> typed config
+  app.ts            request pipeline: routes, disk cache, CORS, /health
+  static.ts         dist/ hosting with the SPA history fallback
+  http/             adapter (node.ts), router, cache, response helpers
+  routes/           one file per endpoint, returning WHATWG Response
+  cards/            SVG card renderers, pure query -> markup
+  services/         upstream clients shared by routes
 ```
 
 Real paths are served from the same host: `/commissions`, `/terms`, `/privacy`
@@ -41,7 +57,7 @@ sudo apt-get update && sudo apt-get install -y cloudflared
 ```
 
 Then let the repository install itself — it creates `.env` from
-`host/.env.example`, creates `/var/lib/nyxen`, builds `dist/` and `dist-api/`,
+`server/.env.example`, creates `/var/lib/nyxen`, builds the site and the server,
 installs `nyxen.service` and puts `nyxen` on PATH:
 
 ```bash
@@ -96,7 +112,7 @@ nyxen status                 # service state + local health
 nyxen service logs           # follow journald output
 nyxen service restart
 nyxen update                 # git pull, npm ci, rebuild, refresh unit, restart
-nyxen build                  # rebuild dist/ and dist-api/ only
+nyxen build                  # rebuild the site and the server only
 ```
 
 ## 6. Verify
@@ -109,9 +125,9 @@ curl -si http://127.0.0.1:8787/api/cards/profile | head -5
 ```
 
 `/health` reports cache hit/miss/stale counters. Cache entries are JSON files in
-`DATA_DIR/cache`, keyed per route and query, with the per-route TTLs in
-`host/server.mjs`; stale entries are served for up to `STALE_TTL_SECONDS` while
-refreshing behind the response.
+`DATA_DIR/cache`, keyed per route and query. A route declares its own lifetime
+where it is registered in `server/app.ts` (`ttlSeconds`), and stale entries are
+served for up to `STALE_TTL_SECONDS` while refreshing behind the response.
 
 ## 7. Retire the old hosts
 
@@ -126,7 +142,7 @@ is now the only copy.
   `dist/index.html` (run `nyxen build`) or a port already in use.
 - **`/commissions` 404s** — the host must be running the new build; check
   `curl -sI http://127.0.0.1:8787/commissions`.
-- **API 502** — `host/server.mjs` reports the failing handler; usually a missing
-  credential for that route.
+- **API 502** — the server logs the failing route; usually a missing credential
+  for that route (`/health` and the log line name it).
 - **Tunnel is up but 502** — the host is down or on a different port; run
   `nyxen status`.

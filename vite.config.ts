@@ -52,6 +52,13 @@ export default defineConfig({
         ]
       : []),
   ],
+  // The API runs in the VM host (`npm run dev:server`); proxy to it so
+  // `/api/*` stays same-origin in development, exactly as in production.
+  server: {
+    proxy: {
+      '/api': 'http://127.0.0.1:8787',
+    },
+  },
   define: {
     CONFIG: CONFIG,
   },

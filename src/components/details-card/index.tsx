@@ -1,5 +1,4 @@
 import { Fragment, useEffect, useState } from 'react';
-import { apiUrl } from '../../utils/apiUrl';
 import {
   AiFillGithub,
   AiFillInstagram,
@@ -105,7 +104,7 @@ const SpotifyLink: React.FC<{
 
   useEffect(() => {
     let cancelled = false;
-    fetch(apiUrl(`/api/spotify-user?id=${encodeURIComponent(userId)}`))
+    fetch(`/api/spotify-user?id=${encodeURIComponent(userId)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then(
         (
