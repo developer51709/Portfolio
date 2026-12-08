@@ -4,7 +4,7 @@ import {
   AiOutlineHome,
   AiOutlineShoppingCart,
 } from 'react-icons/ai';
-import { FaHeart, FaSpotify } from 'react-icons/fa';
+import { FaHeart, FaMusic } from 'react-icons/fa';
 import { routeHref } from '../../hooks/usePathRoute';
 
 export type PageRoute =
@@ -28,7 +28,7 @@ export const NAV_ITEMS: { label: string; route: PageRoute; icon: ReactNode }[] =
     {
       label: 'Listening',
       route: 'listening',
-      icon: <FaSpotify className="w-4 h-4" />,
+      icon: <FaMusic className="w-4 h-4" />,
     },
     {
       label: 'Commissions',

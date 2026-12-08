@@ -284,9 +284,16 @@ const ArtistRow = ({
   </div>
 );
 
-const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
+const ListeningPage = ({
+  profileUrl,
+  source: configured,
+}: {
+  profileUrl?: string;
+  /** What the console selected, used until the first payload names its source. */
+  source?: ListeningSource;
+}) => {
   const { data, loading, error, source, refresh } = useListening();
-  const brand = BRANDS[data?.source ?? source ?? 'spotify'];
+  const brand = BRANDS[data?.source ?? source ?? configured ?? 'spotify'];
   // Only show listening time when the source actually provided durations
   // rather than printing a permanent zero.
   const durationKnown = (data?.stats?.minutes ?? 0) > 0;
@@ -321,7 +328,7 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
               rel="noreferrer"
               className="btn btn-sm btn-outline gap-2 rounded-full"
             >
-              <FaSpotify className="w-3.5 h-3.5" /> Profile
+              <brand.icon className="w-3.5 h-3.5" /> Profile
             </a>
           )}
           <button

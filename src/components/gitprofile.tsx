@@ -296,6 +296,7 @@ const GitProfile = ({ config }: { config: Config }) => {
 
             {pageRoute === 'listening' && (
               <ListeningPage
+                source={sanitizedConfig.listening.source}
                 profileUrl={
                   sanitizedConfig.social.spotify
                     ? `https://open.spotify.com/user/${sanitizedConfig.social.spotify}`

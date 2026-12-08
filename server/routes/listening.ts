@@ -10,8 +10,13 @@
  * the bare URL would outlive a mode switch (and its stale copy would keep being
  * served for the full stale window whenever the newly selected source failed),
  * so the page could go on showing Spotify after another source was chosen. One
- * memo per source and usernames makes the switch immediate and keeps the upstream
- * call count down; failures are never memoized.
+ * memo per source makes the switch immediate and keeps the upstream call count
+ * down; failures are never memoized.
+ *
+ * A snapshot older than the minute is still served, while a fresh one is fetched
+ * in the background: stats.fm can take a few seconds to answer two paced calls,
+ * and no visitor should wait for that. Only a request with nothing cached at all
+ * ever blocks on the upstream.
  */
 import type { Config } from '../config.ts';
 import { readSettings } from '../settings.ts';
@@ -36,6 +41,31 @@ export function listening(config: Config) {
   const spotify = spotifyListening(config);
   const statsfm = statsfmListening();
   const memo = new Map<string, Memo>();
+  /** One refresh per source at a time, so a burst of visitors costs one fetch. */
+  const inFlight = new Map<string, Promise<Response>>();
+
+  const refresh = (key: string, source: 'spotify' | 'statsfm') => {
+    const running = inFlight.get(key);
+    if (running) return running;
+
+    const request = (async () => {
+      try {
+        const response =
+          source === 'statsfm' ? await statsfm() : await spotify();
+        // Only successes are kept, so a failing source is retried rather than
+        // pinning an error (or the other source) for the window.
+        if (response.status === 200) {
+          memo.set(key, { storedAt: Date.now(), response: response.clone() });
+        }
+        return response;
+      } finally {
+        inFlight.delete(key);
+      }
+    })();
+
+    inFlight.set(key, request);
+    return request;
+  };
 
   return async (): Promise<Response> => {
     const settings = await readSettings(config.dataDir);
@@ -43,16 +73,14 @@ export function listening(config: Config) {
     const key = source;
 
     const hit = memo.get(key);
-    if (hit && Date.now() - hit.storedAt < MEMO_MS) {
+    if (hit) {
+      if (Date.now() - hit.storedAt >= MEMO_MS) {
+        // Serve what we have and bring it up to date behind the response.
+        void refresh(key, source).catch(() => undefined);
+      }
       return hit.response.clone();
     }
 
-    const response = source === 'statsfm' ? await statsfm() : await spotify();
-    // Only successes are kept, so a failing source is retried rather than
-    // pinning an error (or the other source) for the window.
-    if (response.status === 200) {
-      memo.set(key, { storedAt: Date.now(), response: response.clone() });
-    }
-    return response;
+    return refresh(key, source);
   };
 }

@@ -1,17 +1,15 @@
 /**
  * JSON reads from an upstream that punishes impatience.
  *
- * The listening APIs are third-party services we do not pay for, and they treat
- * bursts as abuse rather than a hint: they rate-limit callers, and a client that
+ * The listening API is a third-party service we do not pay for, and it treats
+ * bursts as abuse rather than a hint: it rate-limits callers, and a client that
  * pushes through a limit can have its address blocked instead of being told to
- * slow down. So each client made here:
+ * slow down. So the client:
  *
  * - starts at most one call per `minSpacingMs`, however many requests arrive;
- * - lowers its own pace when a rate-limit budget runs low, and pauses until the
- *   window resets when it is spent;
  * - gives up (rather than retrying) on 429 and on dropped connections, waiting
- *   long enough for a rate-limit window to pass first, and stops calling at all
- *   after repeated failures;
+ *   as long as `Retry-After` asks (or backing off further each time), and stops
+ *   calling at all after repeated failures;
  * - sends a `User-Agent` that identifies this site.
  *
  * State is per client and process-wide, because the limits are per address.
@@ -83,52 +81,15 @@ export function createPacedJsonClient(
   let cooldownUntil = 0;
   let cooldownReason = '';
   let consecutiveFailures = 0;
-  /** Header budget reported upstream (pacing tighter than the window). */
-  let headerRemaining = Number.POSITIVE_INFINITY;
-  let headerResetAt = 0;
-  let lastPacingNotice = 0;
 
   const pathOf = (path: string) => path.split('?')[0];
 
-  const windowFromHeaders = (headers: Headers): number => {
-    const retryAfter = Number(headers.get('retry-after'));
-    if (Number.isFinite(retryAfter) && retryAfter > 0)
-      return retryAfter * 1_000;
-    const resetIn = Number(headers.get('x-ratelimit-reset-in'));
-    if (Number.isFinite(resetIn) && resetIn > 0) return resetIn * 1_000;
-    const reset = Number(headers.get('x-ratelimit-reset'));
-    if (Number.isFinite(reset) && reset > 0) {
-      return Math.max(0, reset * 1_000 - Date.now());
-    }
-    return minSpacing;
-  };
-
-  const pacingSpacing = (): number => {
-    // With few calls left, spread them across the rest of the window so they
-    // last until it resets instead of being spent in a burst.
-    if (headerRemaining <= 0 || !Number.isFinite(headerRemaining)) {
-      return minSpacing;
-    }
-    const left = Math.max(0, headerResetAt - Date.now());
-    const spread = left / (headerRemaining + 1);
-    return Math.max(minSpacing, Math.min(30_000, Math.ceil(spread)));
-  };
-
-  const readBudget = (headers: Headers) => {
-    // Absent headers must not read as a spent budget (`Number(null)` is 0).
-    const raw = headers.get('x-ratelimit-remaining');
-    if (raw === null || raw.trim() === '') return;
-    const remaining = Number(raw);
-    if (!Number.isFinite(remaining)) return;
-    headerRemaining = remaining;
-    headerResetAt = Date.now() + windowFromHeaders(headers);
-    const now = Date.now();
-    if (remaining <= 2 && now - lastPacingNotice > 60_000) {
-      lastPacingNotice = now;
-      console.warn(
-        `${options.label}: rate-limit budget low (${remaining} left, window resets in ${Math.round(windowFromHeaders(headers) / 1000)}s); slowing down`,
-      );
-    }
+  /** `Retry-After` in milliseconds, when the upstream sends a usable one. */
+  const retryAfter = (headers: Headers): number => {
+    const raw = headers.get('retry-after');
+    if (raw === null || raw.trim() === '') return 0;
+    const value = Number(raw);
+    return Number.isFinite(value) && value > 0 ? value * 1_000 : 0;
   };
 
   /**
@@ -137,10 +98,7 @@ export function createPacedJsonClient(
    * friendly error rather than sitting open for a minute.
    */
   async function takeSlot(): Promise<void> {
-    // Spacing is worked out here, not when the previous call finished, so the
-    // budget from the last response's headers applies to the very next call.
-    const wait =
-      Math.max(lastCallAt + pacingSpacing(), cooldownUntil) - Date.now();
+    const wait = Math.max(lastCallAt + minSpacing, cooldownUntil) - Date.now();
     if (wait > REQUEST_DEADLINE_MS) {
       throw new Error(
         `paused for ${Math.ceil(wait / 1000)}s (${cooldownReason || 'rate limit'})`,
@@ -174,7 +132,7 @@ export function createPacedJsonClient(
 
   /**
    * One GET of JSON. Never retries: a retry is another call against the same
-   * budget, and both upstreams' guidance is to back off instead.
+   * limit, and stats.fm's guidance is to back off instead.
    */
   const getJson = async (
     path: string,
@@ -203,13 +161,10 @@ export function createPacedJsonClient(
         },
         signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
       });
-      readBudget(response.headers);
-
       if (response.status === 429) {
-        // Pause for the window it asked for, not the backoff ramp.
+        // Pause for as long as it asked, not for the backoff ramp.
         cooldownUntil =
-          Date.now() +
-          Math.max(windowFromHeaders(response.headers), minSpacing);
+          Date.now() + Math.max(retryAfter(response.headers), minSpacing);
         cooldownReason = 'rate limited (429)';
         consecutiveFailures += 1;
         console.warn(
@@ -252,9 +207,6 @@ export function createPacedJsonClient(
     cooldownUntil = 0;
     cooldownReason = '';
     consecutiveFailures = 0;
-    headerRemaining = Number.POSITIVE_INFINITY;
-    headerResetAt = 0;
-    lastPacingNotice = 0;
   };
 
   return { getJson, reset };

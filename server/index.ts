@@ -23,6 +23,8 @@ server.listen(config.port, config.host, () => {
     `nyxen host listening on http://${config.host}:${config.port} ` +
       `(site ${config.distDir}, data ${config.dataDir})`,
   );
+  // The first visitor should not be the one who waits for the upstream.
+  void app.warm();
 });
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

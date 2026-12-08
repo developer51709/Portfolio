@@ -140,10 +140,10 @@ Settings saved while the site used Last.fm, then ListenBrainz, are migrated on
 read: either stored source is treated as `statsfm`, because it replaced them.
 
 stats.fm rate limits callers and answers `429` with `Retry-After`, so the server
-keeps to one call per second, spreads its calls out when a response says the
-budget is nearly spent, and pauses when it gets a 429 or repeated failures. A
-snapshot is reused for a minute, so page polling costs a couple of calls a
-minute however many people are looking.
+keeps to one call per second and pauses when it gets a 429 or repeated failures.
+A snapshot is reused for a minute, and the server warms one at startup and serves
+the last one while refreshing it, so a visitor never waits on stats.fm. Page
+polling costs a couple of calls a minute however many people are looking.
 
 ### Admin console
 

@@ -5,6 +5,7 @@ import {
   SanitizedConfig,
   SanitizedHotjar,
 } from '../interfaces/sanitized-config';
+import type { RuntimeConfig } from './siteSettings';
 
 type EventParams = {
   [key: string]: string;
@@ -15,7 +16,7 @@ type Colors = {
 };
 
 export const getSanitizedConfig = (
-  config: Config,
+  config: RuntimeConfig,
 ): SanitizedConfig | Record<string, never> => {
   try {
     return {
@@ -88,6 +89,9 @@ export const getSanitizedConfig = (
       lanyard: {
         display: config?.lanyard?.display ?? false,
         userId: config?.lanyard?.userId ?? '',
+      },
+      listening: {
+        source: config?.listening?.source === 'spotify' ? 'spotify' : 'statsfm',
       },
     };
   } catch (error) {

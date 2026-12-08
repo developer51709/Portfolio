@@ -34,6 +34,8 @@ export interface App {
   config: Config;
   stats: Stats;
   handle(request: Request): Promise<Response>;
+  /** Fill caches that would otherwise make the first page load slow. */
+  warm(): Promise<void>;
 }
 
 const log = (message: string, extra?: Record<string, unknown>): void => {
@@ -62,7 +64,8 @@ export function createApp(config: Config): App {
   api.get('/api/social-profile', socialProfile, { ttlSeconds: 2 * 60 });
   // Spotify or stats.fm, per the listening mode in the site settings.
   // Cached inside the route so switching the mode takes effect immediately.
-  api.get('/api/listening', listening(config), { ttlSeconds: 0 });
+  const listeningRoute = listening(config);
+  api.get('/api/listening', listeningRoute, { ttlSeconds: 0 });
   api.get('/api/spotify-user', spotifyUser, { ttlSeconds: 30 * 60 });
   api.post('/api/create-invoice', createInvoice, { ttlSeconds: 0 });
 
@@ -134,9 +137,21 @@ export function createApp(config: Config): App {
     return { body: text, tooLarge: false };
   }
 
+  // stats.fm answers two paced calls, so the first visitor would otherwise wait
+  // seconds. Warm the snapshot after the port is open; failures are logged and
+  // the page still asks for itself.
+  const warm = async (): Promise<void> => {
+    try {
+      await listeningRoute();
+    } catch (error) {
+      log('listening warm-up failed', { error: (error as Error).message });
+    }
+  };
+
   return {
     config,
     stats,
+    warm,
     async handle(request: Request): Promise<Response> {
       const url = new URL(request.url);
       const method = request.method.toUpperCase();
