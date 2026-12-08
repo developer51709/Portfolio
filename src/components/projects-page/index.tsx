@@ -466,44 +466,41 @@ const ProjectsPage = ({
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <header className="card shadow-lg card-sm bg-base-100">
-        <div className="card-body gap-4 sm:flex sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-base-content/60">
-              <AiOutlineGithub
-                className="shrink-0 text-sm"
-                aria-hidden="true"
-              />
-              Selected work
-            </div>
-            <h1 className="mt-1 text-2xl font-bold leading-tight text-base-content sm:text-3xl">
-              {header}
-            </h1>
-            <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-base-content/55">
-              Ordered by scope and complexity — the systems I&apos;ve spent the
-              most time designing, building and maintaining.
-            </p>
-          </div>
+      {/* Same header layout as the listening page: eyebrow, titled heading
+          with its icon, then actions aligned to the baseline. */}
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <p className="mb-2 text-xs uppercase tracking-[0.2em] text-base-content/40">
+            Selected work
+          </p>
+          <h1 className="flex items-center gap-3 text-2xl font-bold text-base-content sm:text-3xl">
+            <AiOutlineGithub aria-hidden="true" />
+            {header}
+          </h1>
+          <p className="mt-2 max-w-xl text-sm text-base-content/50">
+            Ordered by scope and complexity — the systems I&apos;ve spent the
+            most time designing, building and maintaining.
+          </p>
+        </div>
 
-          <div className="flex shrink-0 items-center gap-3">
-            <span className="text-xs text-base-content/45">
-              {loading
-                ? 'Loading projects…'
-                : `${githubProjects.length} repositories`}
-            </span>
-            {profileUrl && (
-              <a
-                href={profileUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Open GitHub profile"
-                className="btn btn-outline btn-sm gap-2 rounded-full"
-              >
-                GitHub profile
-                <AiOutlineLink className="h-3.5 w-3.5" aria-hidden="true" />
-              </a>
-            )}
-          </div>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-base-content/45">
+            {loading
+              ? 'Loading projects…'
+              : `${githubProjects.length} repositories`}
+          </span>
+          {profileUrl && (
+            <a
+              href={profileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open GitHub profile"
+              className="btn btn-sm btn-outline gap-2 rounded-full"
+            >
+              <AiOutlineGithub className="w-3.5 h-3.5" aria-hidden="true" />
+              GitHub profile
+            </a>
+          )}
         </div>
       </header>
 
