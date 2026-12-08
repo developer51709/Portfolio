@@ -1,9 +1,9 @@
 /**
  * What the listening page renders, wherever the data came from.
  *
- * Spotify and ListenBrainz answer in very different shapes, but the page wants
- * one:
- * a current track, a history, and numbers derived from it. Both routes map into
+ * Spotify, ListenBrainz and stats.fm answer in very different shapes, but the
+ * page wants one:
+ * a current track, a history, and numbers derived from it. Every route maps into
  * this, so `source` is the only thing the UI branches on.
  */
 import { json } from '../http/response.ts';
@@ -43,7 +43,7 @@ export interface NowPlaying extends ListeningTrack {
  */
 export type ListeningReason = SpotifyProblem | 'not-configured' | 'not-found';
 
-export type ListeningSource = 'spotify' | 'listenbrainz';
+export type ListeningSource = 'spotify' | 'listenbrainz' | 'statsfm';
 
 export interface ListeningStats {
   plays: number;

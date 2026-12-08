@@ -7,6 +7,7 @@ import {
   useState,
 } from 'react';
 import {
+  FaChartLine,
   FaCheck,
   FaDiscord,
   FaHeadphones,
@@ -91,6 +92,7 @@ interface FormState {
   userId: string;
   listeningSource: ListeningSource;
   listenbrainzUsername: string;
+  statsfmUsername: string;
   social: Record<string, string>;
 }
 
@@ -101,6 +103,7 @@ const toForm = (settings: SiteSettings): FormState => ({
   userId: settings.lanyard.userId,
   listeningSource: settings.listening.source,
   listenbrainzUsername: settings.listening.listenbrainzUsername,
+  statsfmUsername: settings.listening.statsfmUsername,
   social: { ...settings.social },
 });
 
@@ -295,6 +298,7 @@ const AdminPage = () => {
             listening: {
               source: form.listeningSource,
               listenbrainzUsername: form.listenbrainzUsername,
+              statsfmUsername: form.statsfmUsername,
             },
             social: form.social,
           }),
@@ -604,6 +608,7 @@ const AdminPage = () => {
             >
               <option value="spotify">Spotify</option>
               <option value="listenbrainz">ListenBrainz</option>
+              <option value="statsfm">stats.fm</option>
             </select>
           </label>
           <label className="block">
@@ -624,7 +629,31 @@ const AdminPage = () => {
               }
             />
           </label>
+          <label className="block">
+            <span className={labelClass}>stats.fm username</span>
+            <input
+              className={inputClass}
+              value={form?.statsfmUsername ?? ''}
+              maxLength={64}
+              placeholder="username"
+              onChange={(event) =>
+                setForm((current) =>
+                  current
+                    ? { ...current, statsfmUsername: event.target.value }
+                    : current,
+                )
+              }
+            />
+          </label>
         </div>
+
+        {form?.listeningSource === 'statsfm' && (
+          <p className="text-xs text-base-content/45 mt-3 flex items-center gap-1.5">
+            <FaChartLine className="w-3 h-3" />
+            stats.fm serves a public profile, so no key is needed. The profile
+            has to be public and connected to Spotify there.
+          </p>
+        )}
 
         {form?.listeningSource === 'listenbrainz' && (
           <p className="text-xs text-base-content/45 mt-3 flex items-center gap-1.5">

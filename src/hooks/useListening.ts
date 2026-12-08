@@ -9,10 +9,10 @@ const UNAVAILABLE = 'Couldn’t load listening right now. Please try again.';
 
 /**
  * Listening history plus what is playing right now, from whichever source the
- * admin console selected (Spotify or ListenBrainz).
+ * admin console selected (Spotify, ListenBrainz or stats.fm).
  *
- * The server caches the snapshot for 20 seconds, so polling here is one Spotify
- * call per interval for the whole site, not one per visitor. Polling pauses when
+ * The server caches the snapshot for a minute, so polling here is not an
+ * upstream call per visitor: the site talks to the service once a minute. Polling pauses when
  * the tab is hidden and resumes with an immediate fetch when it comes back, so a
  * background tab costs nothing.
  */

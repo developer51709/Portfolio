@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
-import { FaHeadphones, FaMusic, FaPlay, FaSpotify } from 'react-icons/fa';
+import {
+  FaChartLine,
+  FaHeadphones,
+  FaMusic,
+  FaPlay,
+  FaSpotify,
+} from 'react-icons/fa';
 import {
   ListeningArtist,
   ListeningPlay,
@@ -31,6 +37,12 @@ const BRANDS: Record<
     blurb: 'Recent listens, what’s playing now and the numbers behind them.',
     icon: FaHeadphones,
     empty: 'Nothing listened to yet.',
+  },
+  statsfm: {
+    name: 'stats.fm',
+    blurb: 'Recent streams, what’s playing now and the numbers behind them.',
+    icon: FaChartLine,
+    empty: 'Nothing streamed yet.',
   },
 };
 
@@ -191,8 +203,8 @@ const NowPlayingCard = ({
             title
           )}
 
-          {/* ListenBrainz reports no position, and often no length, so no bar
-              rather than a lie. */}
+          {/* A source with no durations (ListenBrainz) gets no bar rather than
+              a lie; Spotify and stats.fm report a real position. */}
           {track.durationMs > 0 && (
             <>
               <div className="progress mt-3 w-full">

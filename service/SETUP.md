@@ -120,10 +120,11 @@ says listening is unavailable. The admin console reads the account's `product`
 (through the `user-read-private` scope) and says whether the connection is
 Premium or Free.
 
-### ListenBrainz mode
+### ListenBrainz and stats.fm modes
 
-`/admin` → Listening switches the page between Spotify and ListenBrainz. In
-ListenBrainz mode the same page reads scrobbles from the public API instead:
+`/admin` → Listening switches the page between Spotify, ListenBrainz and
+stats.fm. Both of the latter read a public profile, so neither needs a key or
+Premium. In ListenBrainz mode the page reads scrobbles from the public API:
 recent listens, the one currently playing and a weekly artist chart. Save a
 username there (or set `LISTENBRAINZ_USERNAME` as the default). No API key is
 needed; an optional `LISTENBRAINZ_TOKEN` from listenbrainz.org/settings only
@@ -136,12 +137,28 @@ listen to a release with art. A username ListenBrainz does not know is reported
 as `reason: "not-found"` on the API and in the server log; the page itself only
 says listening is unavailable.
 
+stats.fm mode reads a public stats.fm profile instead: the recent streams, the
+track that is playing with its real position (so the page gets a progress bar),
+and an artist chart derived from those recent plays rather than its top-list
+endpoint, whose play counts are a paid feature. The profile has to be public and
+connected to Spotify on stats.fm, since stats.fm holds that authorization; its
+username goes in the console or `STATSFM_USERNAME`. A paused player is normal
+and simply shows no current track.
+
 Settings from the old Last.fm mode are migrated on read: a stored `lastfm`
 source is treated as `listenbrainz`, and the Last.fm username is not carried
 over because the accounts are different — set it in the console once.
 
 Without the token the page still renders and says listening is not connected;
 `/health` and the server log are unaffected.
+
+Both third-party APIs rate limit callers and punish bursts: MetaBrainz blocks
+the address (a block shows up as dropped connections, not a 429) and stats.fm
+answers 429 with `Retry-After`. So the server keeps to one call per second,
+spreads its calls out when a response says the budget is nearly spent, and pauses
+when it gets a 429 or repeated failures. A snapshot is reused for a minute, so
+page polling costs a couple of calls a minute however many people are looking.
+Setting `LISTENBRAINZ_TOKEN` raises the budget for ListenBrainz only.
 
 ### Admin console
 

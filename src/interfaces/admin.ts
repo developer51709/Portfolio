@@ -21,13 +21,17 @@ export interface AdminSession {
   };
 }
 
-export type ListeningSource = 'spotify' | 'listenbrainz';
+export type ListeningSource = 'spotify' | 'listenbrainz' | 'statsfm';
 
 export interface SiteSettings {
   seo: { title: string; description: string };
   github: { username: string };
   lanyard: { userId: string };
-  listening: { source: ListeningSource; listenbrainzUsername: string };
+  listening: {
+    source: ListeningSource;
+    listenbrainzUsername: string;
+    statsfmUsername: string;
+  };
   social: Record<string, string>;
   updatedAt: string | null;
 }

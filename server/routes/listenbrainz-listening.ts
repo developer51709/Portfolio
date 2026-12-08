@@ -13,12 +13,16 @@
  * matched to a release with art, and `durationMs` stays 0 when unknown, which is
  * why the page hides the progress bar instead of inventing a number.
  *
- * Registered with the same in-route memo as the Spotify route (see
- * `listening.ts`), so polling from the page costs one upstream call per window.
+ * Every call goes through the paced client in `services/paced-json.ts`, which
+ * keeps the one-call-per-second pace ListenBrainz asks for, its published rate-limit headers and
+ * its back-off, because exceeding them gets the site's IP blocked rather than a
+ * friendly 429. The route itself is memoized for a minute (see `listening.ts`),
+ * so a busy site costs the API three calls a minute, not three per visitor.
  */
 import type { Config } from '../config.ts';
 import { json } from '../http/response.ts';
 import { readSettings } from '../settings.ts';
+import { createPacedJsonClient } from '../services/paced-json.ts';
 import {
   buildStats,
   notConnected,
@@ -110,61 +114,22 @@ function toTrack(listen: ListenBrainzListen): ListeningTrack | null {
   };
 }
 
-interface EndpointResult {
-  status: number;
-  body: ListenBrainzResponse | null;
-  /** Why an `ok` response was unusable, for the log (e.g. a shape change). */
-  problem?: string;
-}
+/** One call per second at most, however many people have the page open. */
+const client = createPacedJsonClient({
+  label: 'listenbrainz-api',
+  api: API,
+  userAgent: 'nyxen-site/1.0 (+https://nyxen.dev)',
+  minSpacingMs: 1_000,
+});
 
-/**
- * One upstream call. Network failures resolve to `status: 0` instead of
- * throwing: the three calls run together, and a reset on the now-playing or
- * stats request must not blank out a perfectly good history (or vice versa).
- */
-async function listenbrainz(
-  path: string,
-  token: string | undefined,
-): Promise<EndpointResult> {
-  try {
-    const response = await fetch(`${API}${path}`, {
-      headers: {
-        accept: 'application/json',
-        ...(token ? { authorization: `Token ${token}` } : {}),
-      },
-    });
-    if (!response.ok) return { status: response.status, body: null };
-
-    // An `ok` status can still carry something other than the documented JSON
-    // (an HTML error page, an empty body), so keep why parsing failed rather
-    // than reporting a bare 200.
-    const text = await response.text();
-    let body: ListenBrainzResponse | null = null;
-    try {
-      body = JSON.parse(text) as ListenBrainzResponse;
-    } catch {
-      return {
-        status: response.status,
-        body: null,
-        problem: `body is not JSON (${text.slice(0, 40).replace(/\s+/g, ' ') || 'empty'})`,
-      };
-    }
-    if (body && typeof body === 'object' && typeof body.error === 'string') {
-      return {
-        status: response.status,
-        body,
-        problem: `ListenBrainz error: ${body.error}`,
-      };
-    }
-    return { status: response.status, body };
-  } catch (error) {
-    console.error(
-      `listenbrainz-listening: ${path.split('?')[0]} failed:`,
-      (error as Error).cause ?? error,
-    );
-    return { status: 0, body: null, problem: 'request failed' };
-  }
-}
+/** A call against the shared, paced client, typed to this API's responses. */
+const listenbrainz = async (path: string, token: string | undefined) => {
+  const result = await client.getJson(
+    path,
+    token ? { authorization: `Token ${token}` } : {},
+  );
+  return { ...result, body: result.body as ListenBrainzResponse | null };
+};
 
 export function listenbrainzListening(config: Config) {
   return async (): Promise<Response> => {
@@ -185,16 +150,12 @@ export function listenbrainzListening(config: Config) {
     const user = encodeURIComponent(username);
 
     try {
-      const [recent, current, artists] = await Promise.all([
-        listenbrainz(`/user/${user}/listens?count=${HISTORY_LIMIT}`, token),
-        listenbrainz(`/user/${user}/playing-now`, token),
-        listenbrainz(
-          `/stats/user/${user}/artists?range=week&count=${TOP_LIMIT}`,
-          token,
-        ),
-      ]);
+      const recent = await listenbrainz(
+        `/user/${user}/listens?count=${HISTORY_LIMIT}`,
+        token,
+      );
 
-      if (recent.status === 404 || current.status === 404) {
+      if (recent.status === 404) {
         console.warn(
           `listenbrainz-listening: ListenBrainz does not know user "${username}"`,
         );
@@ -213,6 +174,15 @@ export function listenbrainzListening(config: Config) {
           { status: 502 },
         );
       }
+
+      // The history is the page. The other two calls only enrich it, so they
+      // run one at a time (paced by the client) rather than in a burst, and a
+      // failure in either still leaves the page working.
+      const current = await listenbrainz(`/user/${user}/playing-now`, token);
+      const artists = await listenbrainz(
+        `/stats/user/${user}/artists?range=week&count=${TOP_LIMIT}`,
+        token,
+      );
 
       const listens = recent.body.payload.listens ?? [];
       const nowPlaying = current.body?.payload?.listens?.[0]

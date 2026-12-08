@@ -42,7 +42,7 @@ export const SOCIAL_KEYS = [
 
 export type SocialKey = (typeof SOCIAL_KEYS)[number];
 
-export type ListeningSource = 'spotify' | 'listenbrainz';
+export type ListeningSource = 'spotify' | 'listenbrainz' | 'statsfm';
 
 export interface SiteSettings {
   seo: { title: string; description: string };
@@ -50,9 +50,14 @@ export interface SiteSettings {
   lanyard: { userId: string };
   /**
    * Which source `/listening` shows. `listenbrainzUsername` is the scrobbling
-   * account; its optional token stays in the environment, never here.
+   * account (its optional token stays in the environment, never here) and
+   * `statsfmUsername` the public stats.fm profile, which needs no key.
    */
-  listening: { source: ListeningSource; listenbrainzUsername: string };
+  listening: {
+    source: ListeningSource;
+    listenbrainzUsername: string;
+    statsfmUsername: string;
+  };
   social: Record<SocialKey, string>;
   updatedAt: string | null;
 }
@@ -79,7 +84,11 @@ const defaults = (): SiteSettings => ({
   seo: { title: '', description: '' },
   github: { username: '' },
   lanyard: { userId: '' },
-  listening: { source: 'spotify', listenbrainzUsername: '' },
+  listening: {
+    source: 'spotify',
+    listenbrainzUsername: '',
+    statsfmUsername: '',
+  },
   social: emptySocial(),
   updatedAt: null,
 });
@@ -102,9 +111,11 @@ export async function readSettings(dataDir: string): Promise<SiteSettings> {
   // Spotify, though its username is not carried over (the accounts differ).
   const legacy = (stored.listening ?? {}) as Record<string, unknown>;
   const source =
-    legacy.source === 'listenbrainz' || legacy.source === 'lastfm'
-      ? 'listenbrainz'
-      : 'spotify';
+    legacy.source === 'statsfm'
+      ? 'statsfm'
+      : legacy.source === 'listenbrainz' || legacy.source === 'lastfm'
+        ? 'listenbrainz'
+        : 'spotify';
 
   return {
     ...defaults(),
@@ -112,6 +123,7 @@ export async function readSettings(dataDir: string): Promise<SiteSettings> {
     listening: {
       source,
       listenbrainzUsername: String(legacy.listenbrainzUsername ?? ''),
+      statsfmUsername: String(legacy.statsfmUsername ?? ''),
     },
     social: { ...emptySocial(), ...stored.social },
   };
@@ -191,10 +203,14 @@ export async function updateSettings(
       if (source !== undefined) {
         // `lastfm` is the pre-ListenBrainz value: a cached console bundle may
         // still send it, so it is accepted and stored as its replacement.
-        if (source !== 'spotify' && source !== 'listenbrainz') {
+        if (
+          source !== 'spotify' &&
+          source !== 'listenbrainz' &&
+          source !== 'statsfm'
+        ) {
           throw new HttpError(
             400,
-            'listening.source must be spotify or listenbrainz',
+            'listening.source must be spotify, listenbrainz or statsfm',
           );
         }
         next.listening.source = source;
@@ -209,6 +225,17 @@ export async function updateSettings(
           );
         }
         next.listening.listenbrainzUsername = value;
+      }
+      const statsfm = fields.statsfmUsername;
+      if (statsfm !== undefined) {
+        const value = trim(statsfm, 64, 'listening.statsfmUsername');
+        if (value && !/^[A-Za-z0-9_.-]+$/.test(value)) {
+          throw new HttpError(
+            400,
+            'listening.statsfmUsername is not a valid stats.fm username',
+          );
+        }
+        next.listening.statsfmUsername = value;
       }
     }
 
