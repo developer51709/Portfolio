@@ -110,23 +110,60 @@ function toTrack(listen: ListenBrainzListen): ListeningTrack | null {
   };
 }
 
+interface EndpointResult {
+  status: number;
+  body: ListenBrainzResponse | null;
+  /** Why an `ok` response was unusable, for the log (e.g. a shape change). */
+  problem?: string;
+}
+
+/**
+ * One upstream call. Network failures resolve to `status: 0` instead of
+ * throwing: the three calls run together, and a reset on the now-playing or
+ * stats request must not blank out a perfectly good history (or vice versa).
+ */
 async function listenbrainz(
   path: string,
   token: string | undefined,
-): Promise<{ status: number; body: ListenBrainzResponse | null }> {
-  const response = await fetch(`${API}${path}`, {
-    headers: {
-      accept: 'application/json',
-      ...(token ? { authorization: `Token ${token}` } : {}),
-    },
-  });
-  if (!response.ok) return { status: response.status, body: null };
-  return {
-    status: response.status,
-    body: (await response
-      .json()
-      .catch(() => null)) as ListenBrainzResponse | null,
-  };
+): Promise<EndpointResult> {
+  try {
+    const response = await fetch(`${API}${path}`, {
+      headers: {
+        accept: 'application/json',
+        ...(token ? { authorization: `Token ${token}` } : {}),
+      },
+    });
+    if (!response.ok) return { status: response.status, body: null };
+
+    // An `ok` status can still carry something other than the documented JSON
+    // (an HTML error page, an empty body), so keep why parsing failed rather
+    // than reporting a bare 200.
+    const text = await response.text();
+    let body: ListenBrainzResponse | null = null;
+    try {
+      body = JSON.parse(text) as ListenBrainzResponse;
+    } catch {
+      return {
+        status: response.status,
+        body: null,
+        problem: `body is not JSON (${text.slice(0, 40).replace(/\s+/g, ' ') || 'empty'})`,
+      };
+    }
+    if (body && typeof body === 'object' && typeof body.error === 'string') {
+      return {
+        status: response.status,
+        body,
+        problem: `ListenBrainz error: ${body.error}`,
+      };
+    }
+    return { status: response.status, body };
+  } catch (error) {
+    console.error(
+      `listenbrainz-listening: ${path.split('?')[0]} failed:`,
+      (error as Error).cause ?? error,
+    );
+    return { status: 0, body: null, problem: 'request failed' };
+  }
 }
 
 export function listenbrainzListening(config: Config) {
@@ -164,8 +201,12 @@ export function listenbrainzListening(config: Config) {
         return notConnected('listenbrainz', UNAVAILABLE, 'not-found');
       }
       if (!recent.body?.payload) {
+        // Say which username and why, so a bad one is a one-line fix rather
+        // than a bare status that looks like an outage.
         console.warn(
-          `listenbrainz-listening: listens unavailable (HTTP ${recent.status})`,
+          `listenbrainz-listening: listens unavailable for user "${username}" (HTTP ${recent.status}${
+            recent.problem ? `, ${recent.problem}` : ', no payload'
+          })`,
         );
         return json(
           { error: UNREACHABLE, source: 'listenbrainz' },
