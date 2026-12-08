@@ -111,6 +111,15 @@ VM either forward the port (`ssh -L 8888:127.0.0.1:8888 user@vm`) or approve,
 copy the `code` parameter from the URL you land on, and run
 `npm run spotify:auth -- --code <code> --write`.
 
+Spotify requires a Premium account for the Web API, so a free account is a
+normal failure, not a bug. `/api/spotify-listening` reports why it cannot show
+anything in a `reason` field — `premium` for Spotify's `403 PREMIUM_REQUIRED`,
+`scope` when the authorization never granted `user-read-recently-played`, `auth`
+when the token itself was rejected — and logs the cause; the public page only
+says listening is unavailable. The admin console reads the account's `product`
+(through the `user-read-private` scope) and says whether the connection is
+Premium or Free.
+
 Without the token the page still renders and says listening is not connected;
 `/health` and the server log are unaffected.
 

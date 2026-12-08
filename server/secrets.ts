@@ -12,6 +12,12 @@ import { JsonStore } from './store.ts';
 export interface SpotifyAccount {
   id: string;
   displayName: string;
+  /**
+   * `product` from `/me`: the Web API needs Premium, so the console can say
+   * upfront why live listening is refused instead of blaming a scope. `null`
+   * when the authorization predates the `user-read-private` scope.
+   */
+  premium: boolean | null;
 }
 
 export interface StoredSecrets {

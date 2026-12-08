@@ -15,7 +15,11 @@
 import type { Config } from '../config.ts';
 import { json } from '../http/response.ts';
 import { spotifyRefreshToken } from '../secrets.ts';
-import { getUserToken } from '../services/spotify.ts';
+import {
+  classifySpotifyFailure,
+  getUserToken,
+  type SpotifyProblem,
+} from '../services/spotify.ts';
 
 const API = 'https://api.spotify.com/v1';
 const HISTORY_LIMIT = 50;
@@ -73,10 +77,22 @@ export interface ListeningArtist {
   albumArt: string | null;
 }
 
+export type ListeningReason = SpotifyProblem | 'not-configured';
+
 export interface ListeningPayload {
   connected: boolean;
-  /** Why listening is unavailable, when `connected` is false. */
+  /** A visitor-safe sentence to show when listening is unavailable. */
   error?: string;
+  /**
+   * Machine-readable cause, so the owner's console can tell a Premium account
+   * apart from an authorization missing a scope. Never rendered verbatim.
+   */
+  reason?: ListeningReason;
+  /**
+   * Set when only live now-playing is blocked (Premium plan or a missing
+   * scope); history and statistics are still populated in that case.
+   */
+  nowPlayingIssue?: SpotifyProblem;
   nowPlaying:
     | (ListeningTrack & {
         isPlaying: boolean;
@@ -105,12 +121,23 @@ export interface ListeningPayload {
  * payload stays friendly and the technical detail goes to the server log.
  */
 const UNAVAILABLE = 'Listening isn’t available right now. Check back soon.';
-const RECONNECTED =
-  'Listening is paused until Spotify is reconnected. Check back soon.';
+const PREMIUM = 'Live listening isn’t available right now. Check back soon.';
 
-const notConnected = (error: string): Response =>
+/**
+ * What the public page says. Every cause reads the same to a visitor, so the
+ * copy stays neutral and the difference between a plan problem and a missing
+ * permission lives in `reason` and the log, where it can be acted on.
+ */
+const copyFor = (problem: SpotifyProblem): string =>
+  problem === 'premium' ? PREMIUM : UNAVAILABLE;
+
+const notConnected = (
+  error: string,
+  reason: SpotifyProblem | 'not-configured',
+): Response =>
   json({
     connected: false,
+    reason,
     error,
     nowPlaying: null,
     lastPlayed: null,
@@ -221,13 +248,26 @@ function buildStats(history: ListeningPlay[]): ListeningPayload['stats'] {
 async function spotifyGet<T>(
   path: string,
   token: string,
-): Promise<{ status: number; body: T | null }> {
+): Promise<{ status: number; body: T | null; problem: SpotifyProblem | null }> {
   const response = await fetch(`${API}${path}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (response.status === 204) return { status: 204, body: null };
-  if (!response.ok) return { status: response.status, body: null };
-  return { status: response.status, body: (await response.json()) as T };
+  if (response.status === 204) {
+    return { status: 204, body: null, problem: null };
+  }
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => null);
+    return {
+      status: response.status,
+      body: null,
+      problem: classifySpotifyFailure(response.status, errorBody),
+    };
+  }
+  return {
+    status: response.status,
+    body: (await response.json()) as T,
+    problem: null,
+  };
 }
 
 export function spotifyListening(config: Config) {
@@ -240,13 +280,13 @@ export function spotifyListening(config: Config) {
       console.warn(
         'spotify-listening: SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET are not set',
       );
-      return notConnected(UNAVAILABLE);
+      return notConnected(UNAVAILABLE, 'not-configured');
     }
     if (!refreshToken) {
       console.warn(
         'spotify-listening: no Spotify refresh token; connect from /admin',
       );
-      return notConnected(UNAVAILABLE);
+      return notConnected(UNAVAILABLE, 'not-configured');
     }
 
     try {
@@ -255,7 +295,7 @@ export function spotifyListening(config: Config) {
         console.warn(
           'spotify-listening: Spotify rejected the stored authorization; reconnect from /admin',
         );
-        return notConnected(RECONNECTED);
+        return notConnected(UNAVAILABLE, 'auth');
       }
 
       const [recent, playing] = await Promise.all([
@@ -266,17 +306,25 @@ export function spotifyListening(config: Config) {
         spotifyGet<PlayingSnapshot>('/me/player/currently-playing', token),
       ]);
 
-      if (recent.status === 401 || playing.status === 401) {
+      if (recent.problem === 'auth' || playing.problem === 'auth') {
         console.warn(
           'spotify-listening: Spotify rejected the access token; reconnect from /admin',
         );
-        return notConnected(RECONNECTED);
+        return notConnected(UNAVAILABLE, 'auth');
       }
-      if (recent.status === 403) {
+      if (recent.problem) {
+        // Distinguish a plan problem from a missing permission for the owner:
+        // reconnecting fixes the second, subscribing fixes the first.
         console.warn(
-          'spotify-listening: the authorization is missing user-read-recently-played; reconnect from /admin',
+          `spotify-listening: recently-played is blocked (${recent.problem}, HTTP ${recent.status})`,
         );
-        return notConnected(RECONNECTED);
+        return notConnected(copyFor(recent.problem), recent.problem);
+      }
+      if (playing.problem) {
+        // History and statistics are unaffected, so the page keeps them.
+        console.warn(
+          `spotify-listening: now-playing is blocked (${playing.problem}, HTTP ${playing.status})`,
+        );
       }
 
       const history: ListeningPlay[] = (recent.body?.items ?? [])
@@ -303,6 +351,7 @@ export function spotifyListening(config: Config) {
         history,
         stats: buildStats(history),
         fetchedAt: new Date().toISOString(),
+        ...(playing.problem ? { nowPlayingIssue: playing.problem } : {}),
       };
 
       return json(payload);

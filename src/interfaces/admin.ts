@@ -37,7 +37,12 @@ export interface AdminIntegrations {
   spotify: {
     appConfigured: boolean;
     connected: boolean;
-    account: { id: string; displayName: string } | null;
+    account: {
+      id: string;
+      displayName: string;
+      /** Spotify's Web API needs Premium; `null` when the plan is unknown. */
+      premium: boolean | null;
+    } | null;
   };
 }
 

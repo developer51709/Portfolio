@@ -587,6 +587,18 @@ const AdminPage = () => {
                 Recently played and currently playing are read with this
                 account.
               </p>
+              {settings.integrations.spotify.account?.premium === false && (
+                <p className="text-xs text-warning mt-2">
+                  This is a Spotify Free account. Spotify requires Premium for
+                  the Web API, so live now-playing may stay unavailable until
+                  the account is upgraded.
+                </p>
+              )}
+              {settings.integrations.spotify.account?.premium === true && (
+                <p className="text-xs text-base-content/40 mt-2">
+                  Spotify Premium, so the Web API can read your live playback.
+                </p>
+              )}
             </div>
             <button
               type="button"

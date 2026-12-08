@@ -8,6 +8,43 @@
  */
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
 
+/**
+ * Why Spotify refused a request.
+ *
+ * A subscription problem and a missing permission both arrive as `403`, so the
+ * difference has to come from the body: Spotify sets
+ * `error.reason = "PREMIUM_REQUIRED"` (message "Player command failed: Premium
+ * required") when the account's plan is the blocker, and talks about scopes when
+ * the authorization never included the permission. The Web API requires a
+ * Premium account, so this is a normal state for a free account, not a bug.
+ */
+export type SpotifyProblem =
+  | 'premium'
+  | 'scope'
+  | 'auth'
+  | 'rate-limit'
+  | 'unavailable';
+
+export function classifySpotifyFailure(
+  status: number,
+  body: unknown,
+): SpotifyProblem {
+  if (status === 401) return 'auth';
+  if (status === 429) return 'rate-limit';
+  if (status !== 403) return 'unavailable';
+
+  const error = (
+    body as { error?: { message?: string; reason?: string } } | null
+  )?.error;
+  const reason = error?.reason ?? '';
+  const message = error?.message ?? '';
+  if (reason === 'PREMIUM_REQUIRED' || /premium/i.test(message)) {
+    return 'premium';
+  }
+  if (/scope/i.test(message) || /scope/i.test(reason)) return 'scope';
+  return 'unavailable';
+}
+
 interface CachedToken {
   token: string;
   expiresAt: number;

@@ -44,6 +44,8 @@ const SPOTIFY_TOKEN = 'https://accounts.spotify.com/api/token';
 const SPOTIFY_SCOPES = [
   'user-read-recently-played',
   'user-read-currently-playing',
+  // Needed for `product`, which is how the console knows Premium from Free.
+  'user-read-private',
 ].join(' ');
 
 const noStore = (data: unknown, status = 200): Response =>
@@ -281,7 +283,9 @@ export function createAdminRoutes(config: Config): AdminRoutes {
             connected: Boolean(
               stored.spotifyRefreshToken || process.env.SPOTIFY_REFRESH_TOKEN,
             ),
-            account,
+            account: account
+              ? { ...account, premium: account.premium ?? null }
+              : null,
           },
         },
       });
@@ -489,6 +493,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
           .then((response) => (response.ok ? response.json() : null))
           .catch(() => null);
         if (me) {
+          const product = (me as { product?: string }).product;
           account = {
             id: String((me as { id?: string }).id ?? ''),
             displayName: String(
@@ -496,6 +501,8 @@ export function createAdminRoutes(config: Config): AdminRoutes {
                 (me as { id?: string }).id ??
                 'Spotify',
             ),
+            premium:
+              product === 'premium' ? true : product === 'free' ? false : null,
           };
         }
       }
