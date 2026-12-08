@@ -99,6 +99,15 @@ export interface ListeningPayload {
   fetchedAt: string;
 }
 
+/**
+ * Volunteers on the public page can act on none of this: whether the server has
+ * credentials or when the owner last reconnected is not their business, so the
+ * payload stays friendly and the technical detail goes to the server log.
+ */
+const UNAVAILABLE = 'Listening isn’t available right now. Check back soon.';
+const RECONNECTED =
+  'Listening is paused until Spotify is reconnected. Check back soon.';
+
 const notConnected = (error: string): Response =>
   json({
     connected: false,
@@ -228,22 +237,25 @@ export function spotifyListening(config: Config) {
     const refreshToken = await spotifyRefreshToken(config.dataDir);
 
     if (!clientId || !clientSecret) {
-      return notConnected(
-        'SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET are not configured',
+      console.warn(
+        'spotify-listening: SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET are not set',
       );
+      return notConnected(UNAVAILABLE);
     }
     if (!refreshToken) {
-      return notConnected(
-        'SPOTIFY_REFRESH_TOKEN is not configured; run `npm run spotify:auth` to create one',
+      console.warn(
+        'spotify-listening: no Spotify refresh token; connect from /admin',
       );
+      return notConnected(UNAVAILABLE);
     }
 
     try {
       const token = await getUserToken(clientId, clientSecret, refreshToken);
       if (!token) {
-        return notConnected(
-          'Spotify rejected the stored authorization; run `npm run spotify:auth` again',
+        console.warn(
+          'spotify-listening: Spotify rejected the stored authorization; reconnect from /admin',
         );
+        return notConnected(RECONNECTED);
       }
 
       const [recent, playing] = await Promise.all([
@@ -255,14 +267,16 @@ export function spotifyListening(config: Config) {
       ]);
 
       if (recent.status === 401 || playing.status === 401) {
-        return notConnected(
-          'Spotify rejected the stored authorization; run `npm run spotify:auth` again',
+        console.warn(
+          'spotify-listening: Spotify rejected the access token; reconnect from /admin',
         );
+        return notConnected(RECONNECTED);
       }
       if (recent.status === 403) {
-        return notConnected(
-          'The Spotify authorization is missing the user-read-recently-played scope; run `npm run spotify:auth` again',
+        console.warn(
+          'spotify-listening: the authorization is missing user-read-recently-played; reconnect from /admin',
         );
+        return notConnected(RECONNECTED);
       }
 
       const history: ListeningPlay[] = (recent.body?.items ?? [])
@@ -295,7 +309,7 @@ export function spotifyListening(config: Config) {
     } catch (error) {
       console.error('spotify-listening error:', error);
       return json(
-        { error: 'Spotify is unavailable right now' },
+        { error: 'Couldn’t reach Spotify just now. Try again in a moment.' },
         { status: 502 },
       );
     }

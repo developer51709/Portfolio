@@ -4,12 +4,7 @@
  * The access token and the profiles are cached in memory for an hour; only
  * public profile fields are returned.
  */
-import {
-  json,
-  queryValue,
-  requireEnv,
-  type RouteContext,
-} from '../http/response.ts';
+import { json, queryValue, type RouteContext } from '../http/response.ts';
 import { getAppToken } from '../services/spotify.ts';
 
 const API_BASE = 'https://api.spotify.com/v1';
@@ -20,15 +15,24 @@ const profileCache = new Map<
 >();
 const PROFILE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
+/** Public copy; the details belong in the server log, not on the page. */
+const UNREACHABLE = 'Spotify data isn’t available right now.';
+
 export default async function spotifyUser(
   context: RouteContext,
 ): Promise<Response> {
-  const clientId = requireEnv('SPOTIFY_CLIENT_ID');
-  const clientSecret = requireEnv('SPOTIFY_CLIENT_SECRET');
+  const clientId = process.env.SPOTIFY_CLIENT_ID;
+  const clientSecret = process.env.SPOTIFY_CLIENT_SECRET;
+  if (!clientId || !clientSecret) {
+    console.warn(
+      'spotify-user: SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET are not set',
+    );
+    return json({ error: UNREACHABLE }, { status: 503 });
+  }
 
   const userId = queryValue(context, 'id');
   if (!userId) {
-    return json({ error: 'A Spotify user `id` is required' }, { status: 400 });
+    return json({ error: 'A Spotify user id is required' }, { status: 400 });
   }
 
   const cached = profileCache.get(userId);
@@ -39,10 +43,8 @@ export default async function spotifyUser(
   try {
     const token = await getAppToken(clientId, clientSecret);
     if (!token) {
-      return json(
-        { error: 'Failed to authenticate with Spotify' },
-        { status: 502 },
-      );
+      console.warn('spotify-user: Spotify rejected the app credentials');
+      return json({ error: UNREACHABLE }, { status: 502 });
     }
 
     const profileRes = await fetch(
@@ -58,10 +60,10 @@ export default async function spotifyUser(
       return json({ profile: null });
     }
     if (!profileRes.ok) {
-      return json(
-        { error: `Spotify profile fetch failed (HTTP ${profileRes.status})` },
-        { status: profileRes.status },
+      console.warn(
+        `spotify-user: profile fetch failed (HTTP ${profileRes.status})`,
       );
+      return json({ error: UNREACHABLE }, { status: profileRes.status });
     }
 
     const profile = (await profileRes.json()) as Record<string, unknown>;
@@ -72,6 +74,6 @@ export default async function spotifyUser(
     return json({ profile });
   } catch (err) {
     console.error('spotify-user error:', err);
-    return json({ error: 'Spotify API is unavailable' }, { status: 502 });
+    return json({ error: UNREACHABLE }, { status: 502 });
   }
 }

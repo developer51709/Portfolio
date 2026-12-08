@@ -328,20 +328,19 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
         <div className="card card-body shadow-xl p-6">
           <div className="flex items-center gap-2 text-base-content mb-2">
             <FaSpotify className="text-success" />
-            <h2 className="font-semibold">Listening isn’t connected yet</h2>
+            <h2 className="font-semibold">Listening is offline</h2>
           </div>
           <p className="text-sm text-base-content/60 leading-relaxed">
             {data.error ??
-              'Spotify listening needs an account authorization before it can be shown.'}
+              'Listening isn’t available right now. Check back soon.'}
           </p>
-          <p className="text-xs text-base-content/40 mt-4">
-            Recently played and currently playing are private scopes, so this
-            needs{' '}
-            <code className="text-base-content/60">SPOTIFY_REFRESH_TOKEN</code>{' '}
-            next to the client id and secret. On the host,{' '}
-            <code className="text-base-content/60">npm run spotify:auth</code>{' '}
-            walks through creating one.
-          </p>
+          <button
+            type="button"
+            onClick={refresh}
+            className="btn btn-sm btn-outline rounded-full mt-4 self-start"
+          >
+            Check again
+          </button>
         </div>
       )}
 

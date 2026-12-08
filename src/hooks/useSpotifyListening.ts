@@ -4,6 +4,9 @@ import { ListeningResponse } from '../interfaces/spotify-listening';
 /** How often the page asks for a fresh snapshot while it is on screen. */
 const POLL_INTERVAL = 20_000;
 
+/** Fallback copy: a visitor can retry, but nothing else here is theirs to fix. */
+const UNAVAILABLE = 'Couldn’t load listening right now. Please try again.';
+
 /**
  * Listening history plus what is playing right now.
  *
@@ -33,9 +36,7 @@ export function useSpotifyListening(): {
 
       if (!response.ok) {
         throw new Error(
-          body && 'error' in body && body.error
-            ? body.error
-            : `Listening is unavailable (${response.status})`,
+          body && 'error' in body && body.error ? body.error : UNAVAILABLE,
         );
       }
       if (!mounted.current) return;
@@ -44,7 +45,7 @@ export function useSpotifyListening(): {
       setError(null);
     } catch (err) {
       if ((err as Error).name === 'AbortError' || !mounted.current) return;
-      setError((err as Error).message || 'Listening is unavailable');
+      setError((err as Error).message || UNAVAILABLE);
     } finally {
       if (mounted.current) setLoading(false);
     }
