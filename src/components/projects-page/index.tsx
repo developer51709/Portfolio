@@ -484,11 +484,6 @@ const ProjectsPage = ({
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-xs text-base-content/45">
-            {loading
-              ? 'Loading projects…'
-              : `${githubProjects.length} repositories`}
-          </span>
           {profileUrl && (
             <a
               href={profileUrl}
