@@ -5,6 +5,7 @@ import { usePopupMorph } from '../../hooks/usePopupMorph';
 import { useSocialProfile } from '../../hooks/useSocialProfile';
 import { socialBrandColor } from '../../utils/socialBrand';
 import { skeleton } from '../../utils';
+import SnapchatProfile from './snapchat-profile';
 
 interface SocialPopupProps {
   link: SocialLink;
@@ -85,7 +86,13 @@ const SocialPopup = ({ link, origin, onClose }: SocialPopupProps) => {
             </button>
           </div>
 
-          {loading ? (
+          {link.key === 'snapchat' ? (
+            <SnapchatProfile
+              handle={link.value}
+              href={link.href}
+              profile={profile}
+            />
+          ) : loading ? (
             <div className="mt-4 space-y-3" aria-hidden="true">
               <div className="flex items-center gap-3">
                 {skeleton({
@@ -180,15 +187,17 @@ const SocialPopup = ({ link, origin, onClose }: SocialPopupProps) => {
             </div>
           )}
 
-          <a
-            href={profile?.profileUrl ?? link.href}
-            target="_blank"
-            rel="noreferrer"
-            className="btn btn-primary mt-4 w-full"
-          >
-            <FaExternalLinkAlt className="h-3.5 w-3.5" aria-hidden="true" />
-            Open profile
-          </a>
+          {link.key !== 'snapchat' && (
+            <a
+              href={profile?.profileUrl ?? link.href}
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-primary mt-4 w-full"
+            >
+              <FaExternalLinkAlt className="h-3.5 w-3.5" aria-hidden="true" />
+              Open profile
+            </a>
+          )}
         </div>
       </div>
     </div>,

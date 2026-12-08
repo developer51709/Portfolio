@@ -1108,7 +1108,118 @@ async function fetchSocialProfile(platform, handle, env) {
     };
   }
 
+  if (platform === 'snapchat') {
+    return fetchSnapchatProfile(handle, env);
+  }
+
   return null;
+}
+
+let snapchatAccessToken = { value: null, expiresAt: 0 };
+let snapchatRefreshToken = null;
+
+/**
+ * The Marketing API has no client-credentials grant, so the portfolio holds a
+ * refresh token for its own Snapchat account and swaps it for an access token.
+ * Snap rotates the refresh token on use, so keep the newest one in memory.
+ */
+async function getSnapchatToken(clientId, clientSecret, refreshToken) {
+  if (
+    snapchatAccessToken.value &&
+    snapchatAccessToken.expiresAt > Date.now() + 60_000
+  ) {
+    return snapchatAccessToken.value;
+  }
+  if (!snapchatRefreshToken) snapchatRefreshToken = refreshToken;
+
+  const body = new URLSearchParams({
+    grant_type: 'refresh_token',
+    refresh_token: snapchatRefreshToken,
+    client_id: clientId,
+    client_secret: clientSecret,
+  });
+  const response = await fetch(
+    'https://accounts.snapchat.com/login/oauth2/access_token',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    },
+  );
+  if (!response.ok) return null;
+
+  const data = await response.json();
+  if (!data.access_token) return null;
+  if (data.refresh_token) snapchatRefreshToken = data.refresh_token;
+  snapchatAccessToken = {
+    value: data.access_token,
+    expiresAt: Date.now() + (data.expires_in || 3600) * 1000,
+  };
+  return snapchatAccessToken.value;
+}
+
+/**
+ * Snapchat Public Profile API (Marketing API). `/public/v1` endpoints expose the
+ * metadata of a Public Profile without the profile owner's authorization, but
+ * they are allowlist-only and still need the app access token. Profiles are
+ * looked up by Snap username, with `includeStandard=true` so standard-tier
+ * profiles (not just verified Snap Stars) are returned.
+ */
+async function fetchSnapchatProfile(handle, env) {
+  const username = handle
+    .replace(/^@/, '')
+    .replace(/\/+$/, '')
+    .toLowerCase();
+  if (!/^[a-z0-9._-]{3,30}$/.test(username)) {
+    throw new Error('Invalid Snapchat username');
+  }
+
+  const clientId = env.SNAPCHAT_CLIENT_ID;
+  const clientSecret = env.SNAPCHAT_CLIENT_SECRET;
+  const refreshToken = env.SNAPCHAT_REFRESH_TOKEN;
+  if (!clientId || !clientSecret || !refreshToken) {
+    throw new Error('Snapchat credentials are not configured');
+  }
+
+  const token = await getSnapchatToken(clientId, clientSecret, refreshToken);
+  if (!token) throw new Error('Failed to authenticate with Snapchat');
+
+  const response = await fetch(
+    `https://businessapi.snapchat.com/public/v1/public_profiles/search?query=${encodeURIComponent(
+      username,
+    )}&includeStandard=true&limit=10`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  if (!response.ok) {
+    throw new Error(`Snapchat profile search HTTP ${response.status}`);
+  }
+
+  const payload = await response.json();
+  const matches = (payload.public_profiles || [])
+    .map((entry) => entry.public_profile)
+    .filter(Boolean);
+  const profile =
+    matches.find(
+      (entry) =>
+        String(entry.snap_user_name || '').toLowerCase() === username,
+    ) || matches[0];
+  if (!profile) throw new Error('Snapchat public profile not found');
+
+  const snapUsername = String(profile.snap_user_name || username);
+  const logos = profile.logo_urls || {};
+  const logo = logos.original_logo_url;
+
+  return {
+    platform: 'snapchat',
+    displayName: String(profile.display_name || snapUsername),
+    handle: `@${snapUsername}`,
+    avatar: typeof logo === 'string' && logo ? logo : null,
+    bio: String(profile.description || '').slice(0, 200),
+    profileUrl: `https://www.snapchat.com/add/${snapUsername}`,
+    stats: [
+      { label: 'Subscribers', value: Number(profile.subscriber_count || 0) },
+    ],
+  };
 }
 
 const SOCIAL_PROFILE_TTL_MS = 15 * 60 * 1000;
