@@ -120,45 +120,30 @@ says listening is unavailable. The admin console reads the account's `product`
 (through the `user-read-private` scope) and says whether the connection is
 Premium or Free.
 
-### ListenBrainz and stats.fm modes
+### stats.fm mode
 
-`/admin` → Listening switches the page between Spotify, ListenBrainz and
-stats.fm. Both of the latter read a public profile, so neither needs a key or
-Premium. In ListenBrainz mode the page reads scrobbles from the public API:
-recent listens, the one currently playing and a weekly artist chart. Save a
-username there (or set `LISTENBRAINZ_USERNAME` as the default). No API key is
-needed; an optional `LISTENBRAINZ_TOKEN` from listenbrainz.org/settings only
-raises the rate limit for the server's address.
+`/admin` → Listening switches the page between Spotify and stats.fm. stats.fm
+reads a public profile, so it needs no key, no registered application and no
+Premium account: the recent streams, the track that is playing with its real
+position (so the page gets a progress bar), and an artist chart derived from those
+recent plays rather than its top-list endpoint, whose play counts are a paid
+feature.
 
-ListenBrainz usually publishes no track durations and no playback position, so
-the progress bar and the "listened" totals are omitted rather than shown as
-zero. Cover art is built from the Cover Art Archive when ListenBrainz matched the
-listen to a release with art. A username ListenBrainz does not know is reported
-as `reason: "not-found"` on the API and in the server log; the page itself only
-says listening is unavailable.
+The username is `listening.statsfm.username` in `gitprofile.config.ts`, so
+changing it takes a rebuild and a service restart. The profile has to be public
+and connected to Spotify on stats.fm, since stats.fm holds that authorization. A
+paused player is normal and simply shows no current track, and a username stats.fm
+does not know is reported as `reason: "not-found"` in the log; the page itself
+only says listening is unavailable.
 
-stats.fm mode reads a public stats.fm profile instead: the recent streams, the
-track that is playing with its real position (so the page gets a progress bar),
-and an artist chart derived from those recent plays rather than its top-list
-endpoint, whose play counts are a paid feature. The profile has to be public and
-connected to Spotify on stats.fm, since stats.fm holds that authorization; its
-username goes in the console or `STATSFM_USERNAME`. A paused player is normal
-and simply shows no current track.
+Settings saved while the site used Last.fm, then ListenBrainz, are migrated on
+read: either stored source is treated as `statsfm`, because it replaced them.
 
-Settings from the old Last.fm mode are migrated on read: a stored `lastfm`
-source is treated as `listenbrainz`, and the Last.fm username is not carried
-over because the accounts are different — set it in the console once.
-
-Without the token the page still renders and says listening is not connected;
-`/health` and the server log are unaffected.
-
-Both third-party APIs rate limit callers and punish bursts: MetaBrainz blocks
-the address (a block shows up as dropped connections, not a 429) and stats.fm
-answers 429 with `Retry-After`. So the server keeps to one call per second,
-spreads its calls out when a response says the budget is nearly spent, and pauses
-when it gets a 429 or repeated failures. A snapshot is reused for a minute, so
-page polling costs a couple of calls a minute however many people are looking.
-Setting `LISTENBRAINZ_TOKEN` raises the budget for ListenBrainz only.
+stats.fm rate limits callers and answers `429` with `Retry-After`, so the server
+keeps to one call per second, spreads its calls out when a response says the
+budget is nearly spent, and pauses when it gets a 429 or repeated failures. A
+snapshot is reused for a minute, so page polling costs a couple of calls a
+minute however many people are looking.
 
 ### Admin console
 

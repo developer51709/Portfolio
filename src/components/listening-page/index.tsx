@@ -1,12 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
-import {
-  FaChartLine,
-  FaHeadphones,
-  FaMusic,
-  FaPlay,
-  FaSpotify,
-} from 'react-icons/fa';
+import { FaChartLine, FaMusic, FaPlay, FaSpotify } from 'react-icons/fa';
 import {
   ListeningArtist,
   ListeningPlay,
@@ -31,12 +25,6 @@ const BRANDS: Record<
     blurb: 'Recent tracks, live now-playing and the numbers behind them.',
     icon: FaSpotify,
     empty: 'Spotify has no recent plays to show.',
-  },
-  listenbrainz: {
-    name: 'ListenBrainz',
-    blurb: 'Recent listens, what’s playing now and the numbers behind them.',
-    icon: FaHeadphones,
-    empty: 'Nothing listened to yet.',
   },
   statsfm: {
     name: 'stats.fm',
@@ -203,8 +191,8 @@ const NowPlayingCard = ({
             title
           )}
 
-          {/* A source with no durations (ListenBrainz) gets no bar rather than
-              a lie; Spotify and stats.fm report a real position. */}
+          {/* A source with no durations gets no bar rather than a lie; both
+              sources report a real position. */}
           {track.durationMs > 0 && (
             <>
               <div className="progress mt-3 w-full">
@@ -299,8 +287,8 @@ const ArtistRow = ({
 const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
   const { data, loading, error, source, refresh } = useListening();
   const brand = BRANDS[data?.source ?? source ?? 'spotify'];
-  // ListenBrainz often has no durations, so only show listening time when the
-  // source actually provided some rather than printing a permanent zero.
+  // Only show listening time when the source actually provided durations
+  // rather than printing a permanent zero.
   const durationKnown = (data?.stats?.minutes ?? 0) > 0;
   const profile = data?.profileUrl ?? profileUrl;
 

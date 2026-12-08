@@ -54,7 +54,7 @@ export type ListeningReason =
   | 'not-found';
 
 /** Which service answered; the page branches on this for labels and icons. */
-export type ListeningSource = 'spotify' | 'listenbrainz' | 'statsfm';
+export type ListeningSource = 'spotify' | 'statsfm';
 
 export interface ListeningResponse {
   connected: boolean;

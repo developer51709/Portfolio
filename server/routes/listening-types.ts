@@ -1,8 +1,7 @@
 /**
  * What the listening page renders, wherever the data came from.
  *
- * Spotify, ListenBrainz and stats.fm answer in very different shapes, but the
- * page wants one:
+ * Spotify and stats.fm answer in very different shapes, but the page wants one:
  * a current track, a history, and numbers derived from it. Every route maps into
  * this, so `source` is the only thing the UI branches on.
  */
@@ -43,7 +42,7 @@ export interface NowPlaying extends ListeningTrack {
  */
 export type ListeningReason = SpotifyProblem | 'not-configured' | 'not-found';
 
-export type ListeningSource = 'spotify' | 'listenbrainz' | 'statsfm';
+export type ListeningSource = 'spotify' | 'statsfm';
 
 export interface ListeningStats {
   plays: number;
@@ -109,7 +108,7 @@ const TOP_LIMIT = 8;
  * Plays, unique tracks and artists, a 24 hour window and the top lists.
  *
  * Track durations are summed where the source provides them: Spotify always
- * does, ListenBrainz often does not, which is why `minutes` can be 0 with
+ * may not, which is why `minutes` can be 0 with
  * plays > 0.
  */
 export function buildStats(history: ListeningPlay[]): ListeningStats {

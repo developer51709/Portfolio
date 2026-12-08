@@ -60,7 +60,7 @@ export function createApp(config: Config): App {
   });
   api.get('/api/github-stats', githubStats, { ttlSeconds: 15 * 60 });
   api.get('/api/social-profile', socialProfile, { ttlSeconds: 2 * 60 });
-  // Spotify or ListenBrainz, per the listening mode in the site settings.
+  // Spotify or stats.fm, per the listening mode in the site settings.
   // Cached inside the route so switching the mode takes effect immediately.
   api.get('/api/listening', listening(config), { ttlSeconds: 0 });
   api.get('/api/spotify-user', spotifyUser, { ttlSeconds: 30 * 60 });

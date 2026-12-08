@@ -278,15 +278,6 @@ export function createAdminRoutes(config: Config): AdminRoutes {
             keyConfigured: Boolean(lanyardKey()),
             userId: lanyardTarget(settings, user.id),
           },
-          listenbrainz: {
-            // The API is public; a token only relaxes the rate limits, and it
-            // never leaves the server.
-            tokenConfigured: Boolean(process.env.LISTENBRAINZ_TOKEN),
-            username:
-              settings.listening.listenbrainzUsername ||
-              process.env.LISTENBRAINZ_USERNAME ||
-              '',
-          },
           spotify: {
             appConfigured: Boolean(spotifyApp()),
             connected: Boolean(

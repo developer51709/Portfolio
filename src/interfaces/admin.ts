@@ -21,17 +21,13 @@ export interface AdminSession {
   };
 }
 
-export type ListeningSource = 'spotify' | 'listenbrainz' | 'statsfm';
+export type ListeningSource = 'spotify' | 'statsfm';
 
 export interface SiteSettings {
   seo: { title: string; description: string };
   github: { username: string };
   lanyard: { userId: string };
-  listening: {
-    source: ListeningSource;
-    listenbrainzUsername: string;
-    statsfmUsername: string;
-  };
+  listening: { source: ListeningSource };
   social: Record<string, string>;
   updatedAt: string | null;
 }
@@ -40,10 +36,6 @@ export interface AdminIntegrations {
   lanyard: {
     keyConfigured: boolean;
     userId: string;
-  };
-  listenbrainz: {
-    tokenConfigured: boolean;
-    username: string;
   };
   spotify: {
     appConfigured: boolean;

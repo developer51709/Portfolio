@@ -65,9 +65,7 @@ const CONFIG = {
     // avatar changes. Must be an absolute URL for crawlers.
     imageURL:
       'https://wsrv.nl/?url=' +
-      encodeURIComponent(
-        `https://nyxen.dev/og-image.svg?ts=${Date.now()}`,
-      ) +
+      encodeURIComponent(`https://nyxen.dev/og-image.svg?ts=${Date.now()}`) +
       '&output=png&w=1200&h=630',
   },
   social: {
@@ -138,6 +136,17 @@ const CONFIG = {
   lanyard: {
     display: true,
     userId: '1052690741874401360',
+  },
+
+  /**
+   * The /listening page reads this public stats.fm profile: recent streams and
+   * the track playing right now. No key is involved; the profile only has to be
+   * public and connected to Spotify on stats.fm.
+   */
+  listening: {
+    statsfm: {
+      username: 'nyxenwastaken',
+    },
   },
 
   enablePWA: true,

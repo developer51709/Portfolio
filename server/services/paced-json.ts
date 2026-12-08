@@ -1,11 +1,10 @@
 /**
  * JSON reads from an upstream that punishes impatience.
  *
- * Both listening APIs are third-party services we do not pay for, and both treat
- * bursts as abuse rather than a hint: ListenBrainz asks for no more than one call
- * a second and blocks the IP when ignored (a block looks like a dropped
- * connection, not a 429), while stats.fm revokes tokens and rate-limits callers.
- * So each client made here:
+ * The listening APIs are third-party services we do not pay for, and they treat
+ * bursts as abuse rather than a hint: they rate-limit callers, and a client that
+ * pushes through a limit can have its address blocked instead of being told to
+ * slow down. So each client made here:
  *
  * - starts at most one call per `minSpacingMs`, however many requests arrive;
  * - lowers its own pace when a rate-limit budget runs low, and pauses until the
@@ -19,7 +18,7 @@
  */
 
 export interface PacedJsonOptions {
-  /** Log prefix, e.g. `listenbrainz-api`. */
+  /** Log prefix, e.g. `statsfm-api`. */
   label: string;
   /** Base URL the paths are appended to. */
   api: string;

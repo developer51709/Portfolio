@@ -10,7 +10,6 @@ import {
   FaChartLine,
   FaCheck,
   FaDiscord,
-  FaHeadphones,
   FaKey,
   FaMusic,
   FaPlus,
@@ -91,8 +90,6 @@ interface FormState {
   username: string;
   userId: string;
   listeningSource: ListeningSource;
-  listenbrainzUsername: string;
-  statsfmUsername: string;
   social: Record<string, string>;
 }
 
@@ -102,8 +99,6 @@ const toForm = (settings: SiteSettings): FormState => ({
   username: settings.github.username,
   userId: settings.lanyard.userId,
   listeningSource: settings.listening.source,
-  listenbrainzUsername: settings.listening.listenbrainzUsername,
-  statsfmUsername: settings.listening.statsfmUsername,
   social: { ...settings.social },
 });
 
@@ -295,11 +290,7 @@ const AdminPage = () => {
             seo: { title: form.title, description: form.description },
             github: { username: form.username },
             lanyard: { userId: form.userId },
-            listening: {
-              source: form.listeningSource,
-              listenbrainzUsername: form.listenbrainzUsername,
-              statsfmUsername: form.statsfmUsername,
-            },
+            listening: { source: form.listeningSource },
             social: form.social,
           }),
         },
@@ -589,82 +580,36 @@ const AdminPage = () => {
         title="Listening"
         description="Which source the /listening page shows. Switching replaces the page; it does not connect anything."
       >
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block">
-            <span className={labelClass}>Source</span>
-            <select
-              className={inputClass}
-              value={form?.listeningSource ?? 'spotify'}
-              onChange={(event) =>
-                setForm((current) =>
-                  current
-                    ? {
-                        ...current,
-                        listeningSource: event.target.value as ListeningSource,
-                      }
-                    : current,
-                )
-              }
-            >
-              <option value="spotify">Spotify</option>
-              <option value="listenbrainz">ListenBrainz</option>
-              <option value="statsfm">stats.fm</option>
-            </select>
-          </label>
-          <label className="block">
-            <span className={labelClass}>ListenBrainz username</span>
-            <input
-              className={inputClass}
-              value={form?.listenbrainzUsername ?? ''}
-              maxLength={64}
-              placeholder={
-                settings?.integrations.listenbrainz.username || 'username'
-              }
-              onChange={(event) =>
-                setForm((current) =>
-                  current
-                    ? { ...current, listenbrainzUsername: event.target.value }
-                    : current,
-                )
-              }
-            />
-          </label>
-          <label className="block">
-            <span className={labelClass}>stats.fm username</span>
-            <input
-              className={inputClass}
-              value={form?.statsfmUsername ?? ''}
-              maxLength={64}
-              placeholder="username"
-              onChange={(event) =>
-                setForm((current) =>
-                  current
-                    ? { ...current, statsfmUsername: event.target.value }
-                    : current,
-                )
-              }
-            />
-          </label>
-        </div>
+        <label className="block max-w-xs">
+          <span className={labelClass}>Source</span>
+          <select
+            className={inputClass}
+            value={form?.listeningSource ?? 'spotify'}
+            onChange={(event) =>
+              setForm((current) =>
+                current
+                  ? {
+                      ...current,
+                      listeningSource: event.target.value as ListeningSource,
+                    }
+                  : current,
+              )
+            }
+          >
+            <option value="spotify">Spotify</option>
+            <option value="statsfm">stats.fm</option>
+          </select>
+        </label>
 
         {form?.listeningSource === 'statsfm' && (
           <p className="text-xs text-base-content/45 mt-3 flex items-center gap-1.5">
             <FaChartLine className="w-3 h-3" />
-            stats.fm serves a public profile, so no key is needed. The profile
-            has to be public and connected to Spotify there.
-          </p>
-        )}
-
-        {form?.listeningSource === 'listenbrainz' && (
-          <p className="text-xs text-base-content/45 mt-3 flex items-center gap-1.5">
-            <FaHeadphones className="w-3 h-3" />
-            Listens come from ListenBrainz, which needs no key. Save the
-            username and the page switches.
-            {!settings?.integrations.listenbrainz.tokenConfigured && (
-              <span className="text-base-content/35">
-                An optional LISTENBRAINZ_TOKEN raises the rate limit.
-              </span>
-            )}
+            Reads the profile in{' '}
+            <code className="text-base-content/60">
+              gitprofile.config.ts
+            </code>{' '}
+            (listening.statsfm.username), so changing it needs a rebuild. The
+            profile has to be public and connected to Spotify there.
           </p>
         )}
       </Section>

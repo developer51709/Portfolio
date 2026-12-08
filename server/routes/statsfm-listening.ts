@@ -1,6 +1,7 @@
 /**
  * Listening from stats.fm, for an account whose listening is public there.
  *
+ * The profile is `listening.statsfm.username` in `gitprofile.config.ts`, and
  * stats.fm keeps its own Spotify authorization, so this needs no key, no app
  * registration and no Premium account of ours: `/users/:name/streams/recent`
  * gives the play history and `/users/:name/streams/current` gives the track that
@@ -13,9 +14,8 @@
  * rate-limits callers and answers with `429` and a `Retry-After`, and being
  * polite here keeps the site's address in good standing.
  */
-import type { Config } from '../config.ts';
+import CONFIG from '../../gitprofile.config.ts';
 import { json } from '../http/response.ts';
-import { readSettings } from '../settings.ts';
 import { createPacedJsonClient } from '../services/paced-json.ts';
 import {
   buildStats,
@@ -98,15 +98,13 @@ function toTrack(track: StatsFmTrack | undefined): ListeningTrack | null {
   };
 }
 
-export function statsfmListening(config: Config) {
+export function statsfmListening() {
   return async (): Promise<Response> => {
-    const settings = await readSettings(config.dataDir);
-    const username =
-      settings.listening.statsfmUsername || process.env.STATSFM_USERNAME || '';
+    const username = CONFIG.listening.statsfm.username.trim();
 
     if (!username) {
       console.warn(
-        'statsfm-listening: no stats.fm username; set one in the admin console',
+        'statsfm-listening: no stats.fm username; set listening.statsfm.username in gitprofile.config.ts',
       );
       return notConnected('statsfm', UNAVAILABLE, 'not-configured');
     }
