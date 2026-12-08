@@ -393,6 +393,8 @@ const ProjectCard = ({
   googleAnalyticsId?: string;
 }) => {
   const updated = relativeTime(project.updated_at);
+  const hasTags =
+    Boolean(project.language) || (project.topics?.length ?? 0) > 0;
 
   return (
     <article className="card group h-full overflow-hidden transition duration-300 ease-out hover:-translate-y-0.5 hover:ring-1 hover:ring-primary/30">
@@ -427,9 +429,14 @@ const ProjectCard = ({
           {project.description || 'No description provided.'}
         </p>
 
-        <div className="mt-3">
-          <Tags project={project} />
-        </div>
+        {hasTags ? (
+          <div className="mt-3 pb-4">
+            <Tags project={project} />
+          </div>
+        ) : (
+          // Keep the original gap before the divider for cards without tags.
+          <div className="mt-3" aria-hidden="true" />
+        )}
 
         <div className="mt-auto flex items-center gap-3 border-t border-white/5 pt-3 text-[11px] tabular-nums text-base-content/40">
           <span className="flex items-center gap-1" title="Stars">
