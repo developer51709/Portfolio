@@ -1204,7 +1204,10 @@ svg {
   padding-inline-start: var(--dns-pop-width);
   position: absolute;
   top: 0;
-  width: calc(100% - var(--dns-pop-width));
+  /* Tailwind's border-box makes the inset padding eat into the width, so a
+     reduced width would clip the copy's last letter or two. Full width leaves
+     exactly the host name's text width for the copy. */
+  width: 100%;
   z-index: -1;
   -webkit-text-stroke-width: var(--dns-pop-width);
   -webkit-text-stroke-color: transparent;
