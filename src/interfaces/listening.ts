@@ -40,10 +40,7 @@ export interface NowPlaying extends ListeningTrack {
 
 /** Machine-readable cause of an unavailable page. */
 export type ListeningReason =
-  | 'rate-limit'
-  | 'unavailable'
-  | 'not-configured'
-  | 'not-found';
+  'rate-limit' | 'unavailable' | 'not-configured' | 'not-found';
 
 export interface ListeningResponse {
   connected: boolean;

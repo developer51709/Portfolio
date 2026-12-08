@@ -91,7 +91,7 @@ export const getSanitizedConfig = (
         userId: config?.lanyard?.userId ?? '',
       },
     };
-  } catch (error) {
+  } catch {
     return {};
   }
 };

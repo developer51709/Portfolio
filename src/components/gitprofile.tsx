@@ -187,7 +187,7 @@ const GitProfile = ({ config }: { config: Config }) => {
         } else {
           setError(GENERIC_ERROR);
         }
-      } catch (innerError) {
+      } catch {
         setError(GENERIC_ERROR);
       }
     } else {

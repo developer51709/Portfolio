@@ -4,13 +4,7 @@ import { FaHeart, FaMusic } from 'react-icons/fa';
 import { routeHref } from '../../hooks/usePathRoute';
 
 export type PageRoute =
-  | ''
-  | 'projects'
-  | 'listening'
-  | 'sponsor'
-  | 'terms'
-  | 'privacy'
-  | 'admin';
+  '' | 'projects' | 'listening' | 'sponsor' | 'terms' | 'privacy' | 'admin';
 
 export const NAV_ITEMS: { label: string; route: PageRoute; icon: ReactNode }[] =
   [

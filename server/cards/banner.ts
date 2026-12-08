@@ -74,7 +74,6 @@ async function fetchRepos(
 ): Promise<Repo[]> {
   const key = `banner:repos:${username}`;
   let ids = cached<string[]>(key);
-  let repos: Array<Record<string, unknown>> = [];
   if (ids) {
     // ids already cached
   } else {
@@ -89,7 +88,7 @@ async function fetchRepos(
       all.push(...batch);
       if (batch.length < 100) break;
     }
-    repos = all.filter(
+    const repos = all.filter(
       (r) =>
         !r.fork && (r.owner as Record<string, unknown>)?.login === username,
     );
@@ -174,7 +173,7 @@ async function fetchStats(username: string, token?: string) {
     (r) => !r.fork && (r.owner as Record<string, unknown>)?.login === username,
   );
 
-  let langs: Lang[] = [];
+  let langs: Lang[];
   try {
     const langCacheKey = `banner:langs:${username}`;
     langs = cached<Lang[]>(langCacheKey) || [];

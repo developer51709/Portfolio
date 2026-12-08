@@ -47,7 +47,7 @@ export function useGithubContributions(username: string | undefined) {
     )
       .then(async (res) => {
         const raw = await res.text();
-        let body: ContributionsResponse | null = null;
+        let body: ContributionsResponse | null;
         try {
           body = raw ? (JSON.parse(raw) as ContributionsResponse) : null;
         } catch {

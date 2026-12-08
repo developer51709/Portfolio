@@ -64,9 +64,7 @@ const InvoicePage = ({ invoiceId }: { invoiceId: string }) => {
           `/api/invoices/${encodeURIComponent(invoiceId)}`,
         );
         const body = (await response.json().catch(() => null)) as
-          | InvoiceResponse
-          | { error?: string }
-          | null;
+          InvoiceResponse | { error?: string } | null;
         if (cancelled) return;
         if (!response.ok || !body || !('invoice' in body)) {
           setError(

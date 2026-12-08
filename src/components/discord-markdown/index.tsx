@@ -18,12 +18,7 @@ import { DiscordCodeBlock } from '../discord-code-block';
  */
 
 type Format =
-  | 'bold'
-  | 'italic'
-  | 'italicAlt'
-  | 'underline'
-  | 'strike'
-  | 'spoiler';
+  'bold' | 'italic' | 'italicAlt' | 'underline' | 'strike' | 'spoiler';
 
 type Node =
   | { kind: 'text'; text: string }
