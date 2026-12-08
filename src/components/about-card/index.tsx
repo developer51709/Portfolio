@@ -50,7 +50,7 @@ const AboutCard = () => (
         {/* The story */}
         <div className="max-w-prose space-y-3 text-sm leading-relaxed text-base-content/70">
           <p>
-            I&apos;m Soren, a self-taught full-stack developer. My first lines
+            I&apos;m Nyxen, a self-taught full-stack developer. My first lines
             of code were simple HTML pages in 2022 — static layouts built to
             understand how a website actually works. From there I moved into CSS
             and JavaScript, learning to make those pages feel alive.

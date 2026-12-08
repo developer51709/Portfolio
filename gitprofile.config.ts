@@ -54,7 +54,7 @@ const CONFIG = {
     },
   },
   seo: {
-    title: 'Soren — Building Modern Web & Bot Experiences',
+    title: 'Nyxen — Building Modern Web & Bot Experiences',
     description:
       'Exploring clean design, smooth interactions, and creative development across web and bot projects.',
     // Auto-generated OpenGraph image. `scripts/generate-og-image.mjs` builds

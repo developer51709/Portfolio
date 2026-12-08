@@ -5,7 +5,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 const USERNAME = 'developer51709';
 
 const PROFILE = {
-  name: 'Soren',
+  name: 'Nyxen',
   subtitle: 'Full‑stack Developer · Discord Infrastructure Engineer · Automation Builder',
   tagline: 'I build reliable systems, modern dashboards, and Discord bots with a focus on clean design and a great user experience.',
   handle: 'developer51709',
