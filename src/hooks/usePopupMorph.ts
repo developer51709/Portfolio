@@ -77,6 +77,13 @@ export function usePopupMorph({
     const originEl = resolveOrigin();
     if (!card || !originEl || prefersReducedMotion()) return;
 
+    // React StrictMode runs this effect twice in development. Clear the park
+    // from the first run, so the second run measures the popup at rest instead
+    // of measuring its already-transformed box and morphing from itself.
+    card.style.transition = 'none';
+    card.style.transform = 'none';
+    card.style.borderRadius = radius;
+
     const cardBox = card.getBoundingClientRect();
     const originBox = originEl.getBoundingClientRect();
     if (!cardBox.width || !cardBox.height || !originBox.width) return;

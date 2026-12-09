@@ -14,6 +14,7 @@ import {
   ReviewList,
   ReviewSession,
 } from '../../interfaces/reviews';
+import { usePopupMorph } from '../../hooks/usePopupMorph';
 
 const MIN_BODY = 10;
 const MAX_BODY = 1000;
@@ -121,19 +122,13 @@ const ReviewDialog = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = previous;
-    };
-  }, [onClose]);
+  // Opens out of the "Leave a review" button and shrinks back into it, the
+  // same morph the sponsor popup uses for its floating button.
+  const { cardRef, visible, settled, requestClose } = usePopupMorph({
+    origin: () => document.querySelector<HTMLElement>('[data-review-trigger]'),
+    closingOpacity: 0.65,
+    onClose,
+  });
 
   const trimmed = body.trim();
   const ready = trimmed.length >= MIN_BODY;
@@ -166,21 +161,33 @@ const ReviewDialog = ({
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-6">
       <div
-        className="absolute inset-0 bg-base-300/45 backdrop-blur-md"
-        onClick={onClose}
+        className={`absolute inset-0 bg-base-300/45 backdrop-blur-md transition-opacity duration-300 ease-out ${
+          visible ? 'opacity-100' : 'opacity-0'
+        }`}
+        onClick={requestClose}
         aria-hidden="true"
       />
 
       <div
+        ref={cardRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="review-dialog-title"
-        className="card relative z-10 w-full sm:max-w-lg max-h-[92vh] sm:max-h-[88vh] overflow-y-auto rounded-t-3xl sm:rounded-[var(--radius-box)] shadow-2xl"
+        tabIndex={-1}
+        className={`card sponsor-glass relative z-10 w-full sm:max-w-lg max-h-[92vh] sm:max-h-[88vh] rounded-t-3xl sm:rounded-[var(--radius-box)] outline-none ${
+          settled ? 'overflow-y-auto' : 'overflow-hidden'
+        }`}
       >
-        <div className="relative p-6 sm:p-8">
+        <div
+          className={`relative p-6 sm:p-8 transition-all duration-300 ease-out ${
+            visible
+              ? 'opacity-100 translate-y-0 delay-150'
+              : 'opacity-0 translate-y-3'
+          }`}
+        >
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="Close review popup"
             className="btn btn-ghost btn-sm absolute top-4 right-4 w-8 h-8 p-0 rounded-full text-base-content/50"
           >
@@ -235,7 +242,7 @@ const ReviewDialog = ({
                 </p>
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={requestClose}
                   className="btn btn-sm btn-outline rounded-full mt-4"
                 >
                   Close
@@ -427,6 +434,7 @@ const ReviewsPage = () => {
         <button
           type="button"
           onClick={() => setOpen(true)}
+          data-review-trigger
           className="btn btn-primary glass-btn rounded-full gap-2 self-start sm:self-auto"
         >
           <FaQuoteLeft className="w-3.5 h-3.5" /> Leave a review
