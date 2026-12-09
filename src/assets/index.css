@@ -553,14 +553,11 @@
   padding: 10px 12px;
   background: inherit;
   border-radius: 10px;
-  box-shadow: 0 18px 42px rgb(0 0 0 / 0.55);
   -webkit-line-clamp: unset;
   /* Clipping during the growth would otherwise flash a scrollbar and reflow
      the lines mid-animation; the box still scrolls by wheel and touch. */
   scrollbar-width: none;
-  transition:
-    max-height 200ms cubic-bezier(0.32, 0.72, 0, 1),
-    box-shadow 200ms ease;
+  transition: max-height 200ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .discord-profile-status.is-expanded
