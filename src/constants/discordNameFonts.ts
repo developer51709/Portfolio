@@ -55,4 +55,24 @@ export const DISCORD_NAME_FONTS: Record<number, DiscordNameFont> = {
     family: '"Discord Zilla Slab", serif',
     file: 'zilla-slab.ttf',
   },
+  13: {
+    name: 'Monkey Bars',
+    family: '"Discord Playpen Sans", cursive',
+    file: 'playpen-sans-variable.woff2',
+  },
+  14: {
+    name: 'Mainframe',
+    family: '"Discord Orbitron", sans-serif',
+    file: 'orbitron-variable.woff2',
+  },
+  15: {
+    name: 'Headbang',
+    family: '"Discord New Rocker", cursive',
+    file: 'new-rocker-400.woff2',
+  },
+  16: {
+    name: 'Journal',
+    family: '"Discord Kalam", cursive',
+    file: 'kalam.woff2',
+  },
 };
