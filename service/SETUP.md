@@ -110,9 +110,10 @@ only says listening is unavailable.
 
 stats.fm rate limits callers and answers `429` with `Retry-After`, so the server
 keeps to one call per second and pauses when it gets a 429 or repeated failures.
-A snapshot is reused for a minute, and the server warms one at startup and serves
-the last one while refreshing it, so a visitor never waits on stats.fm. Page
-polling costs a couple of calls a minute however many people are looking.
+A snapshot is reused for 20 seconds, the page's poll interval, and the server
+warms one at startup and serves the last one while refreshing it, so a visitor
+never waits on stats.fm. Page polling costs a couple of calls a minute however
+many people are looking.
 
 ### Admin console
 

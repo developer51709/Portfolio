@@ -10,10 +10,10 @@ const UNAVAILABLE = 'Couldn’t load listening right now. Please try again.';
 /**
  * Listening history plus what is playing right now, from stats.fm.
  *
- * The server caches the snapshot for a minute, so polling here is not an
- * upstream call per visitor: the site talks to the service once a minute. Polling pauses when
- * the tab is hidden and resumes with an immediate fetch when it comes back, so a
- * background tab costs nothing.
+ * The server caches the snapshot for 20 seconds, the same as this poll, so a new
+ * play shows up within about 20 seconds and polling here is still not an
+ * upstream call per visitor. Polling pauses when the tab is hidden and resumes
+ * with an immediate fetch when it comes back, so a background tab costs nothing.
  */
 export function useListening(): {
   data: ListeningResponse | null;

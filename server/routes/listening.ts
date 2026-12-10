@@ -5,7 +5,7 @@
  * select or authorize. Caching happens here rather than in the HTTP cache so the
  * page's polls do not each cost two upstream calls; failures are never memoized.
  *
- * A snapshot older than the minute is still served, while a fresh one is fetched
+ * A snapshot older than the window is still served, while a fresh one is fetched
  * in the background: stats.fm can take a few seconds to answer two paced calls,
  * and no visitor should wait for that. Only a request with nothing cached at all
  * ever blocks on the upstream. `warm()` fills that first snapshot after boot.
@@ -13,12 +13,13 @@
 import { statsfmListening } from './statsfm-listening.ts';
 
 /**
- * A fresh snapshot at most once a minute. The page polls every 20 seconds
- * (see `useListening`), so the extra requests are cheap; upstream, stats.fm rate
- * limits callers and can block an address that pushes past it, so an idle site
- * should cost it a couple of calls a minute, not one per visitor per poll.
+ * A fresh snapshot at most once every 20 seconds, the page's poll interval (see
+ * `useListening`), so each poll can pick up a new play. Upstream, stats.fm rate
+ * limits callers and can block an address that pushes past it, so the shared
+ * cache still keeps one open page at about three pairs of calls a minute, not
+ * one pair per visitor per poll.
  */
-const MEMO_MS = 60_000;
+const MEMO_MS = 20_000;
 
 interface Memo {
   storedAt: number;
