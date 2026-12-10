@@ -123,12 +123,12 @@ const TrackLine = ({
       href={track.url}
       target="_blank"
       rel="noreferrer"
-      className="flex items-center gap-3 rounded-xl px-2 py-2 -mx-2 hover:bg-base-content/5 transition-colors"
+      className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-base-content/5 transition-colors"
     >
       {body}
     </a>
   ) : (
-    <div className="flex items-center gap-3 px-2 py-2 -mx-2">{body}</div>
+    <div className="flex items-center gap-3 px-2 py-2">{body}</div>
   );
 };
 
@@ -644,7 +644,7 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
               <h2 className="text-sm font-semibold text-base-content mb-4">
                 Top tracks
               </h2>
-              <div className="space-y-1">
+              <div className="-mx-2 space-y-1">
                 {stats?.topTracks.length ? (
                   stats.topTracks.map((track) => (
                     <TrackLine
@@ -688,7 +688,9 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
               </h2>
               <span className="text-xs text-base-content/40">newest first</span>
             </div>
-            <div className="max-h-[420px] overflow-y-auto pr-1 space-y-1">
+            {/* `overflow-y-auto` alone would let a wide row make this box
+                scroll sideways, so lock the other axis. */}
+            <div className="-mx-2 max-h-[420px] overflow-y-auto overflow-x-hidden pr-1 space-y-1">
               {recent.length ? (
                 recent.map((play, index) => (
                   <TrackLine
