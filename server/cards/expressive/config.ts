@@ -7,6 +7,7 @@
  */
 import type { ProfileCardSettings, SiteSettings } from '../../settings.ts';
 import { SOCIALS_FILLS, type CardFill } from '../../settings.ts';
+import { cardLinks, socialLinkItems } from './links.ts';
 import {
   BLOCKS,
   PICKER_ICONS,
@@ -14,6 +15,7 @@ import {
   type BlockId,
   type CardConfig,
   type CardItem,
+  type LinkItem,
   type ProjectChoice,
   type StackGroup,
 } from './render.ts';
@@ -49,6 +51,24 @@ export const DEFAULT_CHIPS: CardItem[] = [
   { icon: 'code', label: 'TypeScript · Python' },
 ];
 export const DEFAULT_STACK = ['TypeScript', 'React', 'Node.js', 'Python'];
+
+/** `icon~label~url` from the admin preview. */
+function cardLink(value: string): LinkItem {
+  const first = value.indexOf('~');
+  const second = value.indexOf('~', first + 1);
+  const icon = first < 0 ? '' : value.slice(0, first).trim();
+  const label =
+    first < 0
+      ? value
+      : second < 0
+        ? value.slice(first + 1)
+        : value.slice(first + 1, second);
+  return {
+    icon: PICKER_ICONS.includes(icon) ? icon : '',
+    label: label.trim().slice(0, 60),
+    url: (second < 0 ? '' : value.slice(second + 1)).trim().slice(0, 200),
+  };
+}
 
 /** `icon~label` from the admin preview. */
 function cardItem(value: string): CardItem {
@@ -148,6 +168,16 @@ export function resolveConfig(
   )
     .filter((item) => item.label)
     .slice(0, 8);
+  // The link list has no saved fallback when the preview sent its own rows, so
+  // clearing every row in the admin page shows an empty card.
+  const linkRows: LinkItem[] = query.has('lk')
+    ? query
+        .getAll('lk')
+        .map(cardLink)
+        .filter((item) => item.label)
+    : saved.links.length
+      ? saved.links
+      : socialLinkItems(settings);
   const stackGroups: StackGroup[] = query.has('sg')
     ? query.getAll('sg').map((value) => {
         const cut = value.indexOf('~');
@@ -183,6 +213,8 @@ export function resolveConfig(
     chips,
     about,
     stackGroups,
+    links: cardLinks(linkRows),
+    iconFill: flag('ifill', saved.iconFill),
     stack: list(
       query.get('stack'),
       saved.stack.length ? saved.stack : DEFAULT_STACK,

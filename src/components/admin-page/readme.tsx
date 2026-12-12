@@ -7,8 +7,12 @@ import {
   useRef,
   useState,
 } from 'react';
+import {
+  hexFromArgb,
+  sourceColorFromImage,
+} from '@material/material-color-utilities';
 import { FaGithub, FaPen, FaTimes } from 'react-icons/fa';
-import type { ReadmeBlock } from '../../interfaces/admin';
+import type { ReadmeBlock, ReadmeLinkItem } from '../../interfaces/admin';
 import type { AdminPageProps } from './types';
 import { SaveRow, Section, inputClass, labelClass } from './ui';
 
@@ -25,6 +29,26 @@ export const README_BLOCKS: Array<{ id: ReadmeBlock; label: string }> = [
   { id: 'streak', label: 'Streak' },
   { id: 'wave', label: 'Wave' },
   { id: 'buttons', label: 'Buttons' },
+];
+
+/** Whole layouts from the reference generator: which blocks each shows. */
+const TEMPLATES: Array<{ id: string; label: string; blocks: ReadmeBlock[] }> = [
+  { id: 'full', label: 'Full', blocks: README_BLOCKS.map((block) => block.id) },
+  {
+    id: 'minimal',
+    label: 'Minimal',
+    blocks: ['hero', 'socials', 'about', 'wave'],
+  },
+  {
+    id: 'showcase',
+    label: 'Showcase',
+    blocks: ['hero', 'socials', 'projects', 'stack', 'wave', 'buttons'],
+  },
+  {
+    id: 'numbers',
+    label: 'Numbers',
+    blocks: ['hero', 'socials', 'stats', 'streak', 'wave'],
+  },
 ];
 
 const SEEDS = [
@@ -100,6 +124,14 @@ const ICON_LABELS: Record<string, string> = {
 };
 
 const iconLabel = (id: string): string => ICON_LABELS[id] ?? id;
+
+/** The seed the reference generator takes from an image or the avatar. */
+const imageSeed = async (src: string): Promise<string> => {
+  const image = new Image();
+  image.crossOrigin = 'anonymous';
+  image.src = src;
+  return hexFromArgb(await sourceColorFromImage(image)).toLowerCase();
+};
 
 const blockLabel = (id: ReadmeBlock): string =>
   README_BLOCKS.find((block) => block.id === id)?.label ?? id;
@@ -386,6 +418,83 @@ const ItemRows = ({
   </div>
 );
 
+/** Rows of icon, name and address for the links card. */
+const LinkRows = ({
+  items,
+  icons,
+  max,
+  onChange,
+}: {
+  items: ReadmeLinkItem[];
+  icons: string[];
+  max: number;
+  onChange: (items: ReadmeLinkItem[]) => void;
+}) => (
+  <div className="grid gap-2">
+    {items.map((item, index) => (
+      <div key={index} className="flex items-start gap-2">
+        <IconPicker
+          value={item.icon}
+          icons={icons}
+          onChange={(icon) =>
+            onChange(
+              items.map((row, i) => (i === index ? { ...row, icon } : row)),
+            )
+          }
+        />
+        <div className="grid flex-1 gap-1.5">
+          <input
+            className={inputClass}
+            value={item.label}
+            maxLength={40}
+            placeholder="Website"
+            onChange={(event) =>
+              onChange(
+                items.map((row, i) =>
+                  i === index ? { ...row, label: event.target.value } : row,
+                ),
+              )
+            }
+          />
+          <input
+            className={inputClass}
+            value={item.url}
+            maxLength={200}
+            spellCheck={false}
+            placeholder="https://example.com"
+            onChange={(event) =>
+              onChange(
+                items.map((row, i) =>
+                  i === index ? { ...row, url: event.target.value } : row,
+                ),
+              )
+            }
+          />
+        </div>
+        <button
+          type="button"
+          aria-label="Remove link"
+          onClick={() => onChange(items.filter((_, i) => i !== index))}
+          className="rounded-full p-2 text-base-content/40 transition-colors hover:text-base-content"
+        >
+          <FaTimes className="h-3 w-3" />
+        </button>
+      </div>
+    ))}
+    {items.length < max && (
+      <button
+        type="button"
+        onClick={() =>
+          onChange([...items, { icon: 'link', label: '', url: '' }])
+        }
+        className="justify-self-start rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content"
+      >
+        + Add link
+      </button>
+    )}
+  </div>
+);
+
 type Editing =
   | { kind: 'hero' }
   | { kind: 'about' }
@@ -405,8 +514,11 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
     repos: [] as string[],
     icons: [] as string[],
     pickers: [] as string[],
+    socialLinks: [] as ReadmeLinkItem[],
   });
   const [editing, setEditing] = useState<Editing>(null);
+  const [seedBusy, setSeedBusy] = useState(false);
+  const [seedError, setSeedError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -428,6 +540,41 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
       cancelled = true;
     };
   }, []);
+
+  const applyAvatarSeed = async () => {
+    const username = form.username.trim();
+    if (!username) {
+      setSeedError('Set the GitHub username on the Site page first.');
+      return;
+    }
+    setSeedBusy(true);
+    setSeedError('');
+    try {
+      set({
+        seed: await imageSeed(
+          `/api/readme/avatar?username=${encodeURIComponent(username)}`,
+        ),
+      });
+    } catch {
+      setSeedError('Could not read a colour from the avatar.');
+    } finally {
+      setSeedBusy(false);
+    }
+  };
+
+  const applyImageSeed = async (file: File) => {
+    const url = URL.createObjectURL(file);
+    setSeedBusy(true);
+    setSeedError('');
+    try {
+      set({ seed: await imageSeed(url) });
+    } catch {
+      setSeedError('Could not read a colour from the image.');
+    } finally {
+      URL.revokeObjectURL(url);
+      setSeedBusy(false);
+    }
+  };
 
   const query = useMemo(() => {
     const params = new URLSearchParams();
@@ -467,6 +614,14 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
     }
     if (form.heroName.trim()) params.set('name', form.heroName.trim());
     if (form.typing) params.set('typing', '1');
+    if (form.iconFill) params.set('ifill', '1');
+    // Only complete rows travel, so the preview images line up with the rows.
+    for (const link of form.links) {
+      const label = link.label.trim();
+      const url = link.url.trim();
+      if (!label || !url) continue;
+      params.append('lk', `${link.icon}~${label}~${url}`);
+    }
     // Titles and labels always travel, so an emptied field shows the default.
     params.set('atitle', form.aboutTitle.trim());
     params.set('stitle', form.stackTitle.trim());
@@ -553,6 +708,14 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             .map((item) => item.trim())
             .filter(Boolean),
         })),
+        links: form.links
+          .map((link) => ({
+            icon: link.icon,
+            label: link.label.trim(),
+            url: link.url.trim(),
+          }))
+          .filter((link) => link.label),
+        iconFill: form.iconFill,
         stack: form.stack
           .split(/[\n,]/)
           .map((item) => item.trim())
@@ -624,7 +787,13 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
     set({ blocks: next });
   };
 
-  const socials = Array.from({ length: meta.socials }, (_, index) => index);
+  const linkCount = form.links.filter(
+    (link) => link.label.trim() && link.url.trim(),
+  ).length;
+  const socials = Array.from(
+    { length: linkCount || meta.socials },
+    (_, index) => index,
+  );
   const projects = Array.from(
     { length: Math.max(meta.projects, 1) },
     (_, index) => index,
@@ -701,7 +870,7 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                       </div>
                     ) : (
                       <div className="w-full rounded-lg border border-dashed border-base-content/20 px-4 py-6 text-center text-[11px] text-base-content/40">
-                        Links card: add social links on the Socials page first.
+                        Links card: add links in the Links card settings.
                       </div>
                     )}
                   </EditableCard>
@@ -812,6 +981,21 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             </p>
 
             <div>
+              <span className={labelClass}>Templates</span>
+              <div className="flex flex-wrap gap-1.5">
+                {TEMPLATES.map((template) => (
+                  <Pill
+                    key={template.id}
+                    active={template.blocks.join() === form.blocks.join()}
+                    onClick={() => set({ blocks: [...template.blocks] })}
+                  >
+                    {template.label}
+                  </Pill>
+                ))}
+              </div>
+            </div>
+
+            <div>
               <span className={labelClass}>Sections</span>
               <div className="flex flex-wrap gap-1.5">
                 {form.blocks.map((id, index) => (
@@ -895,6 +1079,34 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                   />
                 ))}
               </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void applyAvatarSeed()}
+                  disabled={seedBusy}
+                  className="rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content disabled:opacity-50"
+                >
+                  {seedBusy ? 'Reading…' : 'Use avatar colour'}
+                </button>
+                <label className="cursor-pointer rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content">
+                  From an image
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (file) void applyImageSeed(file);
+                      event.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+              {seedError && (
+                <p className="mt-2 text-[11px] text-amber-500/80">
+                  {seedError}
+                </p>
+              )}
             </div>
 
             <div>
@@ -918,6 +1130,12 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                 hint="Shapes spin and text eases in. GitHub honours reduced motion."
                 checked={form.motion}
                 onChange={(motion) => set({ motion })}
+              />
+              <Toggle
+                label="Filled icons"
+                hint="Draw solid Material Symbols glyphs where a solid version exists."
+                checked={form.iconFill}
+                onChange={(iconFill) => set({ iconFill })}
               />
               <Toggle
                 label="Stats section"
@@ -1228,7 +1446,7 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
       {editing?.kind === 'socials' && (
         <Popup
           title="Links card"
-          description="The card under the hero. The links come from the Socials page."
+          description="The card under the hero. Add each link here; the Socials page fills the card only when this list is empty."
           onClose={() => setEditing(null)}
         >
           <div>
@@ -1283,18 +1501,30 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
               ))}
             </div>
           </div>
+          <div>
+            <span className={labelClass}>Links</span>
+            <LinkRows
+              items={form.links}
+              icons={meta.pickers}
+              max={8}
+              onChange={(links) => set({ links })}
+            />
+            {!form.links.length && meta.socialLinks.length > 0 && (
+              <button
+                type="button"
+                onClick={() => set({ links: [...meta.socialLinks] })}
+                className="mt-2 rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content"
+              >
+                Import {meta.socialLinks.length} links from Socials
+              </button>
+            )}
+          </div>
           <Toggle
             label="Card background"
             hint="Draw the links inside one card. Off gives loose chips."
             checked={form.socialsCard}
             onChange={(socialsCard) => set({ socialsCard })}
           />
-          {meta.socials === 0 && (
-            <p className="text-[11px] leading-relaxed text-amber-500/80">
-              No social links yet. Add them on the Socials page to fill this
-              card.
-            </p>
-          )}
         </Popup>
       )}
 

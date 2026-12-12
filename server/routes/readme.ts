@@ -34,7 +34,7 @@ import { icon as iconPath, txt } from '../cards/expressive/kit.ts';
 import { svg as svgDocument } from '../cards/expressive/kit.ts';
 import type { Palette } from '../cards/expressive/types.ts';
 import type { Config } from '../config.ts';
-import { json, svg, type RouteHandler } from '../http/response.ts';
+import { bytes, json, svg, type RouteHandler } from '../http/response.ts';
 import { readSettings } from '../settings.ts';
 
 const MAX_AGE = 300;
@@ -71,9 +71,38 @@ export function createReadme(config: Config): RouteHandler {
       'buttons',
       'meta',
       'icon',
+      'avatar',
     ];
     if (!isBlock(block) && !known.includes(block)) {
       return json({ error: 'Unknown README block' }, { status: 404 });
+    }
+
+    // The admin page reads the avatar pixels to build a seed colour. GitHub's
+    // redirect does not answer CORS, so the bytes come from this origin.
+    if (block === 'avatar') {
+      const username = (context.url.searchParams.get('username') ?? '').trim();
+      if (!/^[A-Za-z0-9-]{1,39}$/.test(username)) {
+        return json({ error: 'Unknown username' }, { status: 400 });
+      }
+      try {
+        const upstream = await fetch(
+          `https://github.com/${encodeURIComponent(username)}.png?size=64`,
+          { redirect: 'follow' },
+        );
+        const data = Buffer.from(await upstream.arrayBuffer());
+        if (!upstream.ok || !data.length) {
+          return json({ error: 'Avatar unavailable' }, { status: 502 });
+        }
+        return new Response(bytes(data), {
+          headers: {
+            'content-type': upstream.headers.get('content-type') ?? 'image/png',
+            'access-control-allow-origin': '*',
+            'cache-control': 'public, max-age=3600',
+          },
+        });
+      } catch {
+        return json({ error: 'Avatar unavailable' }, { status: 502 });
+      }
     }
 
     try {
@@ -100,8 +129,10 @@ export function createReadme(config: Config): RouteHandler {
       if (block === 'meta') {
         const data = await loadReadmeData(c.username).catch(() => null);
         return json({
-          socials: socialLinks(settings).length,
+          socials: c.links.length,
           buttons: linkButtons(settings).length,
+          // Prefill for the link editor, from the Socials page.
+          socialLinks: socialLinks(settings),
           projects: data ? resolveProjects(data, c.projects).length : 0,
           // Choices for the project popup: every repository plus the icons.
           repos: data?.all.slice(0, 60).map((repo) => repo.name) ?? [],
@@ -116,31 +147,35 @@ export function createReadme(config: Config): RouteHandler {
       if (block === 'wave') {
         drawing = waveBlock(p);
       } else if (block === 'about') {
-        drawing = aboutBlock(c.about, p, c.titles.about);
+        drawing = aboutBlock(c.about, p, c.titles.about, c.iconFill);
         title = c.titles.about || 'About me';
       } else if (block === 'stack') {
-        drawing = stackBlock(c.stack, p, c.titles.stack, c.stackGroups);
+        drawing = stackBlock(
+          c.stack,
+          p,
+          c.titles.stack,
+          c.stackGroups,
+          c.iconFill,
+        );
         title = c.titles.stack || 'Tech stack';
       } else if (block === 'socials' || block === 'buttons') {
-        const items =
-          block === 'socials' ? socialLinks(settings) : linkButtons(settings);
+        const items = block === 'socials' ? c.links : linkButtons(settings);
         if (!items.length) return json({ error: 'No links' }, { status: 404 });
         drawing =
           block === 'socials'
-            ? socialsCardBlock(items, p, c.socials)
-            : buttonsCardBlock(items as never, p);
+            ? socialsCardBlock(items, p, { ...c.socials, iconFill: c.iconFill })
+            : buttonsCardBlock(items as never, p, c.iconFill);
         title = block === 'socials' ? 'Links' : 'Buttons';
       } else if (block === 'social' || block === 'button') {
-        const items =
-          block === 'social' ? socialLinks(settings) : linkButtons(settings);
+        const items = block === 'social' ? c.links : linkButtons(settings);
         const index = indexOf(context.url.searchParams, items.length);
         if (index < 0) return json({ error: 'Unknown item' }, { status: 404 });
         const item = items[index];
         if (!item) return json({ error: 'Unknown item' }, { status: 404 });
         drawing =
           block === 'social'
-            ? socialBlock(item as never, p, index)
-            : buttonBlock(item as never, p, index);
+            ? socialBlock(item as never, p, index, c.iconFill)
+            : buttonBlock(item as never, p, index, c.iconFill);
         title = item.label;
       } else {
         const data = await loadReadmeData(c.username);
@@ -157,12 +192,14 @@ export function createReadme(config: Config): RouteHandler {
             title: c.titles.stats,
             labels: c.statsLabels,
             showLanguages: c.showLanguages,
+            iconFill: c.iconFill,
           });
           title = c.titles.stats || 'GitHub activity';
         } else if (block === 'streak') {
           drawing = streakBlock(data, p, {
             title: c.titles.streak,
             labels: c.streakLabels,
+            iconFill: c.iconFill,
           });
           title = c.titles.streak || 'Streak';
         } else {
@@ -170,11 +207,17 @@ export function createReadme(config: Config): RouteHandler {
           const index = indexOf(context.url.searchParams, items.length);
           const item = index < 0 ? null : items[index];
           if (!item) return json({ error: 'No such project' }, { status: 404 });
-          drawing = projectBlock(item.project, p, index, {
-            repo: item.project.name,
-            icon: item.icon,
-            shape: item.shape as never,
-          });
+          drawing = projectBlock(
+            item.project,
+            p,
+            index,
+            {
+              repo: item.project.name,
+              icon: item.icon,
+              shape: item.shape as never,
+            },
+            c.iconFill,
+          );
           title = item.project.name;
         }
       }

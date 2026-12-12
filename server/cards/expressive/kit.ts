@@ -139,13 +139,15 @@ export function icon(
   y: number,
   size: number,
   fill: string,
+  /** Use the solid glyph when Material Symbols has one. */
+  filled = false,
 ): string {
   if (name.startsWith('brand:')) {
     const brand = BRANDS[name.slice(6)];
     if (!brand) return '';
     return `<path d="${brand.d}" fill="${fill}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(size / 24).toFixed(4)})"/>`;
   }
-  const d = SYMBOLS[name];
+  const d = (filled ? SYMBOLS[`${name}#fill`] : undefined) ?? SYMBOLS[name];
   if (!d) return '';
   const scale = size / 960;
   return `<path d="${d}" fill="${fill}" transform="translate(${x.toFixed(1)} ${(y + 960 * scale).toFixed(1)}) scale(${scale.toFixed(4)})"/>`;
@@ -245,6 +247,7 @@ export function chip(
     h?: number;
     size?: number;
     style?: 'tonal' | 'outlined';
+    filled?: boolean;
   } = {},
 ): [string, number] {
   const h = o.h ?? 36;
@@ -264,7 +267,14 @@ export function chip(
   }
   let body = bg;
   if (o.icon)
-    body += icon(o.icon, x + pad, y + (h - 18) / 2, 18, p.primary ?? '');
+    body += icon(
+      o.icon,
+      x + pad,
+      y + (h - 18) / 2,
+      18,
+      p.primary ?? '',
+      o.filled,
+    );
   body += txt(
     x + pad + iconWidth + gap,
     y + h / 2 + size * 0.36,

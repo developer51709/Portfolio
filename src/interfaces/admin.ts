@@ -47,6 +47,13 @@ export interface ReadmeCardItem {
   label: string;
 }
 
+/** One manual link on the links card. */
+export interface ReadmeLinkItem {
+  icon: string;
+  label: string;
+  url: string;
+}
+
 /** One stack group: a small title above its chips. */
 export interface ReadmeStackGroup {
   title: string;
@@ -80,6 +87,8 @@ export interface ProfileCardSettings {
   chips: ReadmeCardItem[];
   about: ReadmeCardItem[];
   stackGroups: ReadmeStackGroup[];
+  links: ReadmeLinkItem[];
+  iconFill: boolean;
   aboutTitle: string;
   stackTitle: string;
   statsTitle: string;

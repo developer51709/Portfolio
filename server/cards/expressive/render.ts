@@ -66,6 +66,13 @@ export interface ProjectChoice {
   shape: ShapeName | '';
 }
 
+/** One link on the links card: icon, name and address. */
+export interface LinkItem {
+  icon: string;
+  label: string;
+  url: string;
+}
+
 /** Icons the project cards can use, offered in the admin popup. */
 export const PROJECT_ICONS: string[] = [
   'code',
@@ -130,6 +137,10 @@ export interface CardConfig {
   showLanguages: boolean;
   /** Labels of the two streak tiles. */
   streakLabels: [string, string];
+  /** The links card: every entry is set in the admin page, not the socials. */
+  links: LinkItem[];
+  /** Draw solid Material Symbols glyphs instead of the outlined set. */
+  iconFill: boolean;
   /** The links card under the hero. */
   socials: {
     variant: 'icon' | 'chip';
@@ -218,11 +229,12 @@ function sectionTitle(
   label: string,
   glyph: string,
   p: Palette,
+  filled = false,
 ): string {
   const tile = `<path class="pop" d="${shape('cookie', x + 20, y + 20, 20)}" fill="${p.primaryContainer}"/>`;
   return (
     tile +
-    pop(icon(glyph, x + 9, y + 9, 22, p.onPrimaryContainer), 0.05) +
+    pop(icon(glyph, x + 9, y + 9, 22, p.onPrimaryContainer, filled), 0.05) +
     txt(x + 54, y + 28, fit(label, 24, W - x - 82, 600), 24, p.onSurface, {
       weight: 600,
       cls: 'up',
@@ -267,7 +279,9 @@ export function heroBlock(
     b.push(
       `<path d="${shape(c.avatarShape, cx, cy, 98)}" fill="${p.primaryContainer}"/>`,
     );
-    b.push(icon('person', cx - 44, cy - 44, 88, p.onPrimaryContainer));
+    b.push(
+      icon('person', cx - 44, cy - 44, 88, p.onPrimaryContainer, c.iconFill),
+    );
   }
 
   const x = 294;
@@ -305,6 +319,7 @@ export function heroBlock(
       icon: item.icon || CHIP_ICONS[n] || 'code',
       delay: 0.6 + n * 0.1,
       style: 'tonal',
+      filled: c.iconFill,
     });
     if (chipX + width > W - 24) return;
     b.push(markup);
@@ -378,13 +393,14 @@ export function aboutBlock(
   items: CardItem[],
   p: Palette,
   title = 'About me',
+  filled = false,
 ): Drawing {
   const row = 54;
   const h = 92 + row * items.length;
   const b: string[] = [
     `<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`,
   ];
-  b.push(sectionTitle(28, 26, title || 'About me', 'favorite', p));
+  b.push(sectionTitle(28, 26, title || 'About me', 'favorite', p, filled));
   items.forEach((item, n) => {
     const y = 86 + n * row;
     const mid = y + (row - 8) / 2;
@@ -404,6 +420,7 @@ export function aboutBlock(
         mid - 9,
         18,
         p.onSecondaryContainer,
+        filled,
       ),
     );
     b.push(
@@ -422,6 +439,7 @@ export function stackBlock(
   p: Palette,
   title = 'Tech stack',
   groups: StackGroup[] = [],
+  filled = false,
 ): Drawing {
   // Groups win when they have items; otherwise the flat list fills one row.
   const sections = groups.some((group) => group.items.length)
@@ -445,7 +463,10 @@ export function stackBlock(
     }
     let x = 28;
     for (const label of group.items) {
-      const [, width] = chip(p, 0, 0, label, { icon: techIcon(label) });
+      const [, width] = chip(p, 0, 0, label, {
+        icon: techIcon(label),
+        filled,
+      });
       if (x + width > W - 28) {
         x = 28;
         y += 44;
@@ -454,6 +475,7 @@ export function stackBlock(
         chip(p, x, y, label, {
           icon: techIcon(label),
           delay: 0.1 + n * 0.05,
+          filled,
         })[0],
       );
       x += width + 8;
@@ -463,7 +485,11 @@ export function stackBlock(
   }
   const h = y + 18;
   b[0] = `<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`;
-  b.splice(1, 0, sectionTitle(28, 26, title || 'Tech stack', 'code', p));
+  b.splice(
+    1,
+    0,
+    sectionTitle(28, 26, title || 'Tech stack', 'code', p, filled),
+  );
   return { body: b.join(''), width: W, height: h };
 }
 
@@ -478,12 +504,13 @@ function statTile(
   value: string,
   label: string,
   delay: number,
+  filled = false,
 ): string {
   return (
     `<g class="up" style="animation-delay:${delay.toFixed(2)}s">` +
     `<rect x="${x}" y="${y}" width="${width}" height="96" rx="24" fill="${p.surfaceContainerHigh}"/>` +
     `<path d="${shape(sh, x + 34, y + 34, 18)}" fill="${p.primaryContainer}"/>` +
-    icon(glyph, x + 24, y + 24, 20, p.onPrimaryContainer) +
+    icon(glyph, x + 24, y + 24, 20, p.onPrimaryContainer, filled) +
     txt(x + 62, y + 46, value, 30, p.onSurface, { weight: 700 }) +
     txt(
       x + 20,
@@ -502,7 +529,12 @@ function statTile(
 export function statsBlock(
   data: ReadmeData,
   p: Palette,
-  opts: { title?: string; labels?: string[]; showLanguages?: boolean } = {},
+  opts: {
+    title?: string;
+    labels?: string[];
+    showLanguages?: boolean;
+    iconFill?: boolean;
+  } = {},
 ): Drawing {
   const langs = opts.showLanguages === false ? [] : data.languages;
   const total = langs.reduce((a, [, v]) => a + v, 0) || 1;
@@ -528,7 +560,14 @@ export function statsBlock(
     `<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`,
   ];
   b.push(
-    sectionTitle(28, 26, opts.title || 'GitHub activity', 'monitoring', p),
+    sectionTitle(
+      28,
+      26,
+      opts.title || 'GitHub activity',
+      'monitoring',
+      p,
+      opts.iconFill,
+    ),
   );
 
   const tileLabels = opts.labels ?? [];
@@ -557,6 +596,7 @@ export function statsBlock(
         value === null ? '—' : String(value),
         label,
         0.1 + n * 0.08,
+        opts.iconFill,
       ),
     );
   });
@@ -687,14 +727,21 @@ export function statsBlock(
 export function streakBlock(
   data: ReadmeData,
   p: Palette,
-  opts: { title?: string; labels?: string[] } = {},
+  opts: { title?: string; labels?: string[]; iconFill?: boolean } = {},
 ): Drawing {
   const h = 214;
   const b: string[] = [
     `<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`,
   ];
   b.push(
-    sectionTitle(28, 26, opts.title || 'Streak', 'local_fire_department', p),
+    sectionTitle(
+      28,
+      26,
+      opts.title || 'Streak',
+      'local_fire_department',
+      p,
+      opts.iconFill,
+    ),
   );
   const tw = (W - 56 - 12) / 2;
   const labels = opts.labels ?? [];
@@ -734,6 +781,7 @@ export function streakBlock(
         ty + 36,
         28,
         n ? p.onSecondaryContainer : p.onPrimary,
+        opts.iconFill,
       ),
     );
     const number = value === undefined ? '—' : String(value);
@@ -786,6 +834,7 @@ export function projectBlock(
   p: Palette,
   index: number,
   choice?: ProjectChoice,
+  filled = false,
 ): Drawing {
   const w = 412;
   const h = 232;
@@ -805,11 +854,13 @@ export function projectBlock(
       delay,
     ),
   );
-  b.push(pop(icon(glyph, 39, 39, 26, p.onPrimaryContainer), delay + 0.08));
+  b.push(
+    pop(icon(glyph, 39, 39, 26, p.onPrimaryContainer, filled), delay + 0.08),
+  );
   b.push(
     `<circle cx="${w - 40}" cy="40" r="18" fill="${p.surfaceContainerHighest}"/>`,
   );
-  b.push(icon('arrow_outward', w - 50, 30, 20, p.onSurfaceVariant));
+  b.push(icon('arrow_outward', w - 50, 30, 20, p.onSurfaceVariant, filled));
   const tx = 24;
   const title = fit(repo.name, 23, w - 48 - (repo.fork ? 60 : 0), 650);
   b.push(
@@ -849,6 +900,7 @@ export function projectBlock(
       h: 28,
       size: 13,
       style: 'tonal',
+      filled,
     });
     b.push(markup);
   }
@@ -878,13 +930,14 @@ export function socialBlock(
   item: SocialLink,
   p: Palette,
   index: number,
+  filled = false,
 ): Drawing {
   const h = 48;
   const label = item.label;
   const w = 18 + 24 + 10 + textWidth(label, 16, 600) + 20;
   const body = pop(
     `<rect x="1" y="1" width="${(w - 2).toFixed(1)}" height="${h - 2}" rx="24" fill="${p.secondaryContainer}"/>` +
-      icon(item.icon, 18, 12, 24, p.onSecondaryContainer) +
+      icon(item.icon, 18, 12, 24, p.onSecondaryContainer, filled) +
       txt(52, 30, label, 16, p.onSecondaryContainer, { weight: 600 }),
     index * 0.06,
   );
@@ -903,6 +956,7 @@ export function socialsCardBlock(
     variant: 'icon' | 'chip';
     fill: 'tonal' | 'filled' | 'outlined' | 'brand';
     shape: ShapeName;
+    iconFill?: boolean;
   },
 ): Drawing {
   const pad = 24;
@@ -936,14 +990,14 @@ export function socialsCardBlock(
       body.push(
         `<g class="pop" style="animation-delay:${(0.06 * index).toFixed(2)}s">` +
           `<path d="${shape(opts.shape, x + size / 2, y + size / 2, size / 2)}" fill="${opts.fill === 'brand' && brand ? '#ffffff' : bg}"${stroke}/>` +
-          icon(item.icon, x + 16, y + 16, 24, fg) +
+          icon(item.icon, x + 16, y + 16, 24, fg, opts.iconFill) +
           `</g>`,
       );
     } else {
       body.push(
         pop(
           `<rect x="${x}" y="${y}" width="${width.toFixed(1)}" height="${size}" rx="${size / 2}" fill="${bg}"${stroke}/>` +
-            icon(item.icon, x + 18, y + 16, 24, fg) +
+            icon(item.icon, x + 18, y + 16, 24, fg, opts.iconFill) +
             txt(x + 52, y + 35, item.label, 16, fg, { weight: 600 }),
           0.06 * index,
         ),
@@ -957,14 +1011,18 @@ export function socialsCardBlock(
 }
 
 /** The buttons card: every link button in one image. */
-export function buttonsCardBlock(items: LinkButton[], p: Palette): Drawing {
+export function buttonsCardBlock(
+  items: LinkButton[],
+  p: Palette,
+  filled = false,
+): Drawing {
   const pad = 24;
   let x = pad;
   let y = pad;
   let rows = 1;
   const body: string[] = [];
   items.forEach((btn, index) => {
-    const drawn = buttonBlock(btn, p, index);
+    const drawn = buttonBlock(btn, p, index, filled);
     if (x + drawn.width > W - pad) {
       x = pad;
       y += 56 + 10;
@@ -992,6 +1050,7 @@ export function buttonBlock(
   btn: LinkButton,
   p: Palette,
   index: number,
+  filled = false,
 ): Drawing {
   const h = 56;
   const size = 17;
@@ -1002,7 +1061,7 @@ export function buttonBlock(
       ? [p.primary, p.onPrimary]
       : [p.secondaryContainer, p.onSecondaryContainer];
   let body = `<rect width="${w.toFixed(1)}" height="${h}" rx="28" fill="${bg}"/>`;
-  if (btn.icon) body += icon(btn.icon, 28, (h - 22) / 2, 22, fg);
+  if (btn.icon) body += icon(btn.icon, 28, (h - 22) / 2, 22, fg, filled);
   body += txt(28 + iconWidth, h / 2 + 6, btn.label, size, fg, { weight: 600 });
   return { body: pop(body, index * 0.08), width: w, height: h };
 }

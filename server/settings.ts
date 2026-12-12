@@ -12,6 +12,7 @@ import {
   PROJECT_ICONS,
   type BlockId,
   type CardItem,
+  type LinkItem,
   type ProjectChoice,
   type StackGroup,
 } from './cards/expressive/render.ts';
@@ -121,6 +122,10 @@ export interface ProfileCardSettings {
   /** Labels of the two streak tiles. */
   streakCurrent: string;
   streakLongest: string;
+  /** The links card entries; empty falls back to the Socials page. */
+  links: LinkItem[];
+  /** Draw solid Material Symbols glyphs. */
+  iconFill: boolean;
   /** The links card under the hero. */
   socialsVariant: 'icon' | 'chip';
   socialsFill: 'tonal' | 'filled' | 'outlined' | 'brand';
@@ -189,6 +194,8 @@ const emptyProfileCard = (): ProfileCardSettings => ({
   showLanguages: true,
   streakCurrent: '',
   streakLongest: '',
+  links: [],
+  iconFill: false,
   socialsVariant: 'chip',
   socialsFill: 'tonal',
   socialsShape: 'cookie12',
@@ -266,6 +273,21 @@ function toItems(value: unknown): CardItem[] {
     .filter((item) => item.label);
 }
 
+function toLinks(value: unknown): LinkItem[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .slice(0, 8)
+    .map((entry): LinkItem => {
+      const item = entry as Partial<LinkItem> | null;
+      return {
+        icon: String(item?.icon ?? ''),
+        label: String(item?.label ?? ''),
+        url: String(item?.url ?? ''),
+      };
+    })
+    .filter((item) => item.label);
+}
+
 function toGroups(value: unknown): StackGroup[] {
   if (!Array.isArray(value)) return [];
   return value.map((entry) => {
@@ -298,6 +320,7 @@ export async function readSettings(dataDir: string): Promise<SiteSettings> {
       ...stored.profileCard,
       chips: toItems(stored.profileCard?.chips),
       about: toItems(stored.profileCard?.about),
+      links: toLinks(stored.profileCard?.links),
       stackGroups: toGroups(stored.profileCard?.stackGroups),
       stack: Array.isArray(stored.profileCard?.stack)
         ? stored.profileCard.stack
@@ -484,6 +507,7 @@ export async function updateSettings(
       }
       for (const field of [
         'typing',
+        'iconFill',
         'showLanguages',
         'socialsCard',
         'buttonsCard',
@@ -527,6 +551,49 @@ export async function updateSettings(
       }
       if (card.about !== undefined) {
         next.profileCard.about = cardItems(card.about, 8, 'profileCard.about');
+      }
+      if (card.links !== undefined) {
+        if (!Array.isArray(card.links)) {
+          throw new HttpError(400, 'profileCard.links must be a list');
+        }
+        if (card.links.length > 8) {
+          throw new HttpError(400, 'profileCard.links takes at most 8 links');
+        }
+        next.profileCard.links = card.links
+          .map((entry, index): LinkItem => {
+            if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+              throw new HttpError(
+                400,
+                `profileCard.links[${index}] is not a link`,
+              );
+            }
+            const link = entry as Record<string, unknown>;
+            const icon = trim(
+              link.icon,
+              60,
+              `profileCard.links[${index}].icon`,
+            );
+            if (icon && !PICKER_ICONS.includes(icon)) {
+              throw new HttpError(
+                400,
+                `profileCard.links[${index}].icon is not a known icon`,
+              );
+            }
+            const label = trim(
+              link.label,
+              40,
+              `profileCard.links[${index}].label`,
+            );
+            const url = trim(link.url, 200, `profileCard.links[${index}].url`);
+            if (/^(javascript|data|vbscript):/i.test(url)) {
+              throw new HttpError(
+                400,
+                `profileCard.links[${index}].url is not a web address`,
+              );
+            }
+            return { icon, label, url };
+          })
+          .filter((link) => link.label);
       }
       if (card.stack !== undefined) {
         next.profileCard.stack = itemLabels(

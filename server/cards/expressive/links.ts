@@ -1,11 +1,12 @@
 /**
- * Social chips and link buttons, built from the site's social settings.
+ * Links for the README cards.
  *
- * The admin console already stores one value per platform, so the README reuses
- * them instead of asking for the same links twice.
+ * The links card reads its own list, edited in the admin page, so a profile
+ * link no longer has to live on the Socials page. The old social settings still
+ * fill the card when no link list is saved, so existing profiles keep working.
  */
 import type { SiteSettings } from '../../settings.ts';
-import type { LinkButton, SocialLink } from './render.ts';
+import type { LinkButton, LinkItem, SocialLink } from './render.ts';
 
 const SOCIALS: Array<{ key: string; label: string; icon: string }> = [
   { key: 'website', label: 'Website', icon: 'language' },
@@ -32,42 +33,64 @@ const SOCIALS: Array<{ key: string; label: string; icon: string }> = [
   { key: 'email', label: 'Email', icon: 'mail' },
 ];
 
-const MAX_SOCIALS = 5;
+/** The links card holds at most this many entries. */
+export const LINK_LIMIT = 8;
 
-/** `mailto:` for the address field, `https://` for a bare host. */
-function href(key: string, value: string): string {
-  if (key === 'email') {
-    return value.includes('@') ? `mailto:${value}` : value;
-  }
-  return /^https?:\/\//i.test(value) ? value : `https://${value}`;
+/**
+ * A safe address: `https://` for a bare host, `mailto:` for an address.
+ * Unknown schemes, such as `javascript:`, are dropped.
+ */
+export function href(value: string): string {
+  const url = value.trim();
+  if (!url) return '';
+  if (/^https?:\/\//i.test(url)) return url;
+  if (/^mailto:/i.test(url)) return url;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(url)) return '';
+  if (url.includes('@') && !url.includes('/')) return `mailto:${url}`;
+  return `https://${url}`;
 }
 
-export function socialLinks(settings: SiteSettings): SocialLink[] {
-  const out: SocialLink[] = [];
+/** The socials page entries, mapped to the links card shape. */
+export function socialLinkItems(settings: SiteSettings): LinkItem[] {
+  const out: LinkItem[] = [];
   for (const social of SOCIALS) {
     const value = (settings.social as Record<string, string>)[
       social.key
     ]?.trim();
     if (!value) continue;
-    out.push({
-      label: social.label,
-      icon: social.icon,
-      url: href(social.key, value),
-    });
-    if (out.length === MAX_SOCIALS) break;
+    out.push({ icon: social.icon, label: social.label, url: value });
+    if (out.length === 5) break;
   }
   return out;
 }
 
+/** The saved or edited link list, ready to draw. */
+export function cardLinks(items: LinkItem[]): SocialLink[] {
+  return items
+    .filter((item) => item.label && item.url)
+    .slice(0, LINK_LIMIT)
+    .map((item) => ({
+      label: item.label,
+      icon: item.icon || 'link',
+      url: href(item.url),
+    }))
+    .filter((item) => item.url);
+}
+
+/** Legacy links from the socials page, ready to draw. */
+export function socialLinks(settings: SiteSettings): SocialLink[] {
+  return cardLinks(socialLinkItems(settings));
+}
+
 /** Only the site link; the README has no "all repositories" button. */
 export function linkButtons(settings: SiteSettings): LinkButton[] {
-  const website = settings.social.website?.trim();
+  const website = href(settings.social.website ?? '');
   if (!website) return [];
   return [
     {
       label: 'Website',
       icon: 'language',
-      url: href('website', website),
+      url: website,
       style: 'filled',
     },
   ];

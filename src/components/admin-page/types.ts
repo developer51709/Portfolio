@@ -2,6 +2,7 @@ import type {
   AdminSettingsResponse,
   ReadmeBlock,
   ReadmeCardItem,
+  ReadmeLinkItem,
   ReadmeProjectSettings,
   SiteSettings,
 } from '../../interfaces/admin';
@@ -24,6 +25,9 @@ export interface FormState {
   about: ReadmeCardItem[];
   /** Stack groups; the items of each group are comma separated. */
   stackGroups: Array<{ title: string; items: string }>;
+  /** The links card entries, set here instead of on the Socials page. */
+  links: ReadmeLinkItem[];
+  iconFill: boolean;
   aboutTitle: string;
   stackTitle: string;
   statsTitle: string;

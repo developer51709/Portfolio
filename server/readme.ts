@@ -11,7 +11,7 @@ import {
   resolveProjects,
   type ReadmeData,
 } from './cards/expressive/data.ts';
-import { linkButtons, socialLinks } from './cards/expressive/links.ts';
+import { linkButtons } from './cards/expressive/links.ts';
 import type { SiteSettings } from './settings.ts';
 
 export const START = '<!-- nyxen:readme:start -->';
@@ -62,7 +62,7 @@ export function buildReadme(
       );
     }
     if (id === 'socials') {
-      const items = socialLinks(settings);
+      const items = c.links;
       if (items.length) {
         parts.push(
           c.socials.card

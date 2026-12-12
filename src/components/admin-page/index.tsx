@@ -126,6 +126,8 @@ const toForm = (settings: SiteSettings): FormState => ({
     title: group.title,
     items: group.items.join(', '),
   })),
+  links: settings.profileCard.links ?? [],
+  iconFill: settings.profileCard.iconFill ?? false,
   aboutTitle: settings.profileCard.aboutTitle ?? '',
   stackTitle: settings.profileCard.stackTitle ?? '',
   statsTitle: settings.profileCard.statsTitle ?? '',
