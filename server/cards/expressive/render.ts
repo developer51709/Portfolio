@@ -1046,16 +1046,87 @@ export interface LinkButton {
   style: 'filled' | 'tonal';
 }
 
+/** Padding, gap and cap size of the card that holds the buttons. */
+export const BUTTON_ROW = {
+  pad: 20,
+  gap: 8,
+  cap: 28,
+  height: 56,
+} as const;
+
+/** Width of one button pill; the card row uses the same number. */
+export function buttonWidth(btn: LinkButton): number {
+  return 56 + (btn.icon ? 32 : 0) + textWidth(btn.label, 17, 600);
+}
+
+export interface ButtonRowLayout {
+  /** True when the buttons and both end caps fit on one 840px line. */
+  fits: boolean;
+  height: number;
+  cap: number;
+  /** Pill width plus the gap after it, for each button. */
+  widths: number[];
+}
+
+/**
+ * Split the buttons into one card: a left cap, one image per button and a right
+ * cap. Each button image can then sit inside its own link in the README.
+ */
+export function buttonRowLayout(items: LinkButton[]): ButtonRowLayout {
+  const widths = items.map((btn) => buttonWidth(btn) + BUTTON_ROW.gap);
+  const total = widths.reduce((sum, width) => sum + width, 0);
+  const fits = items.length > 0 && total + BUTTON_ROW.cap * 2 <= W;
+  return {
+    fits,
+    height: BUTTON_ROW.height + BUTTON_ROW.pad * 2,
+    cap: fits ? (W - total) / 2 : 0,
+    widths,
+  };
+}
+
+/** A rounded end of the button card, drawn behind the first or last button. */
+export function buttonCapBlock(
+  side: 'left' | 'right',
+  p: Palette,
+  items: LinkButton[],
+): Drawing | null {
+  const layout = buttonRowLayout(items);
+  if (!layout.fits) return null;
+  const body =
+    side === 'left'
+      ? `<rect width="${(layout.cap + 40).toFixed(1)}" height="${layout.height}" rx="32" fill="${p.surfaceContainerLow}"/>`
+      : `<rect x="-40" width="${(layout.cap + 40).toFixed(1)}" height="${layout.height}" rx="32" fill="${p.surfaceContainerLow}"/>`;
+  return { body, width: layout.cap, height: layout.height };
+}
+
+/** One button image inside the card row: card background, gap, then the pill. */
+export function buttonPieceBlock(
+  items: LinkButton[],
+  index: number,
+  p: Palette,
+  filled = false,
+): Drawing | null {
+  const layout = buttonRowLayout(items);
+  const btn = items[index];
+  const width = layout.widths[index];
+  if (!layout.fits || !btn || width === undefined) return null;
+  const drawn = buttonBlock(btn, p, index, filled);
+  const body =
+    `<rect width="${(width + 1).toFixed(1)}" height="${layout.height}" fill="${p.surfaceContainerLow}"/>` +
+    `<g transform="translate(${BUTTON_ROW.gap / 2} ${BUTTON_ROW.pad})">${drawn.body}</g>`;
+  return { body, width, height: layout.height };
+}
+
 export function buttonBlock(
   btn: LinkButton,
   p: Palette,
   index: number,
   filled = false,
 ): Drawing {
-  const h = 56;
+  const h = BUTTON_ROW.height;
   const size = 17;
   const iconWidth = btn.icon ? 32 : 0;
-  const w = 56 + iconWidth + textWidth(btn.label, size, 600);
+  const w = buttonWidth(btn);
   const [bg, fg] =
     btn.style === 'filled'
       ? [p.primary, p.onPrimary]

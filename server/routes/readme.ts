@@ -16,6 +16,8 @@ import { palette } from '../cards/expressive/palette.ts';
 import {
   aboutBlock,
   buttonBlock,
+  buttonCapBlock,
+  buttonPieceBlock,
   buttonsCardBlock,
   heroBlock,
   projectBlock,
@@ -72,6 +74,7 @@ export function createReadme(config: Config): RouteHandler {
       'meta',
       'icon',
       'avatar',
+      'button-cap',
     ];
     if (!isBlock(block) && !known.includes(block)) {
       return json({ error: 'Unknown README block' }, { status: 404 });
@@ -172,11 +175,38 @@ export function createReadme(config: Config): RouteHandler {
         if (index < 0) return json({ error: 'Unknown item' }, { status: 404 });
         const item = items[index];
         if (!item) return json({ error: 'Unknown item' }, { status: 404 });
-        drawing =
-          block === 'social'
-            ? socialBlock(item as never, p, index, c.iconFill)
-            : buttonBlock(item as never, p, index, c.iconFill);
+        if (
+          block === 'button' &&
+          context.url.searchParams.get('card') === '1'
+        ) {
+          // The button as it sits inside the card row: one linkable image.
+          const piece = buttonPieceBlock(
+            linkButtons(settings),
+            index,
+            p,
+            c.iconFill,
+          );
+          if (!piece) return json({ error: 'No such button' }, { status: 404 });
+          drawing = piece;
+        } else {
+          drawing =
+            block === 'social'
+              ? socialBlock(item as never, p, index, c.iconFill)
+              : buttonBlock(item as never, p, index, c.iconFill);
+        }
         title = item.label;
+      } else if (block === 'button-cap') {
+        const side =
+          context.url.searchParams.get('side') === 'r' ? 'right' : 'left';
+        const cap = buttonCapBlock(side, p, linkButtons(settings));
+        if (!cap) {
+          return json(
+            { error: 'Buttons do not fit one card' },
+            { status: 404 },
+          );
+        }
+        drawing = cap;
+        title = '';
       } else {
         const data = await loadReadmeData(c.username);
         if (block === 'hero') {

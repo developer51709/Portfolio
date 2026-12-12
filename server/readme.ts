@@ -12,6 +12,7 @@ import {
   type ReadmeData,
 } from './cards/expressive/data.ts';
 import { linkButtons } from './cards/expressive/links.ts';
+import { W, buttonRowLayout } from './cards/expressive/render.ts';
 import type { SiteSettings } from './settings.ts';
 
 export const START = '<!-- nyxen:readme:start -->';
@@ -92,17 +93,33 @@ export function buildReadme(
     if (id === 'wave') parts.push(picture('wave', ''));
     if (id === 'buttons') {
       const items = linkButtons(settings);
+      const layout = buttonRowLayout(items);
       if (items.length) {
-        parts.push(
-          c.buttonsCard
-            ? picture('buttons', 'Links')
-            : items
-                .map(
-                  (item, index) =>
-                    `<a href="${esc(item.url)}">${picture('button', item.label, 'auto', { i: String(index) })}</a>`,
-                )
-                .join('&nbsp;&nbsp;'),
-        );
+        if (!c.buttonsCard || !layout.fits) {
+          parts.push(
+            items
+              .map(
+                (item, index) =>
+                  `<a href="${esc(item.url)}">${picture('button', item.label, 'auto', { i: String(index) })}</a>`,
+              )
+              .join('&nbsp;&nbsp;'),
+          );
+        } else {
+          // The card is split so each button keeps its own link: a left cap,
+          // one image per button and a right cap, all on one line.
+          const pct = (width: number): string =>
+            `${(Math.floor((width / W) * 100000) / 1000).toFixed(3)}%`;
+          const row: string[] = [
+            picture('button-cap', '', pct(layout.cap), { side: 'l' }),
+          ];
+          items.forEach((item, index) => {
+            row.push(
+              `<a href="${esc(item.url)}">${picture('button', item.label, pct(layout.widths[index] ?? 0), { i: String(index), card: '1' })}</a>`,
+            );
+          });
+          row.push(picture('button-cap', '', pct(layout.cap), { side: 'r' }));
+          parts.push(row.join(''));
+        }
       }
     }
   }
