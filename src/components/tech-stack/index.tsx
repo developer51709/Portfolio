@@ -254,7 +254,7 @@ const TechStack = ({ techStack, loading }: TechStackProps) => {
   } | null>(null);
 
   const renderSkeleton = () => (
-    <div className="grid grid-cols-6 xs:grid-cols-6 sm:grid-cols-8 gap-3 max-w-md">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-2.5 sm:gap-3">
       {Array.from({ length: 8 }).map((_, i) => (
         <div key={i} className="aspect-square w-full">
           {skeleton({
@@ -297,8 +297,10 @@ const TechStack = ({ techStack, loading }: TechStackProps) => {
           renderSkeleton()
         ) : (
           <>
-            {/* Icon grid — fixed columns so it wraps cleanly on any width */}
-            <div className="grid grid-cols-6 sm:grid-cols-8 md:grid-cols-10 gap-2.5 sm:gap-3">
+            {/* Icon grid — as many ~40px columns as the card fits, so a tile
+                stays the same size from a phone to a wide desktop instead of
+                growing with the card. */}
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-2.5 sm:gap-3">
               {techStack.slice(0, 30).map((entry) => (
                 <button
                   key={entry.language}
