@@ -1,12 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import {
-  FaCheck,
-  FaCopy,
-  FaGithub,
-  FaLayerGroup,
-  FaPaintBrush,
-  FaTextHeight,
-} from 'react-icons/fa';
+import { FaGithub, FaTextHeight } from 'react-icons/fa';
 import type { ReadmeBlock } from '../../interfaces/admin';
 import type { AdminPageProps } from './types';
 import { SaveRow, Section, inputClass, labelClass } from './ui';
@@ -103,7 +96,6 @@ const Toggle = ({
 );
 
 const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
-  const [copied, setCopied] = useState(false);
   const [meta, setMeta] = useState({ socials: 0, buttons: 0, projects: 0 });
 
   useEffect(() => {
@@ -171,12 +163,6 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
     return `/api/readme/${block}?${params.toString()}`;
   };
 
-  const origin = window.location.origin;
-  const snippet = `<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="${origin}/api/readme/hero?theme=dark">
-  <img src="${origin}/api/readme/hero?theme=light" width="100%" alt="GitHub profile card">
-</picture>`;
-
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     void save({
@@ -203,16 +189,6 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
         theme: form.theme,
       },
     });
-  };
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(snippet);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
   };
 
   const shows = (id: ReadmeBlock) => form.blocks.includes(id);
@@ -527,47 +503,6 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
           </div>
         </Section>
       </form>
-
-      <Section
-        icon={<FaLayerGroup className="w-4 h-4" />}
-        title="How the README is written"
-        description="A save commits the README to the repository named after your GitHub username, using GITHUB_TOKEN."
-      >
-        <div className="grid gap-4">
-          <p className="text-xs leading-relaxed text-base-content/50">
-            The README holds one picture per section between two markers. A
-            second save replaces that part only. The first save keeps your old
-            README as <code>README.previous.md</code> in the same repository.
-            Set <code>PROFILE_REPO</code> when the profile repository has
-            another name.
-          </p>
-          <div>
-            <span className={labelClass}>One section looks like this</span>
-            <pre className="overflow-x-auto rounded-xl border border-base-content/10 bg-base-content/5 p-4 text-[11px] leading-relaxed text-base-content/70">
-              <code>{snippet}</code>
-            </pre>
-          </div>
-          <div>
-            <button
-              type="button"
-              onClick={() => void copy()}
-              className="btn btn-sm rounded-full border border-base-content/10 bg-base-content/5 gap-2 px-4 text-base-content/80 hover:border-primary/40 hover:text-base-content"
-            >
-              {copied ? (
-                <FaCheck className="w-3.5 h-3.5 text-success" />
-              ) : (
-                <FaCopy className="w-3.5 h-3.5" />
-              )}
-              {copied ? 'Copied' : 'Copy one section'}
-            </button>
-          </div>
-          <p className="flex items-center gap-2 text-[11px] text-base-content/40">
-            <FaPaintBrush className="w-3 h-3" />
-            Every image is drawn on request, so colours reach the README without
-            a workflow or a committed file.
-          </p>
-        </div>
-      </Section>
     </div>
   );
 };

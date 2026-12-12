@@ -59,25 +59,16 @@ export function socialLinks(settings: SiteSettings): SocialLink[] {
   return out;
 }
 
-export function linkButtons(
-  settings: SiteSettings,
-  username: string,
-): LinkButton[] {
-  const out: LinkButton[] = [];
+/** Only the site link; the README has no "all repositories" button. */
+export function linkButtons(settings: SiteSettings): LinkButton[] {
   const website = settings.social.website?.trim();
-  if (website) {
-    out.push({
+  if (!website) return [];
+  return [
+    {
       label: 'Website',
       icon: 'language',
       url: href('website', website),
       style: 'filled',
-    });
-  }
-  out.push({
-    label: 'All repositories',
-    icon: 'brand:github',
-    url: `https://github.com/${username}?tab=repositories`,
-    style: 'tonal',
-  });
-  return out.slice(0, 3);
+    },
+  ];
 }

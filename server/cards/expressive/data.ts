@@ -51,10 +51,11 @@ async function github(pathname: string, token?: string): Promise<unknown> {
   return response.json();
 }
 
-interface Calendar {
+interface Extras {
   total: number;
   weeks: Day[][] | null;
   streak: { current: number; longest: number } | null;
+  pins: Project[];
 }
 
 function streakOf(counts: number[], todayIncluded = true) {
@@ -71,11 +72,13 @@ function streakOf(counts: number[], todayIncluded = true) {
   return { current, longest };
 }
 
-/** One year of contributions; rows line up Sunday-first like GitHub's graph. */
-async function contributions(
-  username: string,
-  token: string,
-): Promise<Calendar> {
+/**
+ * One year of contributions plus the pinned repositories, in one GraphQL call.
+ *
+ * Rows line up Sunday-first like GitHub's graph, and the pins keep the order the
+ * profile owner chose.
+ */
+async function graphExtras(username: string, token: string): Promise<Extras> {
   const to = new Date();
   const from = new Date(to);
   from.setUTCFullYear(from.getUTCFullYear() - 1);
@@ -85,6 +88,18 @@ async function contributions(
         contributionCalendar {
           totalContributions
           weeks { contributionDays { date contributionCount } }
+        }
+      }
+      pinnedItems(first: 6, types: REPOSITORY) {
+        nodes {
+          ... on Repository {
+            name
+            description
+            url
+            stargazerCount
+            isFork
+            primaryLanguage { name }
+          }
         }
       }
     }
@@ -121,6 +136,16 @@ async function contributions(
             }>;
           };
         };
+        pinnedItems?: {
+          nodes?: Array<{
+            name?: string;
+            description?: string | null;
+            url?: string;
+            stargazerCount?: number;
+            isFork?: boolean;
+            primaryLanguage?: { name?: string } | null;
+          } | null>;
+        };
       };
     };
   };
@@ -150,10 +175,22 @@ async function contributions(
   });
 
   const lastThree = weeks.slice(-3) as Day[][];
+  const pins: Project[] = (payload.data?.user?.pinnedItems?.nodes ?? [])
+    .filter((node): node is NonNullable<typeof node> => Boolean(node?.name))
+    .map((node) => ({
+      name: String(node.name ?? ''),
+      url: String(node.url ?? `https://github.com/${username}/${node.name}`),
+      description: String(node.description ?? '').trim(),
+      stars: Number(node.stargazerCount ?? 0),
+      fork: Boolean(node.isFork),
+      language: node.primaryLanguage?.name ?? null,
+    }));
+
   return {
     total: Number(calendar.totalContributions ?? 0),
     weeks: lastThree.length ? lastThree : null,
     streak: counts.length ? streakOf(counts) : null,
+    pins,
   };
 }
 
@@ -197,33 +234,37 @@ async function fetchData(username: string): Promise<ReadmeData> {
     tagged ? (100 * amount) / tagged : 0,
   ]);
 
-  const projects: Project[] = repos
-    .slice()
-    .sort(
-      (a, b) =>
-        Number(b.stargazers_count ?? 0) - Number(a.stargazers_count ?? 0) ||
-        String(a.name).localeCompare(String(b.name)),
-    )
-    .slice(0, 4)
-    .map((repo) => ({
-      name: String(repo.name ?? ''),
-      url: String(
-        repo.html_url ?? `https://github.com/${username}/${repo.name}`,
-      ),
-      description: String(repo.description ?? '').trim(),
-      stars: Number(repo.stargazers_count ?? 0),
-      fork: Boolean(repo.fork),
-      language: repo.language ? String(repo.language) : null,
-    }));
-
-  let calendar: Calendar | null = null;
+  let extras: Extras | null = null;
   if (token) {
     try {
-      calendar = await contributions(username, token);
+      extras = await graphExtras(username, token);
     } catch (error) {
-      console.error('readme cards contributions:', (error as Error).message);
+      console.error('readme cards graphql:', (error as Error).message);
     }
   }
+
+  // Pinned repositories first, in the owner's order; the most starred owned
+  // repositories are the fallback when nothing is pinned.
+  const projects: Project[] = extras?.pins.length
+    ? extras.pins.slice(0, 4)
+    : repos
+        .slice()
+        .sort(
+          (a, b) =>
+            Number(b.stargazers_count ?? 0) - Number(a.stargazers_count ?? 0) ||
+            String(a.name).localeCompare(String(b.name)),
+        )
+        .slice(0, 4)
+        .map((repo) => ({
+          name: String(repo.name ?? ''),
+          url: String(
+            repo.html_url ?? `https://github.com/${username}/${repo.name}`,
+          ),
+          description: String(repo.description ?? '').trim(),
+          stars: Number(repo.stargazers_count ?? 0),
+          fork: Boolean(repo.fork),
+          language: repo.language ? String(repo.language) : null,
+        }));
 
   return {
     name: String(profile.name ?? username),
@@ -235,9 +276,9 @@ async function fetchData(username: string): Promise<ReadmeData> {
     ),
     followers: Number(profile.followers ?? 0),
     languages,
-    contributions: calendar ? calendar.total : null,
-    weeks: calendar?.weeks ?? null,
-    streak: calendar?.streak ?? null,
+    contributions: extras ? extras.total : null,
+    weeks: extras?.weeks ?? null,
+    streak: extras?.streak ?? null,
     projects,
   };
 }

@@ -36,13 +36,15 @@ export function buildReadme(
   ): string =>
     `${origin}/api/readme/${block}?${new URLSearchParams({ ...params, theme }).toString()}`;
 
+  // One line on purpose: GitHub's Markdown parser breaks a `<picture>` that
+  // spans lines when it sits inside an `<a>`, which drops the dark source.
   const picture = (
     block: string,
     alt: string,
     width = '100%',
     params: Record<string, string> = {},
   ): string =>
-    `<picture>\n  <source media="(prefers-color-scheme: dark)" srcset="${cardUrl(block, 'dark', params)}">\n  <img src="${cardUrl(block, 'light', params)}" width="${width}" alt="${esc(alt)}">\n</picture>`;
+    `<picture><source media="(prefers-color-scheme: dark)" srcset="${cardUrl(block, 'dark', params)}"><img src="${cardUrl(block, 'light', params)}" width="${width}" alt="${esc(alt)}"></picture>`;
 
   const parts: string[] = [];
   for (const id of BLOCKS) {
@@ -78,15 +80,17 @@ export function buildReadme(
     if (id === 'streak') parts.push(picture('streak', 'Streak'));
     if (id === 'wave') parts.push(picture('wave', ''));
     if (id === 'buttons') {
-      const items = linkButtons(settings, c.username);
-      parts.push(
-        items
-          .map(
-            (item, index) =>
-              `<a href="${esc(item.url)}">${picture('button', item.label, 'auto', { i: String(index) })}</a>`,
-          )
-          .join('&nbsp;&nbsp;'),
-      );
+      const items = linkButtons(settings);
+      if (items.length) {
+        parts.push(
+          items
+            .map(
+              (item, index) =>
+                `<a href="${esc(item.url)}">${picture('button', item.label, 'auto', { i: String(index) })}</a>`,
+            )
+            .join('&nbsp;&nbsp;'),
+        );
+      }
     }
   }
 

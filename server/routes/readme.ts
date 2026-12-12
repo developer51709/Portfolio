@@ -71,7 +71,7 @@ export function createReadme(config: Config): RouteHandler {
         const data = await loadReadmeData(c.username).catch(() => null);
         return json({
           socials: socialLinks(settings).length,
-          buttons: linkButtons(settings, c.username).length,
+          buttons: linkButtons(settings).length,
           projects: data?.projects.length ?? 0,
         });
       }
@@ -89,9 +89,7 @@ export function createReadme(config: Config): RouteHandler {
         title = 'Tech stack';
       } else if (block === 'social' || block === 'button') {
         const items =
-          block === 'social'
-            ? socialLinks(settings)
-            : linkButtons(settings, c.username);
+          block === 'social' ? socialLinks(settings) : linkButtons(settings);
         const index = indexOf(context.url.searchParams, items.length);
         if (index < 0) return json({ error: 'Unknown item' }, { status: 404 });
         const item = items[index];
