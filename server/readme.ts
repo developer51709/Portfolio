@@ -12,7 +12,6 @@ import {
   type ReadmeData,
 } from './cards/expressive/data.ts';
 import { linkButtons, socialLinks } from './cards/expressive/links.ts';
-import { BLOCKS } from './cards/expressive/render.ts';
 import type { SiteSettings } from './settings.ts';
 
 export const START = '<!-- nyxen:readme:start -->';
@@ -51,21 +50,29 @@ export function buildReadme(
     `<picture><source media="(prefers-color-scheme: dark)" srcset="${cardUrl(block, 'dark', params)}"><img src="${cardUrl(block, 'light', params)}" width="${width}" alt="${esc(alt)}"></picture>`;
 
   const parts: string[] = [];
-  for (const id of BLOCKS) {
+  // The saved order is the README order; duplicates are dropped.
+  for (const id of [...new Set(c.blocks)]) {
     if (!enabled.has(id)) continue;
     if (id === 'hero') {
-      parts.push(picture('hero', `${c.greeting} ${data?.name ?? c.username}`));
+      parts.push(
+        picture(
+          'hero',
+          `${c.greeting} ${c.heroName || data?.name || c.username}`,
+        ),
+      );
     }
     if (id === 'socials') {
       const items = socialLinks(settings);
       if (items.length) {
         parts.push(
-          items
-            .map(
-              (item, index) =>
-                `<a href="${esc(item.url)}">${picture('social', item.label, 'auto', { i: String(index) })}</a>`,
-            )
-            .join('&nbsp;'),
+          c.socials.card
+            ? picture('socials', 'Links')
+            : items
+                .map(
+                  (item, index) =>
+                    `<a href="${esc(item.url)}">${picture('social', item.label, 'auto', { i: String(index) })}</a>`,
+                )
+                .join('&nbsp;'),
         );
       }
     }
@@ -87,12 +94,14 @@ export function buildReadme(
       const items = linkButtons(settings);
       if (items.length) {
         parts.push(
-          items
-            .map(
-              (item, index) =>
-                `<a href="${esc(item.url)}">${picture('button', item.label, 'auto', { i: String(index) })}</a>`,
-            )
-            .join('&nbsp;&nbsp;'),
+          c.buttonsCard
+            ? picture('buttons', 'Links')
+            : items
+                .map(
+                  (item, index) =>
+                    `<a href="${esc(item.url)}">${picture('button', item.label, 'auto', { i: String(index) })}</a>`,
+                )
+                .join('&nbsp;&nbsp;'),
         );
       }
     }

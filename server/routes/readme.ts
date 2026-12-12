@@ -16,10 +16,13 @@ import { palette } from '../cards/expressive/palette.ts';
 import {
   aboutBlock,
   buttonBlock,
+  buttonsCardBlock,
   heroBlock,
   projectBlock,
+  PICKER_ICONS,
   PROJECT_ICONS,
   socialBlock,
+  socialsCardBlock,
   stackBlock,
   statsBlock,
   streakBlock,
@@ -27,7 +30,7 @@ import {
   wrapDrawing,
   type Drawing,
 } from '../cards/expressive/render.ts';
-import { txt } from '../cards/expressive/kit.ts';
+import { icon as iconPath, txt } from '../cards/expressive/kit.ts';
 import { svg as svgDocument } from '../cards/expressive/kit.ts';
 import type { Palette } from '../cards/expressive/types.ts';
 import type { Config } from '../config.ts';
@@ -60,7 +63,15 @@ function indexOf(query: URLSearchParams, length: number): number {
 export function createReadme(config: Config): RouteHandler {
   return async (context) => {
     const block = (context.params.block ?? '').trim().toLowerCase();
-    const known = ['project', 'social', 'button', 'meta'];
+    const known = [
+      'project',
+      'social',
+      'button',
+      'socials',
+      'buttons',
+      'meta',
+      'icon',
+    ];
     if (!isBlock(block) && !known.includes(block)) {
       return json({ error: 'Unknown README block' }, { status: 404 });
     }
@@ -69,6 +80,20 @@ export function createReadme(config: Config): RouteHandler {
       const settings = await readSettings(config.dataDir);
       const c = resolveConfig(settings, context.url.searchParams);
       const p = palette(c.seed, c.scheme, c.theme === 'dark');
+
+      // Tiny icon images for the admin pickers, drawn with the card paths.
+      if (block === 'icon') {
+        const name = (context.url.searchParams.get('i') ?? '').slice(0, 60);
+        if (!PICKER_ICONS.includes(name)) {
+          return json({ error: 'Unknown icon' }, { status: 404 });
+        }
+        const raw = context.url.searchParams.get('c') ?? '';
+        const color = /^#[0-9a-fA-F]{6}$/.test(raw) ? raw : '#a1a1aa';
+        return svg(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">${iconPath(name, 0, 0, 24, color)}</svg>`,
+          { maxAge: 86400 },
+        );
+      }
 
       // The admin preview needs to know how many rows exist before it draws
       // the link and project rows, which live in separate images.
@@ -81,6 +106,7 @@ export function createReadme(config: Config): RouteHandler {
           // Choices for the project popup: every repository plus the icons.
           repos: data?.all.slice(0, 60).map((repo) => repo.name) ?? [],
           icons: PROJECT_ICONS,
+          pickers: PICKER_ICONS,
         });
       }
 
@@ -90,11 +116,20 @@ export function createReadme(config: Config): RouteHandler {
       if (block === 'wave') {
         drawing = waveBlock(p);
       } else if (block === 'about') {
-        drawing = aboutBlock(c.about, p);
-        title = 'About me';
+        drawing = aboutBlock(c.about, p, c.titles.about);
+        title = c.titles.about || 'About me';
       } else if (block === 'stack') {
-        drawing = stackBlock(c.stack, p);
-        title = 'Tech stack';
+        drawing = stackBlock(c.stack, p, c.titles.stack, c.stackGroups);
+        title = c.titles.stack || 'Tech stack';
+      } else if (block === 'socials' || block === 'buttons') {
+        const items =
+          block === 'socials' ? socialLinks(settings) : linkButtons(settings);
+        if (!items.length) return json({ error: 'No links' }, { status: 404 });
+        drawing =
+          block === 'socials'
+            ? socialsCardBlock(items, p, c.socials)
+            : buttonsCardBlock(items as never, p);
+        title = block === 'socials' ? 'Links' : 'Buttons';
       } else if (block === 'social' || block === 'button') {
         const items =
           block === 'social' ? socialLinks(settings) : linkButtons(settings);
@@ -116,13 +151,20 @@ export function createReadme(config: Config): RouteHandler {
             await loadAvatar(c.username),
             data.name || c.username,
           );
-          title = `${c.greeting} ${data.name || c.username}`;
+          title = `${c.greeting} ${c.heroName || data.name || c.username}`;
         } else if (block === 'stats') {
-          drawing = statsBlock(data, p);
-          title = 'GitHub activity';
+          drawing = statsBlock(data, p, {
+            title: c.titles.stats,
+            labels: c.statsLabels,
+            showLanguages: c.showLanguages,
+          });
+          title = c.titles.stats || 'GitHub activity';
         } else if (block === 'streak') {
-          drawing = streakBlock(data, p);
-          title = 'Streak';
+          drawing = streakBlock(data, p, {
+            title: c.titles.streak,
+            labels: c.streakLabels,
+          });
+          title = c.titles.streak || 'Streak';
         } else {
           const items = resolveProjects(data, c.projects);
           const index = indexOf(context.url.searchParams, items.length);

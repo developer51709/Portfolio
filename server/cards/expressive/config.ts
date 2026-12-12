@@ -6,12 +6,16 @@
  * comes from the same renderer as the README image.
  */
 import type { ProfileCardSettings, SiteSettings } from '../../settings.ts';
+import { SOCIALS_FILLS, type CardFill } from '../../settings.ts';
 import {
   BLOCKS,
+  PICKER_ICONS,
   PROJECT_ICONS,
   type BlockId,
   type CardConfig,
+  type CardItem,
   type ProjectChoice,
+  type StackGroup,
 } from './render.ts';
 import type { SchemeName, ShapeName } from './types.ts';
 
@@ -35,12 +39,27 @@ const SHAPES: readonly ShapeName[] = [
   'gem',
 ];
 
-export const DEFAULT_ABOUT = [
-  'Full-stack developer',
-  'Discord infrastructure',
-  'Automation',
+export const DEFAULT_ABOUT: CardItem[] = [
+  { icon: 'person', label: 'Full-stack developer' },
+  { icon: 'code', label: 'Discord infrastructure' },
+  { icon: 'palette', label: 'Automation' },
+];
+export const DEFAULT_CHIPS: CardItem[] = [
+  { icon: 'location_on', label: 'Earth' },
+  { icon: 'code', label: 'TypeScript · Python' },
 ];
 export const DEFAULT_STACK = ['TypeScript', 'React', 'Node.js', 'Python'];
+
+/** `icon~label` from the admin preview. */
+function cardItem(value: string): CardItem {
+  const cut = value.indexOf('~');
+  const icon = cut < 0 ? '' : value.slice(0, cut).trim();
+  const label = (cut < 0 ? value : value.slice(cut + 1)).trim();
+  return {
+    icon: PICKER_ICONS.includes(icon) ? icon : '',
+    label: label.slice(0, 60),
+  };
+}
 
 function list(value: string | null, fallback: string[], max: number): string[] {
   if (!value) return fallback;
@@ -82,11 +101,6 @@ export function resolveConfig(
   const schemeValue = (query.get('scheme') ?? saved.scheme).trim();
   const shapeValue = (query.get('shape') ?? saved.avatarShape).trim();
   const themeValue = (query.get('theme') ?? saved.theme).trim();
-  const flag = (name: string, fallback: boolean): boolean => {
-    const value = query.get(name);
-    if (value === null) return fallback;
-    return value !== '0' && value !== 'false';
-  };
   const blocks = list(
     query.get('blocks'),
     [] as string[],
@@ -97,11 +111,58 @@ export function resolveConfig(
       projectChoice(query.get(`p${index}`)) ??
       savedChoice(saved.projects[index]),
   );
-  const chips = query.has('chip')
-    ? query.getAll('chip')
-    : saved.chips.length
-      ? saved.chips
-      : ['Earth', 'TypeScript · Python'];
+  const text = (name: string, savedValue: string, max: number): string =>
+    (query.get(name) ?? savedValue).trim().slice(0, max);
+  const flag = (name: string, fallback: boolean): boolean => {
+    const value = query.get(name);
+    if (value === null) return fallback;
+    return value !== '0' && value !== 'false';
+  };
+  const labels = (
+    name: string,
+    savedLabels: string[],
+    count: number,
+  ): string[] => {
+    const raw = query.get(name);
+    const items = raw === null ? savedLabels : raw.split('|');
+    return Array.from({ length: count }, (_, index) =>
+      (items[index] ?? '').trim().slice(0, 24),
+    );
+  };
+  const fill = (query.get('sf') ?? saved.socialsFill).trim();
+  const chips = (
+    query.has('chip')
+      ? query.getAll('chip').map(cardItem)
+      : saved.chips.length
+        ? saved.chips
+        : DEFAULT_CHIPS
+  )
+    .filter((item) => item.label)
+    .slice(0, 3);
+  const about = (
+    query.has('about')
+      ? (query.get('about') ?? '').split('|').map(cardItem)
+      : saved.about.length
+        ? saved.about
+        : DEFAULT_ABOUT
+  )
+    .filter((item) => item.label)
+    .slice(0, 8);
+  const stackGroups: StackGroup[] = query.has('sg')
+    ? query.getAll('sg').map((value) => {
+        const cut = value.indexOf('~');
+        const title = cut < 0 ? '' : value.slice(0, cut).trim();
+        const rest = cut < 0 ? value : value.slice(cut + 1);
+        return {
+          title: title.slice(0, 24),
+          items: rest
+            .split(',')
+            .map((item) => item.trim().slice(0, 40))
+            .filter(Boolean)
+            .slice(0, 14),
+        };
+      })
+    : saved.stackGroups;
 
   return {
     seed: HEX.test(seedValue) ? seedValue.toLowerCase() : '#ff5ca8',
@@ -111,21 +172,17 @@ export function resolveConfig(
     avatarShape: SHAPES.includes(shapeValue as ShapeName)
       ? (shapeValue as ShapeName)
       : 'cookie12',
+    heroName: text('name', saved.heroName, 32),
+    typing: flag('typing', saved.typing),
     greeting:
       (query.get('greeting') ?? saved.greeting).trim().slice(0, 40) ||
       "Hi, I'm",
     subtitle:
       (query.get('subtitle') ?? saved.subtitle).trim().slice(0, 140) ||
       'I build interfaces and small useful tools.',
-    chips: chips
-      .map((label) => label.trim().slice(0, 40))
-      .filter(Boolean)
-      .slice(0, 3),
-    about: list(
-      query.get('about'),
-      saved.about.length ? saved.about : DEFAULT_ABOUT,
-      5,
-    ),
+    chips,
+    about,
+    stackGroups,
     stack: list(
       query.get('stack'),
       saved.stack.length ? saved.stack : DEFAULT_STACK,
@@ -137,6 +194,38 @@ export function resolveConfig(
         ? saved.blocks
         : [...BLOCKS],
     projects,
+    titles: {
+      about: text('atitle', saved.aboutTitle, 40),
+      stack: text('stitle', saved.stackTitle, 40),
+      stats: text('gtitle', saved.statsTitle, 40),
+      streak: text('ktitle', saved.streakTitle, 40),
+    },
+    statsLabels: labels('slabels', saved.statsLabels, 4) as [
+      string,
+      string,
+      string,
+      string,
+    ],
+    showLanguages: flag('langs', saved.showLanguages),
+    streakLabels: labels(
+      'streaklabels',
+      [saved.streakCurrent, saved.streakLongest],
+      2,
+    ) as [string, string],
+    socials: {
+      variant:
+        (query.get('sv') ?? saved.socialsVariant) === 'icon' ? 'icon' : 'chip',
+      fill: SOCIALS_FILLS.includes(fill as never)
+        ? (fill as CardFill)
+        : 'tonal',
+      shape: SHAPES.includes(
+        (query.get('ss') ?? saved.socialsShape) as ShapeName,
+      )
+        ? ((query.get('ss') ?? saved.socialsShape) as ShapeName)
+        : 'cookie12',
+      card: flag('scard', saved.socialsCard),
+    },
+    buttonsCard: flag('bcard', saved.buttonsCard),
     motion: flag('motion', saved.motion),
     showStats: flag('stats', saved.showStats),
     theme: themeValue === 'light' ? 'light' : 'dark',

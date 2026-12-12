@@ -8,9 +8,12 @@
  */
 import path from 'node:path';
 import {
+  PICKER_ICONS,
   PROJECT_ICONS,
   type BlockId,
+  type CardItem,
   type ProjectChoice,
+  type StackGroup,
 } from './cards/expressive/render.ts';
 import { HttpError } from './http/response.ts';
 import { JsonStore } from './store.ts';
@@ -83,6 +86,10 @@ export const CARD_SHAPES = [
 ] as const;
 export type CardShape = (typeof CARD_SHAPES)[number];
 
+/** Fills for the link chips on the card under the hero. */
+export const SOCIALS_FILLS = ['tonal', 'filled', 'outlined', 'brand'] as const;
+export type CardFill = (typeof SOCIALS_FILLS)[number];
+
 /**
  * Styling for the SVG card the GitHub profile README embeds.
  *
@@ -95,12 +102,34 @@ export interface ProfileCardSettings {
   scheme: CardScheme;
   avatarShape: CardShape;
   greeting: string;
+  /** Hero name override; empty uses the GitHub name. */
+  heroName: string;
   subtitle: string;
-  chips: string[];
-  /** Lines of the "About me" card. */
-  about: string[];
-  /** Chips of the "Tech stack" card. */
+  /** Type the subtitle out when motion is on. */
+  typing: boolean;
+  chips: CardItem[];
+  /** Rows of the "About me" card. */
+  about: CardItem[];
+  /** Titles of the text cards; empty keeps the default wording. */
+  aboutTitle: string;
+  stackTitle: string;
+  statsTitle: string;
+  streakTitle: string;
+  /** Labels of the stat tiles; empty keeps the default wording. */
+  statsLabels: string[];
+  showLanguages: boolean;
+  /** Labels of the two streak tiles. */
+  streakCurrent: string;
+  streakLongest: string;
+  /** The links card under the hero. */
+  socialsVariant: 'icon' | 'chip';
+  socialsFill: 'tonal' | 'filled' | 'outlined' | 'brand';
+  socialsShape: CardShape;
+  socialsCard: boolean;
+  buttonsCard: boolean;
+  /** Chips of the "Tech stack" card, and the titled groups it shows. */
   stack: string[];
+  stackGroups: StackGroup[];
   /** README sections to show, in order. */
   blocks: BlockId[];
   /** One entry per project slot: repository, icon and shape. */
@@ -146,9 +175,25 @@ const emptyProfileCard = (): ProfileCardSettings => ({
   scheme: 'tonalSpot',
   avatarShape: 'cookie12',
   greeting: '',
+  heroName: '',
   subtitle: '',
+  typing: false,
   chips: [],
   about: [],
+  stackGroups: [],
+  aboutTitle: '',
+  stackTitle: '',
+  statsTitle: '',
+  streakTitle: '',
+  statsLabels: [],
+  showLanguages: true,
+  streakCurrent: '',
+  streakLongest: '',
+  socialsVariant: 'chip',
+  socialsFill: 'tonal',
+  socialsShape: 'cookie12',
+  socialsCard: true,
+  buttonsCard: true,
   stack: [],
   blocks: [],
   projects: [],
@@ -168,6 +213,72 @@ const defaults = (): SiteSettings => ({
 
 const stores = new Map<string, JsonStore<SiteSettings>>();
 
+/** Plain strings and `{ icon, label }` entries are both accepted. */
+function cardItems(value: unknown, max: number, field: string): CardItem[] {
+  if (!Array.isArray(value)) {
+    throw new HttpError(400, `${field} must be a list`);
+  }
+  if (value.length > max) {
+    throw new HttpError(400, `${field} takes at most ${max} items`);
+  }
+  return value
+    .map((entry, index): CardItem => {
+      if (typeof entry === 'string') {
+        return { icon: '', label: trim(entry, 60, `${field}[${index}]`) };
+      }
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        throw new HttpError(400, `${field}[${index}] is not an item`);
+      }
+      const item = entry as Record<string, unknown>;
+      const icon = trim(item.icon, 60, `${field}[${index}].icon`);
+      if (icon && !PICKER_ICONS.includes(icon)) {
+        throw new HttpError(400, `${field}[${index}].icon is not a known icon`);
+      }
+      return { icon, label: trim(item.label, 60, `${field}[${index}].label`) };
+    })
+    .filter((item) => item.label);
+}
+
+function itemLabels(value: unknown, max: number, field: string): string[] {
+  if (!Array.isArray(value)) {
+    throw new HttpError(400, `${field} must be a list`);
+  }
+  if (value.length > max) {
+    throw new HttpError(400, `${field} takes at most ${max} items`);
+  }
+  return value
+    .map((entry, index) => trim(entry, 40, `${field}[${index}]`))
+    .filter(Boolean);
+}
+
+/** Older settings stored plain strings; both shapes become a chip. */
+function toItems(value: unknown): CardItem[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((entry): CardItem => {
+      if (typeof entry === 'string') return { icon: '', label: entry };
+      const item = entry as Partial<CardItem> | null;
+      return {
+        icon: String(item?.icon ?? ''),
+        label: String(item?.label ?? ''),
+      };
+    })
+    .filter((item) => item.label);
+}
+
+function toGroups(value: unknown): StackGroup[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((entry) => {
+    const group = entry as Partial<StackGroup> | null;
+    return {
+      title: String(group?.title ?? ''),
+      items: Array.isArray(group?.items)
+        ? group.items.map((item) => String(item)).filter(Boolean)
+        : [],
+    };
+  });
+}
+
 function storeFor(dataDir: string): JsonStore<SiteSettings> {
   let store = stores.get(dataDir);
   if (!store) {
@@ -185,14 +296,14 @@ export async function readSettings(dataDir: string): Promise<SiteSettings> {
     profileCard: {
       ...emptyProfileCard(),
       ...stored.profileCard,
-      chips: Array.isArray(stored.profileCard?.chips)
-        ? stored.profileCard.chips
-        : [],
-      about: Array.isArray(stored.profileCard?.about)
-        ? stored.profileCard.about
-        : [],
+      chips: toItems(stored.profileCard?.chips),
+      about: toItems(stored.profileCard?.about),
+      stackGroups: toGroups(stored.profileCard?.stackGroups),
       stack: Array.isArray(stored.profileCard?.stack)
         ? stored.profileCard.stack
+        : [],
+      statsLabels: Array.isArray(stored.profileCard?.statsLabels)
+        ? stored.profileCard.statsLabels.slice(0, 4)
         : [],
       blocks: Array.isArray(stored.profileCard?.blocks)
         ? stored.profileCard.blocks.filter((block) =>
@@ -325,34 +436,136 @@ export async function updateSettings(
           'profileCard.subtitle',
         );
       }
-      if (card.chips !== undefined) {
-        if (!Array.isArray(card.chips)) {
-          throw new HttpError(400, 'profileCard.chips must be a list');
-        }
-        if (card.chips.length > 3) {
-          throw new HttpError(400, 'profileCard.chips takes at most 3 chips');
-        }
-        next.profileCard.chips = card.chips
-          .map((value, index) => trim(value, 40, `profileCard.chips[${index}]`))
-          .filter(Boolean);
+      if (card.heroName !== undefined) {
+        next.profileCard.heroName = trim(
+          card.heroName,
+          32,
+          'profileCard.heroName',
+        );
       }
-      for (const field of ['about', 'stack'] as const) {
-        if (card[field] === undefined) continue;
-        if (!Array.isArray(card[field])) {
-          throw new HttpError(400, `profileCard.${field} must be a list`);
-        }
-        const list = card[field] as unknown[];
-        if (list.length > (field === 'about' ? 5 : 10)) {
-          throw new HttpError(
-            400,
-            `profileCard.${field} takes at most ${field === 'about' ? 5 : 10} items`,
+      for (const field of [
+        'aboutTitle',
+        'stackTitle',
+        'statsTitle',
+        'streakTitle',
+      ] as const) {
+        if (card[field] !== undefined) {
+          next.profileCard[field] = trim(
+            card[field],
+            40,
+            `profileCard.${field}`,
           );
         }
-        next.profileCard[field] = list
+      }
+      for (const field of ['streakCurrent', 'streakLongest'] as const) {
+        if (card[field] !== undefined) {
+          next.profileCard[field] = trim(
+            card[field],
+            24,
+            `profileCard.${field}`,
+          );
+        }
+      }
+      if (card.statsLabels !== undefined) {
+        if (!Array.isArray(card.statsLabels)) {
+          throw new HttpError(400, 'profileCard.statsLabels must be a list');
+        }
+        if (card.statsLabels.length > 4) {
+          throw new HttpError(
+            400,
+            'profileCard.statsLabels takes at most 4 labels',
+          );
+        }
+        next.profileCard.statsLabels = card.statsLabels
           .map((value, index) =>
-            trim(value, 60, `profileCard.${field}[${index}]`),
+            trim(value, 24, `profileCard.statsLabels[${index}]`),
           )
           .filter(Boolean);
+      }
+      for (const field of [
+        'typing',
+        'showLanguages',
+        'socialsCard',
+        'buttonsCard',
+      ] as const) {
+        if (card[field] === undefined) continue;
+        if (typeof card[field] !== 'boolean') {
+          throw new HttpError(
+            400,
+            `profileCard.${field} must be true or false`,
+          );
+        }
+        next.profileCard[field] = card[field] as boolean;
+      }
+      if (card.socialsVariant !== undefined) {
+        if (card.socialsVariant !== 'icon' && card.socialsVariant !== 'chip') {
+          throw new HttpError(
+            400,
+            'profileCard.socialsVariant must be icon or chip',
+          );
+        }
+        next.profileCard.socialsVariant = card.socialsVariant;
+      }
+      if (card.socialsFill !== undefined) {
+        if (!SOCIALS_FILLS.includes(card.socialsFill as never)) {
+          throw new HttpError(400, 'profileCard.socialsFill is not a fill');
+        }
+        next.profileCard.socialsFill = card.socialsFill as CardFill;
+      }
+      if (card.socialsShape !== undefined) {
+        if (
+          !(CARD_SHAPES as readonly string[]).includes(
+            String(card.socialsShape),
+          )
+        ) {
+          throw new HttpError(400, 'profileCard.socialsShape is not a shape');
+        }
+        next.profileCard.socialsShape = card.socialsShape as CardShape;
+      }
+      if (card.chips !== undefined) {
+        next.profileCard.chips = cardItems(card.chips, 3, 'profileCard.chips');
+      }
+      if (card.about !== undefined) {
+        next.profileCard.about = cardItems(card.about, 8, 'profileCard.about');
+      }
+      if (card.stack !== undefined) {
+        next.profileCard.stack = itemLabels(
+          card.stack,
+          14,
+          'profileCard.stack',
+        );
+      }
+      if (card.stackGroups !== undefined) {
+        if (!Array.isArray(card.stackGroups)) {
+          throw new HttpError(400, 'profileCard.stackGroups must be a list');
+        }
+        if (card.stackGroups.length > 5) {
+          throw new HttpError(
+            400,
+            'profileCard.stackGroups takes at most 5 groups',
+          );
+        }
+        next.profileCard.stackGroups = card.stackGroups.map((entry, index) => {
+          if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+            throw new HttpError(
+              400,
+              `profileCard.stackGroups[${index}] is not a group`,
+            );
+          }
+          const group = entry as Record<string, unknown>;
+          return {
+            title: trim(
+              group.title,
+              24,
+              `profileCard.stackGroups[${index}].title`,
+            ),
+            items: itemLabels(
+              group.items ?? [],
+              14,
+              `profileCard.stackGroups[${index}].items`,
+            ),
+          };
+        });
       }
       if (card.blocks !== undefined) {
         if (!Array.isArray(card.blocks)) {

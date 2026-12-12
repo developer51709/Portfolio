@@ -41,6 +41,18 @@ export interface ReadmePublish {
   error?: string;
 }
 
+/** A chip or row: an icon and its label. */
+export interface ReadmeCardItem {
+  icon: string;
+  label: string;
+}
+
+/** One stack group: a small title above its chips. */
+export interface ReadmeStackGroup {
+  title: string;
+  items: string[];
+}
+
 /** One project slot: which repository, which icon, which shape behind it. */
 export interface ReadmeProjectSettings {
   repo: string;
@@ -62,9 +74,33 @@ export interface ProfileCardSettings {
     | 'soft'
     | 'gem';
   greeting: string;
+  heroName: string;
   subtitle: string;
-  chips: string[];
-  about: string[];
+  typing: boolean;
+  chips: ReadmeCardItem[];
+  about: ReadmeCardItem[];
+  stackGroups: ReadmeStackGroup[];
+  aboutTitle: string;
+  stackTitle: string;
+  statsTitle: string;
+  streakTitle: string;
+  statsLabels: string[];
+  showLanguages: boolean;
+  streakCurrent: string;
+  streakLongest: string;
+  socialsVariant: 'icon' | 'chip';
+  socialsFill: 'tonal' | 'filled' | 'outlined' | 'brand';
+  socialsShape:
+    | 'cookie'
+    | 'cookie12'
+    | 'clover'
+    | 'sunny'
+    | 'flower'
+    | 'pill'
+    | 'soft'
+    | 'gem';
+  socialsCard: boolean;
+  buttonsCard: boolean;
   stack: string[];
   blocks: ReadmeBlock[];
   projects: ReadmeProjectSettings[];

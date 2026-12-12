@@ -1,6 +1,7 @@
 import type {
   AdminSettingsResponse,
   ReadmeBlock,
+  ReadmeCardItem,
   ReadmeProjectSettings,
   SiteSettings,
 } from '../../interfaces/admin';
@@ -15,12 +16,30 @@ export interface FormState {
   scheme: SiteSettings['profileCard']['scheme'];
   avatarShape: SiteSettings['profileCard']['avatarShape'];
   greeting: string;
+  heroName: string;
   subtitle: string;
-  chip1: string;
-  chip2: string;
-  chip3: string;
-  /** One item per line; split when saving. */
-  about: string;
+  typing: boolean;
+  /** Hero chips and About rows, each with its own icon. */
+  chips: ReadmeCardItem[];
+  about: ReadmeCardItem[];
+  /** Stack groups; the items of each group are comma separated. */
+  stackGroups: Array<{ title: string; items: string }>;
+  aboutTitle: string;
+  stackTitle: string;
+  statsTitle: string;
+  streakTitle: string;
+  statsStars: string;
+  statsContributions: string;
+  statsRepos: string;
+  statsFollowers: string;
+  showLanguages: boolean;
+  streakCurrent: string;
+  streakLongest: string;
+  socialsVariant: 'icon' | 'chip';
+  socialsFill: 'tonal' | 'filled' | 'outlined' | 'brand';
+  socialsShape: string;
+  socialsCard: boolean;
+  buttonsCard: boolean;
   stack: string;
   blocks: ReadmeBlock[];
   /** Always four slots; empty fields keep the card's default. */

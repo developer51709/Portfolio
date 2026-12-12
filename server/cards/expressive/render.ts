@@ -47,6 +47,18 @@ export const BLOCKS: BlockId[] = [
   'buttons',
 ];
 
+/** A chip or row: an icon and its label. */
+export interface CardItem {
+  icon: string;
+  label: string;
+}
+
+/** One stack group: a small title above its chips. */
+export interface StackGroup {
+  title: string;
+  items: string[];
+}
+
 /** A project slot: which repository, which icon, which shape behind it. */
 export interface ProjectChoice {
   repo: string;
@@ -104,9 +116,28 @@ export interface CardConfig {
   avatarShape: ShapeName;
   greeting: string;
   subtitle: string;
-  chips: string[];
-  about: string[];
+  chips: CardItem[];
+  about: CardItem[];
   stack: string[];
+  stackGroups: StackGroup[];
+  /** Hero name override; the GitHub name is used when empty. */
+  heroName: string;
+  /** Type the subtitle out, like the reference generator. */
+  typing: boolean;
+  titles: { about: string; stack: string; stats: string; streak: string };
+  /** Labels of the four stat tiles: stars, contributions, repos, followers. */
+  statsLabels: [string, string, string, string];
+  showLanguages: boolean;
+  /** Labels of the two streak tiles. */
+  streakLabels: [string, string];
+  /** The links card under the hero. */
+  socials: {
+    variant: 'icon' | 'chip';
+    fill: 'tonal' | 'filled' | 'outlined' | 'brand';
+    shape: ShapeName;
+    card: boolean;
+  };
+  buttonsCard: boolean;
   blocks: BlockId[];
   /** One entry per project slot; empty fields keep the defaults. */
   projects: ProjectChoice[];
@@ -121,6 +152,28 @@ export interface Drawing {
   width: number;
   height: number;
 }
+
+/** Icons the chip and row pickers offer, on top of the project icons. */
+export const PICKER_ICONS: string[] = [
+  ...new Set([
+    ...PROJECT_ICONS,
+    'location_on',
+    'person',
+    'work',
+    'school',
+    'mail',
+    'link',
+    'book',
+    'camera',
+    'mic',
+    'group',
+    'trophy',
+    'local_fire_department',
+    'folder_zip',
+    'deployed_code',
+    'add',
+  ]),
+];
 
 const CHIP_ICONS = ['location_on', 'code', 'palette'];
 const ABOUT_ICONS = ['person', 'code', 'palette', 'work', 'school'];
@@ -182,8 +235,9 @@ export function heroBlock(
   c: CardConfig,
   p: Palette,
   avatar: string | null,
-  name: string,
+  fallback: string,
 ): Drawing {
+  const name = c.heroName.trim() || fallback;
   const h = 300;
   const b: string[] = [
     `<clipPath id="card"><rect width="${W}" height="${h}" rx="32"/></clipPath>`,
@@ -232,18 +286,23 @@ export function heroBlock(
   b.push(
     pop(txt(x - 3, 156, name, size, p.onSurface, { cls: 'wght' }), 0.2, 'up'),
   );
-  wrap(c.subtitle, 19, 430, 400, 2).forEach((line, n) => {
-    b.push(
-      txt(x, 194 + n * 26, line, 19, p.onSurfaceVariant, {
-        cls: 'up',
-        delay: 0.35 + n * 0.08,
-      }),
-    );
-  });
+  const lines = wrap(c.subtitle, 19, 430, 400, 2);
+  if (c.typing && c.motion && lines.join('')) {
+    b.push(typing(lines, x, p));
+  } else {
+    lines.forEach((line, n) => {
+      b.push(
+        txt(x, 194 + n * 26, line, 19, p.onSurfaceVariant, {
+          cls: 'up',
+          delay: 0.35 + n * 0.08,
+        }),
+      );
+    });
+  }
   let chipX = x;
-  c.chips.forEach((label, n) => {
-    const [markup, width] = chip(p, chipX, 236, label, {
-      icon: CHIP_ICONS[n] ?? 'code',
+  c.chips.forEach((item, n) => {
+    const [markup, width] = chip(p, chipX, 236, item.label, {
+      icon: item.icon || CHIP_ICONS[n] || 'code',
       delay: 0.6 + n * 0.1,
       style: 'tonal',
     });
@@ -255,15 +314,78 @@ export function heroBlock(
   return { body: b.join(''), width: W, height: h };
 }
 
+/**
+ * Type the subtitle out and keep a blinking caret at the end.
+ * Ported from metawka/expressive-profile (MIT).
+ */
+function typing(lines: string[], x: number, p: Palette): string {
+  const t0 = 0.7;
+  const step = 0.05;
+  const chars = lines.map((line) => [...line]);
+  const n = chars.reduce((total, line) => total + line.length, 0);
+  const dur = t0 + n * step;
+  const starts = chars.map((_, index) =>
+    chars.slice(0, index).reduce((total, line) => total + line.length, 0),
+  );
+  const revealed = (line: number, k: number): number => {
+    const text = chars[line] ?? [];
+    const start = starts[line] ?? 0;
+    const count = Math.max(0, Math.min(text.length, k - start));
+    return count ? textWidth(text.slice(0, count).join(''), 19) + 2 : 0;
+  };
+  const ks = Array.from({ length: n + 1 }, (_, k) => k);
+  const times = [
+    '0',
+    ...ks.map((k) => ((t0 + k * step) / dur).toFixed(4)),
+  ].join(';');
+  const animate = (attribute: string, values: string[]): string =>
+    `<animate attributeName="${attribute}" values="${values.join(';')}" keyTimes="${times}" calcMode="discrete" dur="${dur.toFixed(2)}s" fill="freeze"/>`;
+  const out: string[] = [];
+  lines.forEach((line, index) => {
+    const y = 194 + index * 26;
+    const full = textWidth(line, 19) + 4;
+    const widths = ['0', ...ks.map((k) => revealed(index, k).toFixed(1))];
+    out.push(
+      `<clipPath id="tc${index}"><rect x="${x - 2}" y="${y - 22}" width="${full}" height="30">${animate('width', widths)}</rect></clipPath>`,
+    );
+    out.push(
+      `<g clip-path="url(#tc${index})">${txt(x, y, line, 19, p.onSurfaceVariant)}</g>`,
+    );
+  });
+  const last = lines.length - 1;
+  const pos = (k: number): [number, number] => {
+    let index = chars.findIndex(
+      (text, i) => k <= (starts[i] ?? 0) + text.length,
+    );
+    if (index < 0) index = last;
+    return [x + revealed(index, k), 194 + index * 26];
+  };
+  const [fx, fy] = pos(n);
+  const moves = [pos(0), ...ks.map(pos)].map(
+    ([cx, cy]) => `${(cx - fx).toFixed(1)} ${cy - fy}`,
+  );
+  out.push(
+    `<rect x="${fx.toFixed(1)}" y="${fy - 17}" width="2.5" height="22" rx="1.25" fill="${p.primary}">` +
+      `<animateTransform attributeName="transform" type="translate" values="${moves.join(';')}" keyTimes="${times}" calcMode="discrete" dur="${dur.toFixed(2)}s" fill="freeze"/>` +
+      `<animate attributeName="opacity" values="1;0" calcMode="discrete" dur="1s" begin="${dur.toFixed(2)}s" repeatCount="indefinite"/>` +
+      `</rect>`,
+  );
+  return out.join('');
+}
+
 // About
-export function aboutBlock(items: string[], p: Palette): Drawing {
+export function aboutBlock(
+  items: CardItem[],
+  p: Palette,
+  title = 'About me',
+): Drawing {
   const row = 54;
   const h = 92 + row * items.length;
   const b: string[] = [
     `<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`,
   ];
-  b.push(sectionTitle(28, 26, 'About me', 'favorite', p));
-  items.forEach((label, n) => {
+  b.push(sectionTitle(28, 26, title || 'About me', 'favorite', p));
+  items.forEach((item, n) => {
     const y = 86 + n * row;
     const mid = y + (row - 8) / 2;
     b.push(
@@ -277,7 +399,7 @@ export function aboutBlock(items: string[], p: Palette): Drawing {
     );
     b.push(
       icon(
-        ABOUT_ICONS[n % ABOUT_ICONS.length] ?? 'code',
+        item.icon || ABOUT_ICONS[n % ABOUT_ICONS.length] || 'code',
         45,
         mid - 9,
         18,
@@ -285,7 +407,7 @@ export function aboutBlock(items: string[], p: Palette): Drawing {
       ),
     );
     b.push(
-      txt(82, mid + 6, fit(label, 17, W - 130, 500), 17, p.onSurface, {
+      txt(82, mid + 6, fit(item.label, 17, W - 130, 500), 17, p.onSurface, {
         weight: 500,
       }),
     );
@@ -295,26 +417,53 @@ export function aboutBlock(items: string[], p: Palette): Drawing {
 }
 
 // Stack
-export function stackBlock(items: string[], p: Palette): Drawing {
-  let x = 28;
-  let y = 86;
+export function stackBlock(
+  items: string[],
+  p: Palette,
+  title = 'Tech stack',
+  groups: StackGroup[] = [],
+): Drawing {
+  // Groups win when they have items; otherwise the flat list fills one row.
+  const sections = groups.some((group) => group.items.length)
+    ? groups
+    : [{ title: '', items }];
   const b: string[] = [
     `<rect width="${W}" height="0" rx="32" fill="${p.surfaceContainerLow}"/>`,
   ];
-  items.forEach((label, n) => {
-    const [, width] = chip(p, 0, 0, label, { icon: techIcon(label) });
-    if (x + width > W - 28) {
-      x = 28;
-      y += 44;
+  let y = 86;
+  let n = 0;
+  for (const group of sections) {
+    if (!group.items.length) continue;
+    if (group.title) {
+      b.push(
+        txt(28, y + 4, fit(group.title, 15, W - 56, 600), 15, p.primary, {
+          weight: 600,
+          cls: 'up',
+        }),
+      );
+      y += 26;
     }
-    b.push(
-      chip(p, x, y, label, { icon: techIcon(label), delay: 0.1 + n * 0.05 })[0],
-    );
-    x += width + 8;
-  });
-  const h = y + 36 + 22;
+    let x = 28;
+    for (const label of group.items) {
+      const [, width] = chip(p, 0, 0, label, { icon: techIcon(label) });
+      if (x + width > W - 28) {
+        x = 28;
+        y += 44;
+      }
+      b.push(
+        chip(p, x, y, label, {
+          icon: techIcon(label),
+          delay: 0.1 + n * 0.05,
+        })[0],
+      );
+      x += width + 8;
+      n += 1;
+    }
+    y += 44;
+  }
+  const h = y + 18;
   b[0] = `<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`;
-  b.splice(1, 0, sectionTitle(28, 26, 'Tech stack', 'code', p));
+  b.splice(1, 0, sectionTitle(28, 26, title || 'Tech stack', 'code', p));
   return { body: b.join(''), width: W, height: h };
 }
 
@@ -350,8 +499,12 @@ function statTile(
   );
 }
 
-export function statsBlock(data: ReadmeData, p: Palette): Drawing {
-  const langs = data.languages;
+export function statsBlock(
+  data: ReadmeData,
+  p: Palette,
+  opts: { title?: string; labels?: string[]; showLanguages?: boolean } = {},
+): Drawing {
+  const langs = opts.showLanguages === false ? [] : data.languages;
   const total = langs.reduce((a, [, v]) => a + v, 0) || 1;
   const hasCalendar = Boolean(data.weeks?.length);
   const rows: Array<[number, number, string]> = [];
@@ -374,13 +527,21 @@ export function statsBlock(data: ReadmeData, p: Palette): Drawing {
   const b: string[] = [
     `<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`,
   ];
-  b.push(sectionTitle(28, 26, 'GitHub activity', 'monitoring', p));
+  b.push(
+    sectionTitle(28, 26, opts.title || 'GitHub activity', 'monitoring', p),
+  );
 
+  const tileLabels = opts.labels ?? [];
   const tiles: Array<[string, number | null, string, ShapeName]> = [
-    ['star', data.stars, 'Stars earned', 'cookie'],
-    ['commit', data.contributions, 'Contributions this year', 'clover'],
-    ['book_2', data.repos, 'Public repos', 'sunny'],
-    ['group', data.followers, 'Followers', 'flower'],
+    ['star', data.stars, tileLabels[0] || 'Stars earned', 'cookie'],
+    [
+      'commit',
+      data.contributions,
+      tileLabels[1] || 'Contributions this year',
+      'clover',
+    ],
+    ['book_2', data.repos, tileLabels[2] || 'Public repos', 'sunny'],
+    ['group', data.followers, tileLabels[3] || 'Followers', 'flower'],
   ];
   tiles.forEach(([glyph, value, label, sh], n) => {
     const tx = hasCalendar ? 28 + (n % 2) * 196 : 28 + n * 193;
@@ -523,16 +684,33 @@ export function statsBlock(data: ReadmeData, p: Palette): Drawing {
 }
 
 // Streak
-export function streakBlock(data: ReadmeData, p: Palette): Drawing {
+export function streakBlock(
+  data: ReadmeData,
+  p: Palette,
+  opts: { title?: string; labels?: string[] } = {},
+): Drawing {
   const h = 214;
   const b: string[] = [
     `<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`,
   ];
-  b.push(sectionTitle(28, 26, 'Streak', 'local_fire_department', p));
+  b.push(
+    sectionTitle(28, 26, opts.title || 'Streak', 'local_fire_department', p),
+  );
   const tw = (W - 56 - 12) / 2;
+  const labels = opts.labels ?? [];
   const tiles: Array<[number | undefined, string, ShapeName, string]> = [
-    [data.streak?.current, 'Current streak', 'sunny', 'local_fire_department'],
-    [data.streak?.longest, 'Longest this year', 'flower', 'trophy'],
+    [
+      data.streak?.current,
+      labels[0] || 'Current streak',
+      'sunny',
+      'local_fire_department',
+    ],
+    [
+      data.streak?.longest,
+      labels[1] || 'Longest this year',
+      'flower',
+      'trophy',
+    ],
   ];
   tiles.forEach(([value, label, sh, glyph], n) => {
     const tx = 28 + n * (tw + 12);
@@ -711,6 +889,95 @@ export function socialBlock(
     index * 0.06,
   );
   return { body, width: w, height: h };
+}
+
+/**
+ * The links card under the hero: every social link in one image.
+ *
+ * One image keeps the card look, which separate chips cannot do on GitHub.
+ */
+export function socialsCardBlock(
+  items: SocialLink[],
+  p: Palette,
+  opts: {
+    variant: 'icon' | 'chip';
+    fill: 'tonal' | 'filled' | 'outlined' | 'brand';
+    shape: ShapeName;
+  },
+): Drawing {
+  const pad = 24;
+  const size = 56;
+  const gap = 10;
+  const body: string[] = [];
+  let x = pad;
+  let y = pad;
+  let rows = 1;
+  items.forEach((item, index) => {
+    const brand = item.icon.startsWith('brand:') ? item.icon.slice(6) : '';
+    // Match the drawn pill: 18 pad + 24 icon + 10 gap + text + 20 pad.
+    const labelWidth = 18 + 24 + 10 + textWidth(item.label, 16, 600) + 20;
+    const width = opts.variant === 'icon' ? size : labelWidth;
+    if (x + width > W - pad) {
+      x = pad;
+      y += size + gap;
+      rows += 1;
+    }
+    const [bg, fg] =
+      opts.fill === 'filled'
+        ? [p.primary, p.onPrimary]
+        : opts.fill === 'outlined'
+          ? ['none', p.onSurface]
+          : [p.secondaryContainer, p.onSecondaryContainer];
+    const stroke =
+      opts.fill === 'outlined'
+        ? ` stroke="${p.outlineVariant}" stroke-width="1.5"`
+        : '';
+    if (opts.variant === 'icon') {
+      body.push(
+        `<g class="pop" style="animation-delay:${(0.06 * index).toFixed(2)}s">` +
+          `<path d="${shape(opts.shape, x + size / 2, y + size / 2, size / 2)}" fill="${opts.fill === 'brand' && brand ? '#ffffff' : bg}"${stroke}/>` +
+          icon(item.icon, x + 16, y + 16, 24, fg) +
+          `</g>`,
+      );
+    } else {
+      body.push(
+        pop(
+          `<rect x="${x}" y="${y}" width="${width.toFixed(1)}" height="${size}" rx="${size / 2}" fill="${bg}"${stroke}/>` +
+            icon(item.icon, x + 18, y + 16, 24, fg) +
+            txt(x + 52, y + 35, item.label, 16, fg, { weight: 600 }),
+          0.06 * index,
+        ),
+      );
+    }
+    x += width + gap;
+  });
+  const h = pad * 2 + rows * size + (rows - 1) * gap;
+  const card = `<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`;
+  return { body: card + body.join(''), width: W, height: h };
+}
+
+/** The buttons card: every link button in one image. */
+export function buttonsCardBlock(items: LinkButton[], p: Palette): Drawing {
+  const pad = 24;
+  let x = pad;
+  let y = pad;
+  let rows = 1;
+  const body: string[] = [];
+  items.forEach((btn, index) => {
+    const drawn = buttonBlock(btn, p, index);
+    if (x + drawn.width > W - pad) {
+      x = pad;
+      y += 56 + 10;
+      rows += 1;
+    }
+    body.push(
+      `<g transform="translate(${x.toFixed(1)} ${y})">${drawn.body}</g>`,
+    );
+    x += drawn.width + 10;
+  });
+  const h = pad * 2 + rows * 56 + (rows - 1) * 10;
+  const card = `<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`;
+  return { body: card + body.join(''), width: W, height: h };
 }
 
 // Buttons

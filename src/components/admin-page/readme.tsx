@@ -1,4 +1,12 @@
-import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
+import {
+  FormEvent,
+  ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { FaGithub, FaPen, FaTimes } from 'react-icons/fa';
 import type { ReadmeBlock } from '../../interfaces/admin';
 import type { AdminPageProps } from './types';
@@ -93,6 +101,9 @@ const ICON_LABELS: Record<string, string> = {
 
 const iconLabel = (id: string): string => ICON_LABELS[id] ?? id;
 
+const blockLabel = (id: ReadmeBlock): string =>
+  README_BLOCKS.find((block) => block.id === id)?.label ?? id;
+
 const Pill = ({
   active,
   onClick,
@@ -177,24 +188,45 @@ const Popup = ({
   onClose: () => void;
   children: ReactNode;
 }) => {
+  const [shown, setShown] = useState(false);
+  const closing = useRef(false);
+
+  // Fade and slide in; the reverse runs before the parent unmounts the panel.
+  const close = useCallback(() => {
+    if (closing.current) return;
+    closing.current = true;
+    setShown(false);
+    window.setTimeout(onClose, 170);
+  }, [onClose]);
+
   useEffect(() => {
+    const frame = requestAnimationFrame(() => setShown(true));
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') close();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [close]);
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      className={`fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm transition-opacity duration-200 ${
+        shown ? 'opacity-100' : 'opacity-0'
+      }`}
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      onClick={onClose}
+      onClick={close}
     >
       <div
-        className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-base-content/10 bg-base-200 p-5 shadow-2xl"
+        className={`max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-base-content/10 bg-base-200 p-5 shadow-2xl transition-all duration-200 ease-out ${
+          shown
+            ? 'translate-y-0 scale-100 opacity-100'
+            : 'translate-y-3 scale-95 opacity-0'
+        }`}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="mb-4 flex items-start justify-between gap-4">
@@ -208,7 +240,7 @@ const Popup = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             aria-label="Close"
             className="rounded-full p-2 text-base-content/50 transition-colors hover:bg-base-content/10 hover:text-base-content"
           >
@@ -219,7 +251,7 @@ const Popup = ({
         <div className="mt-5 flex justify-end">
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             className="btn btn-sm rounded-full border border-base-content/10 bg-base-content/5 px-4 text-base-content/80 hover:border-primary/40 hover:text-base-content"
           >
             Done
@@ -230,10 +262,138 @@ const Popup = ({
   );
 };
 
+const iconUrl = (id: string): string =>
+  `/api/readme/icon?i=${encodeURIComponent(id)}`;
+
+/** A small button that opens a grid of the README icons. */
+const IconPicker = ({
+  value,
+  icons,
+  onChange,
+}: {
+  value: string;
+  icons: string[];
+  onChange: (icon: string) => void;
+}) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        aria-label="Choose icon"
+        onClick={() => setOpen((current) => !current)}
+        className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border border-base-content/10 bg-base-content/5 transition-colors hover:border-primary/40"
+      >
+        {value ? (
+          <img src={iconUrl(value)} alt="" className="h-4 w-4" />
+        ) : (
+          <span className="text-[9px] text-base-content/40">none</span>
+        )}
+      </button>
+      {open && (
+        <div className="absolute left-0 top-10 z-10 grid max-h-44 w-64 grid-cols-8 gap-1 overflow-y-auto rounded-xl border border-base-content/15 bg-base-300 p-2 shadow-xl">
+          <button
+            type="button"
+            title="No icon"
+            onClick={() => {
+              onChange('');
+              setOpen(false);
+            }}
+            className="flex h-7 w-7 items-center justify-center rounded-md text-[9px] text-base-content/50 hover:bg-base-content/10"
+          >
+            —
+          </button>
+          {icons.map((id) => (
+            <button
+              key={id}
+              type="button"
+              title={iconLabel(id)}
+              onClick={() => {
+                onChange(id);
+                setOpen(false);
+              }}
+              className={`flex h-7 w-7 items-center justify-center rounded-md hover:bg-base-content/10 ${
+                value === id ? 'bg-primary/20 ring-1 ring-primary' : ''
+              }`}
+            >
+              <img src={iconUrl(id)} alt="" className="h-4 w-4" />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** Rows of icon and text, with add and remove. */
+const ItemRows = ({
+  items,
+  icons,
+  max,
+  placeholder,
+  onChange,
+}: {
+  items: Array<{ icon: string; label: string }>;
+  icons: string[];
+  max: number;
+  placeholder: string;
+  onChange: (items: Array<{ icon: string; label: string }>) => void;
+}) => (
+  <div className="grid gap-2">
+    {items.map((item, index) => (
+      <div key={index} className="flex items-center gap-2">
+        <IconPicker
+          value={item.icon}
+          icons={icons}
+          onChange={(icon) =>
+            onChange(
+              items.map((row, i) => (i === index ? { ...row, icon } : row)),
+            )
+          }
+        />
+        <input
+          className={inputClass}
+          value={item.label}
+          maxLength={60}
+          placeholder={placeholder}
+          onChange={(event) =>
+            onChange(
+              items.map((row, i) =>
+                i === index ? { ...row, label: event.target.value } : row,
+              ),
+            )
+          }
+        />
+        <button
+          type="button"
+          aria-label="Remove row"
+          onClick={() => onChange(items.filter((_, i) => i !== index))}
+          className="rounded-full p-2 text-base-content/40 transition-colors hover:text-base-content"
+        >
+          <FaTimes className="h-3 w-3" />
+        </button>
+      </div>
+    ))}
+    {items.length < max && (
+      <button
+        type="button"
+        onClick={() => onChange([...items, { icon: '', label: '' }])}
+        className="justify-self-start rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content"
+      >
+        + Add row
+      </button>
+    )}
+  </div>
+);
+
 type Editing =
   | { kind: 'hero' }
   | { kind: 'about' }
   | { kind: 'stack' }
+  | { kind: 'socials' }
+  | { kind: 'stats' }
+  | { kind: 'streak' }
+  | { kind: 'buttons' }
   | { kind: 'project'; index: number }
   | null;
 
@@ -244,6 +404,7 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
     projects: 0,
     repos: [] as string[],
     icons: [] as string[],
+    pickers: [] as string[],
   });
   const [editing, setEditing] = useState<Editing>(null);
 
@@ -277,18 +438,22 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
     params.set('theme', form.theme);
     if (form.greeting.trim()) params.set('greeting', form.greeting.trim());
     if (form.subtitle.trim()) params.set('subtitle', form.subtitle.trim());
-    for (const chip of [form.chip1, form.chip2, form.chip3]) {
-      if (chip.trim()) params.append('chip', chip.trim());
+    for (const chip of form.chips) {
+      if (chip.label.trim()) {
+        params.append('chip', `${chip.icon}~${chip.label.trim()}`);
+      }
     }
-    if (form.about.trim()) {
+    const rows = form.about.filter((row) => row.label.trim());
+    if (rows.length) {
       params.set(
         'about',
-        form.about
-          .split('\n')
-          .map((line) => line.trim())
-          .filter(Boolean)
-          .join('|'),
+        rows.map((row) => `${row.icon}~${row.label.trim()}`).join('|'),
       );
+    }
+    for (const group of form.stackGroups) {
+      if (group.title.trim() || group.items.trim()) {
+        params.append('sg', `${group.title.trim()}~${group.items.trim()}`);
+      }
     }
     if (form.stack.trim()) {
       params.set(
@@ -300,6 +465,36 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
           .join('|'),
       );
     }
+    if (form.heroName.trim()) params.set('name', form.heroName.trim());
+    if (form.typing) params.set('typing', '1');
+    // Titles and labels always travel, so an emptied field shows the default.
+    params.set('atitle', form.aboutTitle.trim());
+    params.set('stitle', form.stackTitle.trim());
+    params.set('gtitle', form.statsTitle.trim());
+    params.set('ktitle', form.streakTitle.trim());
+    params.set(
+      'slabels',
+      [
+        form.statsStars,
+        form.statsContributions,
+        form.statsRepos,
+        form.statsFollowers,
+      ]
+        .map((label) => label.trim())
+        .join('|'),
+    );
+    params.set(
+      'streaklabels',
+      [form.streakCurrent, form.streakLongest]
+        .map((label) => label.trim())
+        .join('|'),
+    );
+    if (!form.showLanguages) params.set('langs', '0');
+    params.set('sv', form.socialsVariant);
+    params.set('sf', form.socialsFill);
+    params.set('ss', form.socialsShape);
+    if (!form.socialsCard) params.set('scard', '0');
+    if (!form.buttonsCard) params.set('bcard', '0');
     if (form.blocks.length) params.set('blocks', form.blocks.join('|'));
     // The project slots travel as `p0=repo,icon,shape` so the preview shows
     // unsaved choices in the same renderer as the README.
@@ -345,18 +540,54 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
         avatarShape: form.avatarShape,
         greeting: form.greeting.trim(),
         subtitle: form.subtitle.trim(),
-        chips: [form.chip1, form.chip2, form.chip3]
-          .map((chip) => chip.trim())
-          .filter(Boolean),
+        chips: form.chips
+          .map((chip) => ({ icon: chip.icon, label: chip.label.trim() }))
+          .filter((chip) => chip.label),
         about: form.about
-          .split('\n')
-          .map((line) => line.trim())
-          .filter(Boolean),
+          .map((row) => ({ icon: row.icon, label: row.label.trim() }))
+          .filter((row) => row.label),
+        stackGroups: form.stackGroups.map((group) => ({
+          title: group.title.trim(),
+          items: group.items
+            .split(/[\n,]/)
+            .map((item) => item.trim())
+            .filter(Boolean),
+        })),
         stack: form.stack
           .split(/[\n,]/)
           .map((item) => item.trim())
           .filter(Boolean),
         blocks: form.blocks,
+        heroName: form.heroName.trim(),
+        typing: form.typing,
+        aboutTitle: form.aboutTitle.trim(),
+        stackTitle: form.stackTitle.trim(),
+        statsTitle: form.statsTitle.trim(),
+        streakTitle: form.streakTitle.trim(),
+        statsLabels: [
+          form.statsStars,
+          form.statsContributions,
+          form.statsRepos,
+          form.statsFollowers,
+        ]
+          .map((label) => label.trim())
+          .filter(Boolean),
+        showLanguages: form.showLanguages,
+        streakCurrent: form.streakCurrent.trim(),
+        streakLongest: form.streakLongest.trim(),
+        socialsVariant: form.socialsVariant,
+        socialsFill: form.socialsFill,
+        socialsShape: form.socialsShape as
+          | 'cookie'
+          | 'cookie12'
+          | 'clover'
+          | 'sunny'
+          | 'flower'
+          | 'pill'
+          | 'soft'
+          | 'gem',
+        socialsCard: form.socialsCard,
+        buttonsCard: form.buttonsCard,
         projects: [0, 1, 2, 3].map((slot) => {
           const choice = form.projects[slot] ?? {
             repo: '',
@@ -381,6 +612,16 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             (block) => block === id || form.blocks.includes(block),
           ),
     });
+  };
+
+  const moveBlock = (index: number, step: number) => {
+    const next = [...form.blocks];
+    const target = index + step;
+    if (target < 0 || target >= next.length) return;
+    const [item] = next.splice(index, 1);
+    if (!item) return;
+    next.splice(target, 0, item);
+    set({ blocks: next });
   };
 
   const socials = Array.from({ length: meta.socials }, (_, index) => index);
@@ -436,17 +677,34 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                     />
                   </EditableCard>
                 )}
-                {shows('socials') && socials.length > 0 && (
-                  <div className="flex flex-wrap justify-center gap-2">
-                    {socials.map((index) => (
+                {shows('socials') && (
+                  <EditableCard
+                    label="links card"
+                    onOpen={() => setEditing({ kind: 'socials' })}
+                  >
+                    {socials.length && form.socialsCard ? (
                       <img
-                        key={index}
-                        src={card('social', { i: String(index) })}
-                        alt=""
-                        className="h-11 w-auto"
+                        src={card('socials')}
+                        alt="Links card preview"
+                        className="h-auto w-full rounded-lg"
                       />
-                    ))}
-                  </div>
+                    ) : socials.length ? (
+                      <div className="flex flex-wrap justify-center gap-2">
+                        {socials.map((index) => (
+                          <img
+                            key={index}
+                            src={card('social', { i: String(index) })}
+                            alt=""
+                            className="h-11 w-auto"
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="w-full rounded-lg border border-dashed border-base-content/20 px-4 py-6 text-center text-[11px] text-base-content/40">
+                        Links card: add social links on the Socials page first.
+                      </div>
+                    )}
+                  </EditableCard>
                 )}
                 {shows('about') && (
                   <EditableCard
@@ -490,18 +748,28 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                   </div>
                 )}
                 {shows('stats') && (
-                  <img
-                    src={card('stats')}
-                    alt="Stats card preview"
-                    className="h-auto w-full rounded-lg"
-                  />
+                  <EditableCard
+                    label="activity card"
+                    onOpen={() => setEditing({ kind: 'stats' })}
+                  >
+                    <img
+                      src={card('stats')}
+                      alt="Stats card preview"
+                      className="h-auto w-full rounded-lg"
+                    />
+                  </EditableCard>
                 )}
                 {shows('streak') && (
-                  <img
-                    src={card('streak')}
-                    alt="Streak card preview"
-                    className="h-auto w-full rounded-lg"
-                  />
+                  <EditableCard
+                    label="streak card"
+                    onOpen={() => setEditing({ kind: 'streak' })}
+                  >
+                    <img
+                      src={card('streak')}
+                      alt="Streak card preview"
+                      className="h-auto w-full rounded-lg"
+                    />
+                  </EditableCard>
                 )}
                 {shows('wave') && (
                   <img
@@ -511,16 +779,29 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                   />
                 )}
                 {shows('buttons') && buttons.length > 0 && (
-                  <div className="flex flex-wrap justify-center gap-2">
-                    {buttons.map((index) => (
+                  <EditableCard
+                    label="buttons card"
+                    onOpen={() => setEditing({ kind: 'buttons' })}
+                  >
+                    {form.buttonsCard ? (
                       <img
-                        key={index}
-                        src={card('button', { i: String(index) })}
-                        alt=""
-                        className="h-14 w-auto"
+                        src={card('buttons')}
+                        alt="Buttons card preview"
+                        className="h-auto w-full rounded-lg"
                       />
-                    ))}
-                  </div>
+                    ) : (
+                      <div className="flex flex-wrap justify-center gap-2">
+                        {buttons.map((index) => (
+                          <img
+                            key={index}
+                            src={card('button', { i: String(index) })}
+                            alt=""
+                            className="h-14 w-auto"
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </EditableCard>
                 )}
               </div>
             </div>
@@ -533,15 +814,51 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             <div>
               <span className={labelClass}>Sections</span>
               <div className="flex flex-wrap gap-1.5">
-                {README_BLOCKS.map((block) => (
-                  <Pill
-                    key={block.id}
-                    active={shows(block.id)}
-                    onClick={() => toggleBlock(block.id)}
+                {form.blocks.map((id, index) => (
+                  <span
+                    key={id}
+                    className="inline-flex items-center gap-1 rounded-full bg-primary/15 py-1 pl-3 pr-1 text-xs font-medium text-primary"
                   >
-                    {block.label}
-                  </Pill>
+                    {blockLabel(id)}
+                    <button
+                      type="button"
+                      aria-label={`Move ${blockLabel(id)} up`}
+                      disabled={index === 0}
+                      onClick={() => moveBlock(index, -1)}
+                      className="rounded-full px-1 text-primary/60 transition-colors hover:text-primary disabled:opacity-30"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Move ${blockLabel(id)} down`}
+                      disabled={index === form.blocks.length - 1}
+                      onClick={() => moveBlock(index, 1)}
+                      className="rounded-full px-1 text-primary/60 transition-colors hover:text-primary disabled:opacity-30"
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Hide ${blockLabel(id)}`}
+                      onClick={() => toggleBlock(id)}
+                      className="rounded-full px-1.5 text-primary/60 transition-colors hover:text-primary"
+                    >
+                      ×
+                    </button>
+                  </span>
                 ))}
+                {README_BLOCKS.filter((block) => !shows(block.id)).map(
+                  (block) => (
+                    <Pill
+                      key={block.id}
+                      active={false}
+                      onClick={() => toggleBlock(block.id)}
+                    >
+                      + {block.label}
+                    </Pill>
+                  ),
+                )}
               </div>
             </div>
 
@@ -636,6 +953,16 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             />
           </label>
           <label className="block">
+            <span className={labelClass}>Name</span>
+            <input
+              className={inputClass}
+              value={form.heroName}
+              maxLength={32}
+              placeholder="Your GitHub name"
+              onChange={(event) => set({ heroName: event.target.value })}
+            />
+          </label>
+          <label className="block">
             <span className={labelClass}>Subtitle</span>
             <input
               className={inputClass}
@@ -645,22 +972,21 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
               onChange={(event) => set({ subtitle: event.target.value })}
             />
           </label>
+          <Toggle
+            label="Typing subtitle"
+            hint="Types the subtitle out, then blinks. Needs animations on."
+            checked={form.typing}
+            onChange={(typing) => set({ typing })}
+          />
           <div>
             <span className={labelClass}>Chips</span>
-            <div className="grid gap-2">
-              {(['chip1', 'chip2', 'chip3'] as const).map((key, index) => (
-                <input
-                  key={key}
-                  className={inputClass}
-                  value={form[key]}
-                  maxLength={40}
-                  placeholder={
-                    ['Earth', 'TypeScript · Python', 'Berlin'][index]
-                  }
-                  onChange={(event) => set({ [key]: event.target.value })}
-                />
-              ))}
-            </div>
+            <ItemRows
+              items={form.chips}
+              icons={meta.pickers}
+              max={3}
+              placeholder="Earth"
+              onChange={(chips) => set({ chips })}
+            />
           </div>
           <div>
             <span className={labelClass}>Avatar shape</span>
@@ -682,38 +1008,311 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
       {editing?.kind === 'about' && (
         <Popup
           title="About card"
-          description="One item per line. Each line becomes a rounded row."
+          description="The title and the rows of the about card."
           onClose={() => setEditing(null)}
         >
           <label className="block">
-            <span className={labelClass}>About items</span>
-            <textarea
-              className={`${inputClass} min-h-[9rem] resize-y`}
-              value={form.about}
-              placeholder={
-                'Full-stack developer\nDiscord infrastructure\nAutomation'
-              }
-              onChange={(event) => set({ about: event.target.value })}
+            <span className={labelClass}>Title</span>
+            <input
+              className={inputClass}
+              value={form.aboutTitle}
+              maxLength={40}
+              placeholder="About me"
+              onChange={(event) => set({ aboutTitle: event.target.value })}
             />
           </label>
+          <div>
+            <span className={labelClass}>Rows</span>
+            <ItemRows
+              items={form.about}
+              icons={meta.pickers}
+              max={8}
+              placeholder="Full-stack developer"
+              onChange={(about) => set({ about })}
+            />
+          </div>
         </Popup>
       )}
 
       {editing?.kind === 'stack' && (
         <Popup
           title="Stack card"
-          description="Separate the items with a comma or a new line."
+          description="The title and the chips of the stack card."
           onClose={() => setEditing(null)}
         >
           <label className="block">
-            <span className={labelClass}>Stack</span>
+            <span className={labelClass}>Title</span>
+            <input
+              className={inputClass}
+              value={form.stackTitle}
+              maxLength={40}
+              placeholder="Tech stack"
+              onChange={(event) => set({ stackTitle: event.target.value })}
+            />
+          </label>
+          <div>
+            <span className={labelClass}>Groups</span>
+            <div className="grid gap-3">
+              {form.stackGroups.map((group, index) => (
+                <div
+                  key={index}
+                  className="rounded-xl border border-base-content/10 bg-base-content/5 p-3"
+                >
+                  <div className="flex items-center gap-2">
+                    <input
+                      className={inputClass}
+                      value={group.title}
+                      maxLength={24}
+                      placeholder="Languages"
+                      onChange={(event) =>
+                        set({
+                          stackGroups: form.stackGroups.map((row, i) =>
+                            i === index
+                              ? { ...row, title: event.target.value }
+                              : row,
+                          ),
+                        })
+                      }
+                    />
+                    <button
+                      type="button"
+                      aria-label="Remove group"
+                      onClick={() =>
+                        set({
+                          stackGroups: form.stackGroups.filter(
+                            (_, i) => i !== index,
+                          ),
+                        })
+                      }
+                      className="rounded-full p-2 text-base-content/40 transition-colors hover:text-base-content"
+                    >
+                      <FaTimes className="h-3 w-3" />
+                    </button>
+                  </div>
+                  <textarea
+                    className={`${inputClass} mt-2 min-h-[4rem] resize-y`}
+                    value={group.items}
+                    placeholder="TypeScript, Python"
+                    onChange={(event) =>
+                      set({
+                        stackGroups: form.stackGroups.map((row, i) =>
+                          i === index
+                            ? { ...row, items: event.target.value }
+                            : row,
+                        ),
+                      })
+                    }
+                  />
+                </div>
+              ))}
+              {form.stackGroups.length < 5 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    set({
+                      stackGroups: [
+                        ...form.stackGroups,
+                        { title: '', items: '' },
+                      ],
+                    })
+                  }
+                  className="justify-self-start rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content"
+                >
+                  + Add group
+                </button>
+              )}
+            </div>
+          </div>
+          <label className="block">
+            <span className={labelClass}>
+              Plain list (used when there are no groups)
+            </span>
             <textarea
-              className={`${inputClass} min-h-[9rem] resize-y`}
+              className={`${inputClass} min-h-[6rem] resize-y`}
               value={form.stack}
               placeholder="TypeScript, React, Node.js, Python"
               onChange={(event) => set({ stack: event.target.value })}
             />
           </label>
+        </Popup>
+      )}
+
+      {editing?.kind === 'stats' && (
+        <Popup
+          title="Activity card"
+          description="The title, the four tile labels and the language bar."
+          onClose={() => setEditing(null)}
+        >
+          <label className="block">
+            <span className={labelClass}>Title</span>
+            <input
+              className={inputClass}
+              value={form.statsTitle}
+              maxLength={40}
+              placeholder="GitHub activity"
+              onChange={(event) => set({ statsTitle: event.target.value })}
+            />
+          </label>
+          <div>
+            <span className={labelClass}>Tile labels</span>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {(
+                [
+                  ['statsStars', 'Stars earned'],
+                  ['statsContributions', 'Contributions this year'],
+                  ['statsRepos', 'Public repos'],
+                  ['statsFollowers', 'Followers'],
+                ] as const
+              ).map(([key, placeholder]) => (
+                <input
+                  key={key}
+                  className={inputClass}
+                  value={form[key]}
+                  maxLength={24}
+                  placeholder={placeholder}
+                  onChange={(event) => set({ [key]: event.target.value })}
+                />
+              ))}
+            </div>
+          </div>
+          <Toggle
+            label="Language bar"
+            hint="Show the share of each language across your repositories."
+            checked={form.showLanguages}
+            onChange={(showLanguages) => set({ showLanguages })}
+          />
+        </Popup>
+      )}
+
+      {editing?.kind === 'streak' && (
+        <Popup
+          title="Streak card"
+          description="The title and the two tile labels."
+          onClose={() => setEditing(null)}
+        >
+          <label className="block">
+            <span className={labelClass}>Title</span>
+            <input
+              className={inputClass}
+              value={form.streakTitle}
+              maxLength={40}
+              placeholder="Streak"
+              onChange={(event) => set({ streakTitle: event.target.value })}
+            />
+          </label>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="block">
+              <span className={labelClass}>Current</span>
+              <input
+                className={inputClass}
+                value={form.streakCurrent}
+                maxLength={24}
+                placeholder="Current streak"
+                onChange={(event) => set({ streakCurrent: event.target.value })}
+              />
+            </label>
+            <label className="block">
+              <span className={labelClass}>Longest</span>
+              <input
+                className={inputClass}
+                value={form.streakLongest}
+                maxLength={24}
+                placeholder="Longest this year"
+                onChange={(event) => set({ streakLongest: event.target.value })}
+              />
+            </label>
+          </div>
+        </Popup>
+      )}
+
+      {editing?.kind === 'socials' && (
+        <Popup
+          title="Links card"
+          description="The card under the hero. The links come from the Socials page."
+          onClose={() => setEditing(null)}
+        >
+          <div>
+            <span className={labelClass}>Look</span>
+            <div className="flex flex-wrap gap-1.5">
+              <Pill
+                active={form.socialsVariant === 'chip'}
+                onClick={() => set({ socialsVariant: 'chip' })}
+              >
+                Icon and name
+              </Pill>
+              <Pill
+                active={form.socialsVariant === 'icon'}
+                onClick={() => set({ socialsVariant: 'icon' })}
+              >
+                Icon only
+              </Pill>
+            </div>
+          </div>
+          <div>
+            <span className={labelClass}>Fill</span>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ['tonal', 'Tonal'],
+                  ['filled', 'Filled'],
+                  ['outlined', 'Outlined'],
+                  ['brand', 'Brand'],
+                ] as const
+              ).map(([id, label]) => (
+                <Pill
+                  key={id}
+                  active={form.socialsFill === id}
+                  onClick={() => set({ socialsFill: id })}
+                >
+                  {label}
+                </Pill>
+              ))}
+            </div>
+          </div>
+          <div>
+            <span className={labelClass}>Shape (icon only)</span>
+            <div className="flex flex-wrap gap-1.5">
+              {SHAPES.map((shape) => (
+                <Pill
+                  key={shape.id}
+                  active={form.socialsShape === shape.id}
+                  onClick={() => set({ socialsShape: shape.id })}
+                >
+                  {shape.label}
+                </Pill>
+              ))}
+            </div>
+          </div>
+          <Toggle
+            label="Card background"
+            hint="Draw the links inside one card. Off gives loose chips."
+            checked={form.socialsCard}
+            onChange={(socialsCard) => set({ socialsCard })}
+          />
+          {meta.socials === 0 && (
+            <p className="text-[11px] leading-relaxed text-amber-500/80">
+              No social links yet. Add them on the Socials page to fill this
+              card.
+            </p>
+          )}
+        </Popup>
+      )}
+
+      {editing?.kind === 'buttons' && (
+        <Popup
+          title="Buttons card"
+          description="The link buttons at the end of the README."
+          onClose={() => setEditing(null)}
+        >
+          <Toggle
+            label="Card background"
+            hint="Draw the buttons inside one card. Off gives free buttons."
+            checked={form.buttonsCard}
+            onChange={(buttonsCard) => set({ buttonsCard })}
+          />
+          <p className="text-[11px] leading-relaxed text-base-content/40">
+            The buttons show the website from the Socials page.
+          </p>
         </Popup>
       )}
 
