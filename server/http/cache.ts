@@ -6,7 +6,7 @@
  * working when those upstreams are slow or down.
  */
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export interface CacheEntry {
@@ -49,6 +49,20 @@ export class ResponseCache {
       };
     } catch {
       return null;
+    }
+  }
+
+  /** Drop one key, so an edit that changes its output shows on the next fetch. */
+  async remove(key: string): Promise<void> {
+    try {
+      await unlink(this.file(key));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        console.error(
+          `Could not remove cache entry ${key}:`,
+          (error as Error).message,
+        );
+      }
     }
   }
 

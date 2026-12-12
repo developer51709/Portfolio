@@ -13,6 +13,7 @@ import {
   FaChevronRight,
   FaDiscord,
   FaFileInvoiceDollar,
+  FaGithub,
   FaGlobe,
   FaSearch,
   FaShareAlt,
@@ -26,6 +27,7 @@ import {
   SiteSettings,
 } from '../../interfaces/admin';
 import OverviewPage from './overview';
+import ReadmePage from './readme';
 import SeoPage from './seo';
 import SitePage from './site';
 import SocialsPage from './socials';
@@ -54,6 +56,14 @@ const PAGES: PageDefinition[] = [
     blurb: 'Traffic, cache health and what the site is showing right now.',
     icon: <FaChartLine className="w-4 h-4" />,
     component: OverviewPage,
+  },
+  {
+    id: 'readme',
+    label: 'README card',
+    blurb:
+      'Style the GitHub profile card your README shows, then copy the embed.',
+    icon: <FaGithub className="w-4 h-4" />,
+    component: ReadmePage,
   },
   {
     id: 'reviews',
@@ -102,6 +112,11 @@ const toForm = (settings: SiteSettings): FormState => ({
   description: settings.seo.description,
   username: settings.github.username,
   userId: settings.lanyard.userId,
+  accent: settings.profileCard.accent,
+  background: settings.profileCard.background,
+  text: settings.profileCard.text,
+  tagline: settings.profileCard.tagline,
+  radius: settings.profileCard.radius,
   social: { ...settings.social },
 });
 

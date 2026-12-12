@@ -9,12 +9,17 @@ export interface FormState {
   description: string;
   username: string;
   userId: string;
+  accent: string;
+  background: string;
+  text: string;
+  tagline: string;
+  radius: number;
   social: Record<string, string>;
 }
 
 /** The slices a page may send; the server validates and merges them. */
 export type SettingsPatch = Partial<
-  Pick<SiteSettings, 'seo' | 'github' | 'lanyard' | 'social'>
+  Pick<SiteSettings, 'seo' | 'github' | 'lanyard' | 'profileCard' | 'social'>
 >;
 
 export interface AdminPageProps {

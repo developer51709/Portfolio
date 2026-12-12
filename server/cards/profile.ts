@@ -1,13 +1,20 @@
+import type { SiteSettings } from '../settings.ts';
 import type { CardRequest, CardResult } from './types.ts';
 
 const USERNAME = 'developer51709';
 const W = 1000;
 const H = 344;
-const TEXT = '#f4f4f7';
-const MUTED = '#8b8f9a';
-const BLUE = '#4f7cff';
-const BORDER = 'rgba(255,255,255,0.08)';
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif";
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+/** The look the card has always had; empty settings fall back to it. */
+const DEFAULTS = {
+  accent: '#4f7cff',
+  background: '#060609',
+  text: '#f4f4f7',
+  tagline: 'Full-stack developer · Discord infrastructure · Automation',
+  radius: 22,
+};
 
 const LANGUAGE_COLORS: Record<string, string> = {
   TypeScript: '#3178c6',
@@ -36,6 +43,22 @@ type Stats = {
 
 type Language = { name: string; percent: number };
 
+type Rgb = [number, number, number];
+
+/** Every colour the drawing needs, derived from three hex colours. */
+interface Style {
+  accent: string;
+  background: string;
+  text: string;
+  muted: string;
+  border: string;
+  divider: string;
+  ring: string;
+  panel: string;
+  tagline: string;
+  radius: number;
+}
+
 function esc(value: string) {
   return value
     .replace(/&/g, '&amp;')
@@ -48,8 +71,71 @@ function count(value: number) {
   return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
-function colorFor(language: string) {
-  return LANGUAGE_COLORS[language] ?? BLUE;
+function rgb(value: string): Rgb {
+  const number = Number.parseInt(value.slice(1), 16);
+  return [(number >> 16) & 255, (number >> 8) & 255, number & 255];
+}
+
+function channel(value: number): string {
+  return value.toString(16).padStart(2, '0');
+}
+
+/** Blend two colours; `amount` 0 keeps `from`, 1 gives `to`. */
+function mix(from: string, to: string, amount: number): string {
+  const a = rgb(from);
+  const b = rgb(to);
+  const blend = (index: 0 | 1 | 2): number =>
+    Math.round(a[index] + (b[index] - a[index]) * amount);
+  return `#${channel(blend(0))}${channel(blend(1))}${channel(blend(2))}`;
+}
+
+function alpha(value: string, amount: number): string {
+  const [r, g, b] = rgb(value);
+  return `rgba(${r},${g},${b},${amount})`;
+}
+
+/** A saved setting, then a query override, then the built-in default. */
+function pick(
+  query: URLSearchParams,
+  name: string,
+  saved: string,
+  fallback: string,
+): string {
+  const value = (query.get(name) ?? saved).trim();
+  return HEX.test(value) ? value.toLowerCase() : fallback;
+}
+
+function resolveStyle(settings: SiteSettings, query: URLSearchParams): Style {
+  const saved = settings.profileCard;
+  const accent = pick(query, 'accent', saved.accent, DEFAULTS.accent);
+  const background = pick(
+    query,
+    'background',
+    saved.background,
+    DEFAULTS.background,
+  );
+  const text = pick(query, 'text', saved.text, DEFAULTS.text);
+
+  const tagline =
+    (query.get('tagline') ?? saved.tagline).trim().slice(0, 90) ||
+    DEFAULTS.tagline;
+  const radiusValue = Number(query.get('radius') ?? saved.radius);
+  const radius = Number.isFinite(radiusValue)
+    ? Math.min(40, Math.max(0, Math.round(radiusValue)))
+    : DEFAULTS.radius;
+
+  return {
+    accent,
+    background,
+    text,
+    muted: mix(text, background, 0.45),
+    border: alpha(text, 0.1),
+    divider: alpha(text, 0.07),
+    ring: alpha(text, 0.12),
+    panel: alpha(text, 0.06),
+    tagline,
+    radius,
+  };
 }
 
 async function github(pathname: string, token?: string) {
@@ -134,7 +220,16 @@ async function avatarDataUri(username: string) {
   }
 }
 
-function render(stats: Stats, languages: Language[], avatar: string | null) {
+function render(
+  stats: Stats,
+  languages: Language[],
+  avatar: string | null,
+  theme: Style,
+  handle: string,
+) {
+  const colorFor = (language: string) =>
+    LANGUAGE_COLORS[language] ?? theme.accent;
+
   const values = [
     { label: 'Repositories', value: stats.repos },
     { label: 'Stars', value: stats.stars },
@@ -145,9 +240,9 @@ function render(stats: Stats, languages: Language[], avatar: string | null) {
   const statRow = values
     .map((item, index) => {
       const x = 56 + index * 244;
-      return `<g><text x="${x}" y="238" font-family="${FONT}" font-size="26" font-weight="700" fill="${TEXT}">${count(
+      return `<g><text x="${x}" y="238" font-family="${FONT}" font-size="26" font-weight="700" fill="${theme.text}">${count(
         item.value,
-      )}</text><text x="${x}" y="258" font-family="${FONT}" font-size="10" font-weight="600" letter-spacing="1.6" fill="${MUTED}">${esc(
+      )}</text><text x="${x}" y="258" font-family="${FONT}" font-size="10" font-weight="600" letter-spacing="1.6" fill="${theme.muted}">${esc(
         item.label.toUpperCase(),
       )}</text></g>`;
     })
@@ -170,22 +265,22 @@ function render(stats: Stats, languages: Language[], avatar: string | null) {
     .join('');
   const track = languages.length
     ? segments
-    : '<rect x="56" y="292" width="888" height="6" rx="3" fill="rgba(255,255,255,0.06)"/>';
+    : `<rect x="56" y="292" width="888" height="6" rx="3" fill="${theme.panel}"/>`;
 
   const legend = languages
     .map((language, index) => {
       const x = 56 + index * 177.6;
       return `<g><circle cx="${(x + 4).toFixed(1)}" cy="315" r="3.5" fill="${colorFor(
         language.name,
-      )}"/><text x="${(x + 14).toFixed(1)}" y="319" font-family="${FONT}" font-size="10.5" fill="${MUTED}">${esc(
+      )}"/><text x="${(x + 14).toFixed(1)}" y="319" font-family="${FONT}" font-size="10.5" fill="${theme.muted}">${esc(
         language.name,
-      )} <tspan fill="${TEXT}">${language.percent}%</tspan></text></g>`;
+      )} <tspan fill="${theme.text}">${language.percent}%</tspan></text></g>`;
     })
     .join('');
 
   const head = avatar
     ? `<image href="${avatar}" x="56" y="52" width="96" height="96" clip-path="url(#avatarClip)" preserveAspectRatio="xMidYMid slice"/>`
-    : `<text x="104" y="114" text-anchor="middle" font-family="${FONT}" font-size="34" font-weight="700" fill="${BLUE}">${esc(
+    : `<text x="104" y="114" text-anchor="middle" font-family="${FONT}" font-size="34" font-weight="700" fill="${theme.accent}">${esc(
         stats.name.trim().charAt(0).toUpperCase() || '?',
       )}</text>`;
 
@@ -193,41 +288,45 @@ function render(stats: Stats, languages: Language[], avatar: string | null) {
     stats.name,
   )}'s GitHub stats">
   <defs>
-    <radialGradient id="glow" cx="0.18" cy="0.12" r="0.9" gradientUnits="objectBoundingBox"><stop stop-color="#4f7cff" stop-opacity="0.10"/><stop offset="1" stop-color="#040407" stop-opacity="0"/></radialGradient>
+    <radialGradient id="glow" cx="0.18" cy="0.12" r="0.9" gradientUnits="objectBoundingBox"><stop stop-color="${theme.accent}" stop-opacity="0.10"/><stop offset="1" stop-color="${theme.background}" stop-opacity="0"/></radialGradient>
     <clipPath id="avatarClip"><circle cx="104" cy="100" r="48"/></clipPath>
   </defs>
-  <rect width="${W}" height="${H}" rx="22" fill="#060609"/>
-  <rect width="${W}" height="${H}" rx="22" fill="url(#glow)"/>
-  <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="22" fill="none" stroke="${BORDER}"/>
-  <circle cx="104" cy="100" r="48" fill="#0e0e14" stroke="rgba(255,255,255,0.12)"/>
+  <rect width="${W}" height="${H}" rx="${theme.radius}" fill="${theme.background}"/>
+  <rect width="${W}" height="${H}" rx="${theme.radius}" fill="url(#glow)"/>
+  <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="${theme.radius}" fill="none" stroke="${theme.border}"/>
+  <circle cx="104" cy="100" r="48" fill="${theme.panel}" stroke="${theme.ring}"/>
   ${head}
-  <text x="944" y="64" text-anchor="end" font-family="${FONT}" font-size="11" fill="${MUTED}">sorenthedev.indevs.in</text>
-  <text x="184" y="92" font-family="${FONT}" font-size="30" font-weight="800" letter-spacing="-0.4" fill="${TEXT}">${esc(
+  <text x="944" y="64" text-anchor="end" font-family="${FONT}" font-size="11" fill="${theme.muted}">sorenthedev.indevs.in</text>
+  <text x="184" y="92" font-family="${FONT}" font-size="30" font-weight="800" letter-spacing="-0.4" fill="${theme.text}">${esc(
     stats.name,
   )}</text>
-  <text x="186" y="118" font-family="${FONT}" font-size="13" fill="${BLUE}">@${esc(USERNAME)}</text>
-  <text x="186" y="144" font-family="${FONT}" font-size="13" fill="${MUTED}">Full-stack developer · Discord infrastructure · Automation</text>
-  <line x1="56" y1="196" x2="944" y2="196" stroke="rgba(255,255,255,0.07)"/>
+  <text x="186" y="118" font-family="${FONT}" font-size="13" fill="${theme.accent}">@${esc(handle)}</text>
+  <text x="186" y="144" font-family="${FONT}" font-size="13" fill="${theme.muted}">${esc(
+    theme.tagline,
+  )}</text>
+  <line x1="56" y1="196" x2="944" y2="196" stroke="${theme.divider}"/>
   ${statRow}
   ${track}
   ${legend}
 </svg>`;
 }
 
-function errorSvg(message: string) {
+function errorSvg(message: string, theme: Style) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="GitHub stats unavailable">
-  <rect width="${W}" height="${H}" rx="22" fill="#060609"/>
-  <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="22" fill="none" stroke="${BORDER}"/>
-  <text x="${W / 2}" y="${H / 2 + 4}" text-anchor="middle" font-family="${FONT}" font-size="13" fill="${MUTED}">${esc(
+  <rect width="${W}" height="${H}" rx="${theme.radius}" fill="${theme.background}"/>
+  <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="${theme.radius}" fill="none" stroke="${theme.border}"/>
+  <text x="${W / 2}" y="${H / 2 + 4}" text-anchor="middle" font-family="${FONT}" font-size="13" fill="${theme.muted}">${esc(
     message,
   )}</text>
 </svg>`;
 }
 
-async function handler({ query }: CardRequest): Promise<CardResult> {
-  const username = String(query.get('username') ?? USERNAME).trim() || USERNAME;
+async function handler({ query, settings }: CardRequest): Promise<CardResult> {
+  const theme = resolveStyle(settings, query);
+  const fallback = settings.github.username.trim() || USERNAME;
+  const username = String(query.get('username') ?? '').trim() || fallback;
   if (!/^(?!-)[a-zA-Z0-9-]{1,39}(?<!-)$/.test(username)) {
-    return { svg: errorSvg('Invalid username'), status: 400 };
+    return { svg: errorSvg('Invalid username', theme), status: 400 };
   }
 
   try {
@@ -236,13 +335,15 @@ async function handler({ query }: CardRequest): Promise<CardResult> {
       avatarDataUri(username),
     ]);
     return {
-      svg: render(data.stats, data.languages, avatar),
-      maxAgeSeconds: 1800,
+      svg: render(data.stats, data.languages, avatar, theme, username),
+      // Shorter than the other cards: the README image follows the admin
+      // settings, so a colour change should show up within minutes.
+      maxAgeSeconds: 600,
     };
   } catch (error) {
     console.error('profile card error:', error);
     return {
-      svg: errorSvg('GitHub data is temporarily unavailable'),
+      svg: errorSvg('GitHub data is temporarily unavailable', theme),
       status: 502,
     };
   }

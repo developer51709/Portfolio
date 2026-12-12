@@ -12,7 +12,7 @@ import { ResponseCache } from './http/cache.ts';
 import { bytes, HttpError, json, type RouteContext } from './http/response.ts';
 import { Router } from './http/router.ts';
 import { createAdminRoutes } from './routes/admin.ts';
-import cards from './routes/cards.ts';
+import { createCards } from './routes/cards.ts';
 import createInvoice from './routes/create-invoice.ts';
 import githubContributions from './routes/github-contributions.ts';
 import githubStats from './routes/github-stats.ts';
@@ -59,7 +59,7 @@ export function createApp(config: Config): App {
     staticFiles: 0,
   };
 
-  api.get('/api/cards/:card', cards, { ttlSeconds: 15 * 60 });
+  api.get('/api/cards/:card', createCards(config), { ttlSeconds: 15 * 60 });
   api.get('/api/github-contributions', githubContributions, {
     ttlSeconds: 6 * 60 * 60,
   });
@@ -93,7 +93,17 @@ export function createApp(config: Config): App {
   api.get('/api/admin/callback', admin.callback, { ttlSeconds: 0 });
   api.post('/api/admin/logout', admin.logout, { ttlSeconds: 0 });
   api.get('/api/admin/settings', admin.getSettings, { ttlSeconds: 0 });
-  api.put('/api/admin/settings', admin.putSettings, { ttlSeconds: 0 });
+  api.put(
+    '/api/admin/settings',
+    async (context) => {
+      const response = await admin.putSettings(context);
+      // The README card draws from these settings, so drop its cached copy:
+      // the next view renders the new colours instead of the old ones.
+      if (response.ok) await cache.remove('/api/cards/profile');
+      return response;
+    },
+    { ttlSeconds: 0 },
+  );
   api.get('/api/admin/lanyard/kv', admin.lanyardList, { ttlSeconds: 0 });
   api.put('/api/admin/lanyard/kv/:key', admin.lanyardSet, { ttlSeconds: 0 });
   api.delete('/api/admin/lanyard/kv/:key', admin.lanyardDelete, {

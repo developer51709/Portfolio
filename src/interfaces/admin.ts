@@ -21,10 +21,20 @@ export interface AdminSession {
   };
 }
 
+/** Styling for the SVG card the GitHub profile README embeds. */
+export interface ProfileCardSettings {
+  accent: string;
+  background: string;
+  text: string;
+  tagline: string;
+  radius: number;
+}
+
 export interface SiteSettings {
   seo: { title: string; description: string };
   github: { username: string };
   lanyard: { userId: string };
+  profileCard: ProfileCardSettings;
   social: Record<string, string>;
   updatedAt: string | null;
 }

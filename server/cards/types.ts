@@ -5,11 +5,15 @@
  * from the parameters they're given, never from `req`/`res`, and return the
  * markup plus the status and cache lifetime the HTTP layer should use.
  */
+import type { SiteSettings } from '../settings.ts';
+
 export interface CardRequest {
   /** Path parameters, e.g. `{ card: 'stats' }`. */
   params: Readonly<Record<string, string>>;
   /** Query string, e.g. `?username=octocat&hide=stars`. */
   query: URLSearchParams;
+  /** Owner settings; the profile card reads its colours and text from here. */
+  settings: SiteSettings;
 }
 
 export interface CardResult {
