@@ -1,144 +1,81 @@
-import type { SiteSettings } from '../settings.ts';
+/**
+ * `GET /api/cards/profile` — the GitHub profile README card.
+ *
+ * The look copies Expressive Profile (github.com/metawka/expressive-profile,
+ * MIT): a Material 3 palette from one seed colour, Google Sans Flex, blobby
+ * shapes, chips, stat tiles, a 21-day calendar and a language bar. The colours
+ * and text come from the admin page, so the README never needs an edit.
+ */
+import type { ProfileCardSettings, SiteSettings } from '../settings.ts';
+import {
+  chip,
+  fit,
+  icon,
+  mix,
+  pop,
+  shape,
+  svg,
+  textWidth,
+  txt,
+  wrap,
+} from './expressive/kit.ts';
+import { palette } from './expressive/palette.ts';
+import type { Palette, SchemeName, ShapeName } from './expressive/types.ts';
 import type { CardRequest, CardResult } from './types.ts';
 
 const USERNAME = 'developer51709';
-const W = 1000;
-const H = 344;
-const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif";
+const W = 840;
+const HERO_H = 300;
+const GAP = 12;
 const HEX = /^#[0-9a-fA-F]{6}$/;
+const CHIP_ICONS = ['location_on', 'code', 'palette'];
 
-/** The look the card has always had; empty settings fall back to it. */
-const DEFAULTS = {
-  accent: '#4f7cff',
-  background: '#060609',
-  text: '#f4f4f7',
-  tagline: 'Full-stack developer · Discord infrastructure · Automation',
-  radius: 22,
+const DEFAULTS: ProfileCardSettings = {
+  seed: '#ff5ca8',
+  scheme: 'tonalSpot',
+  avatarShape: 'cookie12',
+  greeting: "Hi, I'm",
+  subtitle: 'I build interfaces and small useful tools.',
+  chips: ['Earth', 'TypeScript · Python'],
+  motion: true,
+  showStats: true,
+  theme: 'dark',
 };
 
-const LANGUAGE_COLORS: Record<string, string> = {
-  TypeScript: '#3178c6',
-  JavaScript: '#f1e05a',
-  Python: '#3572A5',
-  HTML: '#e34c26',
-  CSS: '#1572b6',
-  MDX: '#fcb32c',
-  Go: '#00ADD8',
-  Rust: '#dea584',
-  Java: '#b07219',
-  Kotlin: '#A97BFF',
-  Shell: '#89e051',
-  Ruby: '#701516',
-  Swift: '#f05138',
-  Dart: '#00b4ab',
-};
+interface Day {
+  c: number;
+  day: number;
+  today: boolean;
+}
 
-type Stats = {
+interface Data {
   name: string;
   repos: number;
   stars: number;
   followers: number;
-  following: number;
-};
-
-type Language = { name: string; percent: number };
-
-type Rgb = [number, number, number];
-
-/** Every colour the drawing needs, derived from three hex colours. */
-interface Style {
-  accent: string;
-  background: string;
-  text: string;
-  muted: string;
-  border: string;
-  divider: string;
-  ring: string;
-  panel: string;
-  tagline: string;
-  radius: number;
+  /** `[language, percent]`, sorted by size. */
+  languages: Array<[string, number]>;
+  contributions: number | null;
+  weeks: Day[][] | null;
 }
 
-function esc(value: string) {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+interface CardConfig extends ProfileCardSettings {
+  username: string;
 }
 
-function count(value: number) {
-  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-}
+// ---------------------------------------------------------------------------
+// Data
+// ---------------------------------------------------------------------------
 
-function rgb(value: string): Rgb {
-  const number = Number.parseInt(value.slice(1), 16);
-  return [(number >> 16) & 255, (number >> 8) & 255, number & 255];
-}
+const dataCache = new Map<string, { value: Data; expires: number }>();
+const avatarCache = new Map<
+  string,
+  { value: string | null; expires: number }
+>();
+const DATA_TTL_MS = 10 * 60 * 1000;
+const AVATAR_TTL_MS = 6 * 60 * 60 * 1000;
 
-function channel(value: number): string {
-  return value.toString(16).padStart(2, '0');
-}
-
-/** Blend two colours; `amount` 0 keeps `from`, 1 gives `to`. */
-function mix(from: string, to: string, amount: number): string {
-  const a = rgb(from);
-  const b = rgb(to);
-  const blend = (index: 0 | 1 | 2): number =>
-    Math.round(a[index] + (b[index] - a[index]) * amount);
-  return `#${channel(blend(0))}${channel(blend(1))}${channel(blend(2))}`;
-}
-
-function alpha(value: string, amount: number): string {
-  const [r, g, b] = rgb(value);
-  return `rgba(${r},${g},${b},${amount})`;
-}
-
-/** A saved setting, then a query override, then the built-in default. */
-function pick(
-  query: URLSearchParams,
-  name: string,
-  saved: string,
-  fallback: string,
-): string {
-  const value = (query.get(name) ?? saved).trim();
-  return HEX.test(value) ? value.toLowerCase() : fallback;
-}
-
-function resolveStyle(settings: SiteSettings, query: URLSearchParams): Style {
-  const saved = settings.profileCard;
-  const accent = pick(query, 'accent', saved.accent, DEFAULTS.accent);
-  const background = pick(
-    query,
-    'background',
-    saved.background,
-    DEFAULTS.background,
-  );
-  const text = pick(query, 'text', saved.text, DEFAULTS.text);
-
-  const tagline =
-    (query.get('tagline') ?? saved.tagline).trim().slice(0, 90) ||
-    DEFAULTS.tagline;
-  const radiusValue = Number(query.get('radius') ?? saved.radius);
-  const radius = Number.isFinite(radiusValue)
-    ? Math.min(40, Math.max(0, Math.round(radiusValue)))
-    : DEFAULTS.radius;
-
-  return {
-    accent,
-    background,
-    text,
-    muted: mix(text, background, 0.45),
-    border: alpha(text, 0.1),
-    divider: alpha(text, 0.07),
-    ring: alpha(text, 0.12),
-    panel: alpha(text, 0.06),
-    tagline,
-    radius,
-  };
-}
-
-async function github(pathname: string, token?: string) {
+async function github(pathname: string, token?: string): Promise<unknown> {
   const response = await fetch(`https://api.github.com${pathname}`, {
     headers: {
       Accept: 'application/vnd.github+json',
@@ -148,10 +85,96 @@ async function github(pathname: string, token?: string) {
   });
   if (!response.ok)
     throw new Error(`GitHub request failed: ${response.status}`);
-  return (await response.json()) as unknown;
+  return response.json();
 }
 
-async function getLiveData(username: string) {
+interface Calendar {
+  total: number;
+  weeks: Day[][] | null;
+}
+
+/** One year of contributions; rows line up Sunday-first like GitHub's graph. */
+async function contributions(
+  username: string,
+  token: string,
+): Promise<Calendar> {
+  const to = new Date();
+  const from = new Date(to);
+  from.setUTCFullYear(from.getUTCFullYear() - 1);
+  const query = `query ($login: String!, $from: DateTime!, $to: DateTime!) {
+    user(login: $login) {
+      contributionsCollection(from: $from, to: $to) {
+        contributionCalendar {
+          totalContributions
+          weeks { contributionDays { date contributionCount } }
+        }
+      }
+    }
+  }`;
+  const response = await fetch('https://api.github.com/graphql', {
+    method: 'POST',
+    headers: {
+      Authorization: `bearer ${token}`,
+      'content-type': 'application/json',
+      'user-agent': 'sorenthedev-profile-card',
+    },
+    body: JSON.stringify({
+      query,
+      variables: {
+        login: username,
+        from: from.toISOString(),
+        to: to.toISOString(),
+      },
+    }),
+  });
+  if (!response.ok) throw new Error(`GitHub GraphQL HTTP ${response.status}`);
+  const payload = (await response.json()) as {
+    errors?: Array<{ message?: string }>;
+    data?: {
+      user?: {
+        contributionsCollection?: {
+          contributionCalendar?: {
+            totalContributions?: number;
+            weeks?: Array<{
+              contributionDays?: Array<{
+                date: string;
+                contributionCount?: number;
+              }>;
+            }>;
+          };
+        };
+      };
+    };
+  };
+  if (payload.errors?.length) {
+    throw new Error(payload.errors[0]?.message ?? 'GitHub GraphQL error');
+  }
+  const calendar =
+    payload.data?.user?.contributionsCollection?.contributionCalendar;
+  if (!calendar) throw new Error('GitHub returned no calendar');
+
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const weeks = (calendar.weeks ?? []).slice(-3).map((week) => {
+    const slots: Array<Day | null> = new Array(7).fill(null);
+    for (const day of week.contributionDays ?? []) {
+      const date = new Date(`${day.date}T00:00:00Z`);
+      if (Number.isNaN(date.getTime())) continue;
+      slots[date.getUTCDay()] = {
+        c: Number(day.contributionCount ?? 0),
+        day: date.getUTCDate(),
+        today: day.date === todayKey,
+      };
+    }
+    return slots;
+  });
+
+  return {
+    total: Number(calendar.totalContributions ?? 0),
+    weeks: weeks.length ? (weeks as Day[][]) : null,
+  };
+}
+
+async function fetchData(username: string): Promise<Data> {
   const token = process.env.GITHUB_TOKEN;
   const profile = (await github(`/users/${username}`, token)) as Record<
     string,
@@ -178,19 +201,29 @@ async function getLiveData(username: string) {
   const languageCounts = new Map<string, number>();
   for (const repo of repos) {
     const language = String(repo.language ?? '').trim();
-    if (language)
+    if (language) {
       languageCounts.set(language, (languageCounts.get(language) ?? 0) + 1);
+    }
   }
   const top = [...languageCounts.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .slice(0, 5);
+    .slice(0, 6);
   const tagged = top.reduce((total, [, amount]) => total + amount, 0);
-  const languages: Language[] = top.map(([name, amount]) => ({
+  const languages: Array<[string, number]> = top.map(([name, amount]) => [
     name,
-    percent: tagged ? Math.round((amount / tagged) * 1000) / 10 : 0,
-  }));
+    tagged ? (100 * amount) / tagged : 0,
+  ]);
 
-  const stats: Stats = {
+  let calendar: Calendar | null = null;
+  if (token) {
+    try {
+      calendar = await contributions(username, token);
+    } catch (error) {
+      console.error('profile card contributions:', (error as Error).message);
+    }
+  }
+
+  return {
     name: String(profile.name ?? username),
     repos: Number(profile.public_repos ?? repos.length),
     stars: repos.reduce(
@@ -198,152 +231,474 @@ async function getLiveData(username: string) {
       0,
     ),
     followers: Number(profile.followers ?? 0),
-    following: Number(profile.following ?? 0),
+    languages,
+    contributions: calendar ? calendar.total : null,
+    weeks: calendar?.weeks ?? null,
   };
-
-  return { stats, languages };
 }
 
-async function avatarDataUri(username: string) {
+async function loadData(username: string): Promise<Data> {
+  const hit = dataCache.get(username);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = await fetchData(username);
+  dataCache.set(username, { value, expires: Date.now() + DATA_TTL_MS });
+  return value;
+}
+
+async function loadAvatar(username: string): Promise<string | null> {
+  const hit = avatarCache.get(username);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  let value: string | null = null;
   try {
     const response = await fetch(
-      `https://github.com/${encodeURIComponent(username)}.png?size=192`,
+      `https://github.com/${encodeURIComponent(username)}.png?size=256`,
       { redirect: 'follow' },
     );
-    if (!response.ok) return null;
-    const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.length === 0 || buffer.length > 1_500_000) return null;
-    const type = response.headers.get('content-type') ?? 'image/png';
-    return `data:${type};base64,${buffer.toString('base64')}`;
+    if (response.ok) {
+      const buffer = Buffer.from(await response.arrayBuffer());
+      if (buffer.length > 0 && buffer.length <= 1_500_000) {
+        const type = response.headers.get('content-type') ?? 'image/png';
+        value = `data:${type};base64,${buffer.toString('base64')}`;
+      }
+    }
   } catch {
-    return null;
+    value = null;
   }
+  avatarCache.set(username, { value, expires: Date.now() + AVATAR_TTL_MS });
+  return value;
 }
 
-function render(
-  stats: Stats,
-  languages: Language[],
+// ---------------------------------------------------------------------------
+// Settings and query overrides
+// ---------------------------------------------------------------------------
+
+function config(settings: SiteSettings, query: URLSearchParams): CardConfig {
+  const saved = settings.profileCard;
+  const seedValue = (query.get('seed') ?? saved.seed).trim();
+  const schemeValue = (query.get('scheme') ?? saved.scheme).trim();
+  const shapeValue = (query.get('shape') ?? saved.avatarShape).trim();
+  const themeValue = (query.get('theme') ?? saved.theme).trim();
+  const boolean = (name: string, fallback: boolean): boolean => {
+    const value = query.get(name);
+    if (value === null) return fallback;
+    return value !== '0' && value !== 'false';
+  };
+  const chips = query.has('chip')
+    ? query.getAll('chip')
+    : saved.chips.length
+      ? saved.chips
+      : DEFAULTS.chips;
+
+  return {
+    seed: HEX.test(seedValue) ? seedValue.toLowerCase() : DEFAULTS.seed,
+    scheme: (
+      ['tonalSpot', 'vibrant', 'expressive', 'fidelity', 'monochrome'] as const
+    ).includes(schemeValue as SchemeName)
+      ? (schemeValue as SchemeName)
+      : DEFAULTS.scheme,
+    avatarShape: (
+      [
+        'cookie',
+        'cookie12',
+        'clover',
+        'sunny',
+        'flower',
+        'pill',
+        'soft',
+        'gem',
+      ] as const
+    ).includes(shapeValue as ShapeName)
+      ? (shapeValue as ShapeName)
+      : DEFAULTS.avatarShape,
+    greeting:
+      (query.get('greeting') ?? saved.greeting).trim().slice(0, 40) ||
+      DEFAULTS.greeting,
+    subtitle:
+      (query.get('subtitle') ?? saved.subtitle).trim().slice(0, 140) ||
+      DEFAULTS.subtitle,
+    chips: chips
+      .map((label) => label.trim().slice(0, 40))
+      .filter(Boolean)
+      .slice(0, 3),
+    motion: boolean('motion', saved.motion),
+    showStats: boolean('stats', saved.showStats),
+    theme: themeValue === 'light' ? 'light' : 'dark',
+    username:
+      query.get('username')?.trim() ||
+      settings.github.username.trim() ||
+      USERNAME,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Drawing
+// ---------------------------------------------------------------------------
+
+function sectionTitle(
+  x: number,
+  y: number,
+  label: string,
+  glyph: string,
+  p: Palette,
+): string {
+  const tile = `<path class="pop" d="${shape('cookie', x + 20, y + 20, 20)}" fill="${p.primaryContainer}"/>`;
+  return (
+    tile +
+    pop(icon(glyph, x + 9, y + 9, 22, p.onPrimaryContainer ?? ''), 0.05) +
+    txt(
+      x + 54,
+      y + 28,
+      fit(label, 24, W - x - 82, 600),
+      24,
+      p.onSurface ?? '',
+      {
+        weight: 600,
+        cls: 'up',
+      },
+    )
+  );
+}
+
+function hero(
+  c: CardConfig,
+  p: Palette,
   avatar: string | null,
-  theme: Style,
-  handle: string,
-) {
-  const colorFor = (language: string) =>
-    LANGUAGE_COLORS[language] ?? theme.accent;
-
-  const values = [
-    { label: 'Repositories', value: stats.repos },
-    { label: 'Stars', value: stats.stars },
-    { label: 'Followers', value: stats.followers },
-    { label: 'Following', value: stats.following },
+  name: string,
+): { body: string; height: number } {
+  const h = HERO_H;
+  const b: string[] = [
+    `<clipPath id="card"><rect width="${W}" height="${h}" rx="32"/></clipPath>`,
+    `<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainer}"/>`,
+    '<g clip-path="url(#card)">',
+    `<path class="spin" d="${shape('flower', 780, 30, 150)}" fill="${p.primaryContainer}"/>`,
+    `<path class="bob" d="${shape('clover', 690, 292, 62)}" fill="${p.tertiaryContainer}"/>`,
+    `<path class="spin-r" d="${shape('sunny', 812, 236, 34)}" fill="${p.secondaryContainer}"/>`,
+    '</g>',
   ];
+  const cx = 150;
+  const cy = 150;
+  b.push(
+    `<path class="spin" d="${shape('sunny', cx, cy, 112)}" fill="${p.primary}" opacity=".9"/>`,
+  );
+  b.push(
+    `<clipPath id="ava"><path d="${shape(c.avatarShape, cx, cy, 98)}"/></clipPath>`,
+  );
+  b.push(
+    `<path d="${shape(c.avatarShape, cx, cy, 102)}" fill="${p.surfaceContainer}"/>`,
+  );
+  if (avatar) {
+    b.push(
+      `<g class="fade"><image href="${avatar}" x="${cx - 100}" y="${cy - 100}" width="200" height="200" clip-path="url(#ava)" preserveAspectRatio="xMidYMid slice"/></g>`,
+    );
+  } else {
+    b.push(
+      `<path d="${shape(c.avatarShape, cx, cy, 98)}" fill="${p.primaryContainer}"/>`,
+    );
+    b.push(icon('person', cx - 44, cy - 44, 88, p.onPrimaryContainer ?? ''));
+  }
 
-  const statRow = values
-    .map((item, index) => {
-      const x = 56 + index * 244;
-      return `<g><text x="${x}" y="238" font-family="${FONT}" font-size="26" font-weight="700" fill="${theme.text}">${count(
-        item.value,
-      )}</text><text x="${x}" y="258" font-family="${FONT}" font-size="10" font-weight="600" letter-spacing="1.6" fill="${theme.muted}">${esc(
-        item.label.toUpperCase(),
-      )}</text></g>`;
-    })
-    .join('');
+  const x = 294;
+  const room = W - x - 40;
+  const size = Math.max(
+    26,
+    Math.min(68, room / Math.max(1, textWidth(name, 1, 700))),
+  );
+  b.push(
+    txt(x, 92, c.greeting, 22, p.onSurfaceVariant ?? '', {
+      weight: 500,
+      cls: 'up',
+      delay: 0.1,
+    }),
+  );
+  b.push(
+    pop(
+      txt(x - 3, 156, name, size, p.onSurface ?? '', { cls: 'wght' }),
+      0.2,
+      'up',
+    ),
+  );
+  wrap(c.subtitle, 19, 430, 400, 2).forEach((line, n) => {
+    b.push(
+      txt(x, 194 + n * 26, line, 19, p.onSurfaceVariant ?? '', {
+        cls: 'up',
+        delay: 0.35 + n * 0.08,
+      }),
+    );
+  });
+  let chipX = x;
+  c.chips.forEach((label, n) => {
+    const [markup, width] = chip(p, chipX, 236, label, {
+      icon: CHIP_ICONS[n] ?? 'code',
+      delay: 0.6 + n * 0.1,
+      style: 'tonal',
+    });
+    if (chipX + width > W - 24) return;
+    b.push(markup);
+    chipX += width + 8;
+  });
 
-  const totalPercent =
-    languages.reduce((total, language) => total + language.percent, 0) || 100;
-  let cursor = 56;
-  const segments = languages
-    .map((language, index) => {
-      const width = (language.percent / totalPercent) * 888;
-      const gap = index < languages.length - 1 ? 2 : 0;
-      const rect = `<rect x="${cursor.toFixed(1)}" y="292" width="${Math.max(
-        width - gap,
-        0,
-      ).toFixed(1)}" height="6" rx="3" fill="${colorFor(language.name)}"/>`;
-      cursor += width;
-      return rect;
-    })
-    .join('');
-  const track = languages.length
-    ? segments
-    : `<rect x="56" y="292" width="888" height="6" rx="3" fill="${theme.panel}"/>`;
-
-  const legend = languages
-    .map((language, index) => {
-      const x = 56 + index * 177.6;
-      return `<g><circle cx="${(x + 4).toFixed(1)}" cy="315" r="3.5" fill="${colorFor(
-        language.name,
-      )}"/><text x="${(x + 14).toFixed(1)}" y="319" font-family="${FONT}" font-size="10.5" fill="${theme.muted}">${esc(
-        language.name,
-      )} <tspan fill="${theme.text}">${language.percent}%</tspan></text></g>`;
-    })
-    .join('');
-
-  const head = avatar
-    ? `<image href="${avatar}" x="56" y="52" width="96" height="96" clip-path="url(#avatarClip)" preserveAspectRatio="xMidYMid slice"/>`
-    : `<text x="104" y="114" text-anchor="middle" font-family="${FONT}" font-size="34" font-weight="700" fill="${theme.accent}">${esc(
-        stats.name.trim().charAt(0).toUpperCase() || '?',
-      )}</text>`;
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(
-    stats.name,
-  )}'s GitHub stats">
-  <defs>
-    <radialGradient id="glow" cx="0.18" cy="0.12" r="0.9" gradientUnits="objectBoundingBox"><stop stop-color="${theme.accent}" stop-opacity="0.10"/><stop offset="1" stop-color="${theme.background}" stop-opacity="0"/></radialGradient>
-    <clipPath id="avatarClip"><circle cx="104" cy="100" r="48"/></clipPath>
-  </defs>
-  <rect width="${W}" height="${H}" rx="${theme.radius}" fill="${theme.background}"/>
-  <rect width="${W}" height="${H}" rx="${theme.radius}" fill="url(#glow)"/>
-  <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="${theme.radius}" fill="none" stroke="${theme.border}"/>
-  <circle cx="104" cy="100" r="48" fill="${theme.panel}" stroke="${theme.ring}"/>
-  ${head}
-  <text x="944" y="64" text-anchor="end" font-family="${FONT}" font-size="11" fill="${theme.muted}">sorenthedev.indevs.in</text>
-  <text x="184" y="92" font-family="${FONT}" font-size="30" font-weight="800" letter-spacing="-0.4" fill="${theme.text}">${esc(
-    stats.name,
-  )}</text>
-  <text x="186" y="118" font-family="${FONT}" font-size="13" fill="${theme.accent}">@${esc(handle)}</text>
-  <text x="186" y="144" font-family="${FONT}" font-size="13" fill="${theme.muted}">${esc(
-    theme.tagline,
-  )}</text>
-  <line x1="56" y1="196" x2="944" y2="196" stroke="${theme.divider}"/>
-  ${statRow}
-  ${track}
-  ${legend}
-</svg>`;
+  return { body: b.join(''), height: h };
 }
 
-function errorSvg(message: string, theme: Style) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="GitHub stats unavailable">
-  <rect width="${W}" height="${H}" rx="${theme.radius}" fill="${theme.background}"/>
-  <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="${theme.radius}" fill="none" stroke="${theme.border}"/>
-  <text x="${W / 2}" y="${H / 2 + 4}" text-anchor="middle" font-family="${FONT}" font-size="13" fill="${theme.muted}">${esc(
-    message,
-  )}</text>
-</svg>`;
+function statTile(
+  p: Palette,
+  x: number,
+  y: number,
+  width: number,
+  glyph: string,
+  sh: ShapeName,
+  value: string,
+  label: string,
+  delay: number,
+): string {
+  return (
+    `<g class="up" style="animation-delay:${delay.toFixed(2)}s">` +
+    `<rect x="${x}" y="${y}" width="${width}" height="96" rx="24" fill="${p.surfaceContainerHigh}"/>` +
+    `<path d="${shape(sh, x + 34, y + 34, 18)}" fill="${p.primaryContainer}"/>` +
+    icon(glyph, x + 24, y + 24, 20, p.onPrimaryContainer ?? '') +
+    txt(x + 62, y + 46, value, 30, p.onSurface ?? '', { weight: 700 }) +
+    txt(
+      x + 20,
+      y + 78,
+      fit(label, 14, width - 32, 500),
+      14,
+      p.onSurfaceVariant ?? '',
+      {
+        weight: 500,
+      },
+    ) +
+    '</g>'
+  );
+}
+
+function stats(data: Data, p: Palette): { body: string; height: number } {
+  const langs = data.languages;
+  const total = langs.reduce((a, [, v]) => a + v, 0) || 1;
+  const hasCalendar = Boolean(data.weeks?.length);
+  const rows: Array<[number, number, string]> = [];
+  let lx = 28;
+  let row = 0;
+  for (const [name, v] of langs) {
+    const label = `${name} ${((100 * v) / total).toFixed(1)}%`.replace(
+      '.0%',
+      '%',
+    );
+    const width = 15 + textWidth(label, 14, 500) + 18;
+    if (lx + width > W - 28) {
+      lx = 28;
+      row += 1;
+    }
+    rows.push([lx, row, label]);
+    lx += width;
+  }
+  const h = langs.length ? 400 + row * 26 : 310;
+  const b: string[] = [
+    `<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`,
+  ];
+  b.push(sectionTitle(28, 26, 'GitHub activity', 'monitoring', p));
+
+  const tiles: Array<[string, number | null, string, ShapeName]> = [
+    ['star', data.stars, 'Stars earned', 'cookie'],
+    ['commit', data.contributions, 'Contributions this year', 'clover'],
+    ['book_2', data.repos, 'Public repos', 'sunny'],
+    ['group', data.followers, 'Followers', 'flower'],
+  ];
+  tiles.forEach(([glyph, value, label, sh], n) => {
+    const tx = hasCalendar ? 28 + (n % 2) * 196 : 28 + n * 193;
+    const ty = hasCalendar ? 86 + Math.floor(n / 2) * 106 : 86;
+    b.push(
+      statTile(
+        p,
+        tx,
+        ty,
+        hasCalendar ? 184 : 181,
+        glyph,
+        sh,
+        value === null ? '—' : String(value),
+        label,
+        0.1 + n * 0.08,
+      ),
+    );
+  });
+
+  if (hasCalendar) {
+    b.push(
+      txt(432, 100, 'Last 21 days', 14, p.onSurfaceVariant ?? '', {
+        weight: 600,
+        cls: 'fade',
+        delay: 0.1,
+      }),
+    );
+    const gap = 6;
+    const cw = (W - 28 - 432 - gap * 6) / 7;
+    const ch = 46;
+    [...'SMTWTFS'].forEach((letter, n) => {
+      b.push(
+        txt(
+          432 + n * (cw + gap) + cw / 2,
+          124,
+          letter,
+          12,
+          p.onSurfaceVariant ?? '',
+          {
+            weight: 600,
+            cls: 'fade',
+            delay: 0.15,
+            anchor: 'middle',
+          },
+        ),
+      );
+    });
+    const base = p.surfaceContainerHighest ?? '';
+    const levels = [
+      base,
+      mix(base, p.primary ?? '', 0.4),
+      mix(base, p.primary ?? '', 0.65),
+      mix(base, p.primary ?? '', 0.85),
+      p.primary ?? '',
+    ];
+    const peak = Math.max(
+      1,
+      ...(data.weeks ?? []).flat().map((d) => d?.c ?? 0),
+    );
+    (data.weeks ?? []).forEach((week, wi) => {
+      week.forEach((day, di) => {
+        const x = 432 + di * (cw + gap);
+        const y = 136 + wi * (ch + 6);
+        const delay = 0.2 + (wi * 7 + di) * 0.025;
+        if (!day) {
+          b.push(
+            `<rect class="pop" style="animation-delay:${delay.toFixed(3)}s" x="${(x + 0.75).toFixed(1)}" y="${y + 0.75}" width="${(cw - 1.5).toFixed(1)}" height="${ch - 1.5}" rx="14" fill="none" stroke="${p.outlineVariant}" stroke-width="1.5" stroke-dasharray="4 4"/>`,
+          );
+          return;
+        }
+        const level =
+          day.c === 0
+            ? 0
+            : Math.min(4, 1 + Math.floor((3 * day.c) / peak + 0.5));
+        const fg =
+          level >= 3 ? (p.onPrimary ?? '') : (p.onSurfaceVariant ?? '');
+        let cell = `<rect x="${x.toFixed(1)}" y="${y}" width="${cw.toFixed(1)}" height="${ch}" rx="14" fill="${levels[level]}"/>`;
+        if (day.today) {
+          cell += `<rect x="${(x - 3).toFixed(1)}" y="${y - 3}" width="${(cw + 6).toFixed(1)}" height="${ch + 6}" rx="17" fill="none" stroke="${p.primary}" stroke-width="2"/>`;
+        }
+        cell += txt(x + cw / 2, y + ch / 2 + 5, String(day.day), 14, fg, {
+          weight: 600,
+          anchor: 'middle',
+        });
+        b.push(
+          `<g class="pop" style="animation-delay:${delay.toFixed(3)}s">${cell}</g>`,
+        );
+      });
+    });
+  }
+
+  if (langs.length) {
+    const ly = hasCalendar ? 322 : 200;
+    b.push(
+      txt(
+        28,
+        ly,
+        'Languages across my repositories',
+        14,
+        p.onSurfaceVariant ?? '',
+        {
+          weight: 600,
+          cls: 'fade',
+          delay: 0.3,
+        },
+      ),
+    );
+    const surface = p.surfaceContainerLow ?? '';
+    const colors = [
+      p.primary ?? '',
+      p.tertiary ?? '',
+      p.secondary ?? '',
+      mix(p.primary ?? '', surface, 0.45),
+      mix(p.tertiary ?? '', surface, 0.45),
+      mix(p.secondary ?? '', surface, 0.45),
+      p.outline ?? '',
+      p.outlineVariant ?? '',
+    ];
+    const barWidth = W - 56;
+    const gaps = 4 * (langs.length - 1);
+    const widths = langs.map(([, v]) =>
+      Math.max(8, ((barWidth - gaps) * v) / total),
+    );
+    const k = (barWidth - gaps) / (widths.reduce((a, v) => a + v, 0) || 1);
+    let sx = 28;
+    const segments = widths.map((width, n) => {
+      const rect = `<rect x="${sx.toFixed(1)}" y="${ly + 12}" width="${(width * k).toFixed(1)}" height="14" rx="7" fill="${colors[n % colors.length]}"/>`;
+      sx += width * k + 4;
+      return rect;
+    });
+    b.push(
+      `<g class="grow" style="animation-delay:.4s">${segments.join('')}</g>`,
+    );
+    rows.forEach(([rx, lrow, label], n) => {
+      const ly2 = ly + 50 + lrow * 26;
+      b.push(
+        pop(
+          `<circle cx="${rx + 5}" cy="${ly2 - 5}" r="5" fill="${colors[n % colors.length]}"/>` +
+            txt(rx + 15, ly2, label, 14, p.onSurfaceVariant ?? '', {
+              weight: 500,
+            }),
+          0.6 + n * 0.06,
+          'fade',
+        ),
+      );
+    });
+  }
+
+  return { body: b.join(''), height: h };
+}
+
+function errorCard(message: string, p: Palette, rounded: boolean): string {
+  const h = 120;
+  return svg(
+    W,
+    h,
+    `<rect width="${W}" height="${h}" rx="${rounded ? 32 : 0}" fill="${p.surfaceContainerLow}"/>` +
+      txt(W / 2, h / 2 + 5, message, 15, p.onSurfaceVariant ?? '', {
+        weight: 500,
+        anchor: 'middle',
+      }),
+    'GitHub card unavailable',
+    false,
+  );
 }
 
 async function handler({ query, settings }: CardRequest): Promise<CardResult> {
-  const theme = resolveStyle(settings, query);
-  const fallback = settings.github.username.trim() || USERNAME;
-  const username = String(query.get('username') ?? '').trim() || fallback;
-  if (!/^(?!-)[a-zA-Z0-9-]{1,39}(?<!-)$/.test(username)) {
-    return { svg: errorSvg('Invalid username', theme), status: 400 };
+  const c = config(settings, query);
+  const p = palette(c.seed, c.scheme, c.theme === 'dark');
+
+  if (!/^(?!-)[a-zA-Z0-9-]{1,39}(?<!-)$/.test(c.username)) {
+    return { svg: errorCard('Invalid username', p, true), status: 400 };
   }
 
   try {
     const [data, avatar] = await Promise.all([
-      getLiveData(username),
-      avatarDataUri(username),
+      loadData(c.username),
+      loadAvatar(c.username),
     ]);
+    const top = hero(c, p, avatar, data.name || c.username);
+    const parts = [top.body];
+    let height = top.height;
+    if (c.showStats) {
+      const bottom = stats(data, p);
+      parts.push(
+        `<g transform="translate(0 ${top.height + GAP})">${bottom.body}</g>`,
+      );
+      height += GAP + bottom.height;
+    }
     return {
-      svg: render(data.stats, data.languages, avatar, theme, username),
-      // Shorter than the other cards: the README image follows the admin
-      // settings, so a colour change should show up within minutes.
-      maxAgeSeconds: 600,
+      svg: svg(W, height, parts.join(''), `${data.name} on GitHub`, c.motion),
+      maxAgeSeconds: 900,
     };
   } catch (error) {
     console.error('profile card error:', error);
     return {
-      svg: errorSvg('GitHub data is temporarily unavailable', theme),
+      svg: errorCard('GitHub data is temporarily unavailable', p, true),
       status: 502,
     };
   }

@@ -23,11 +23,23 @@ export interface AdminSession {
 
 /** Styling for the SVG card the GitHub profile README embeds. */
 export interface ProfileCardSettings {
-  accent: string;
-  background: string;
-  text: string;
-  tagline: string;
-  radius: number;
+  seed: string;
+  scheme: 'tonalSpot' | 'vibrant' | 'expressive' | 'fidelity' | 'monochrome';
+  avatarShape:
+    | 'cookie'
+    | 'cookie12'
+    | 'clover'
+    | 'sunny'
+    | 'flower'
+    | 'pill'
+    | 'soft'
+    | 'gem';
+  greeting: string;
+  subtitle: string;
+  chips: string[];
+  motion: boolean;
+  showStats: boolean;
+  theme: 'light' | 'dark';
 }
 
 export interface SiteSettings {

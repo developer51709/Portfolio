@@ -3,57 +3,82 @@ import { FaCheck, FaCopy, FaGithub } from 'react-icons/fa';
 import type { AdminPageProps } from './types';
 import { SaveRow, Section, inputClass, labelClass } from './ui';
 
-/** The card's built-in colours, mirrored so a cleared field previews correctly. */
-const DEFAULTS = { accent: '#4f7cff', background: '#060609', text: '#f4f4f7' };
+const DEFAULTS = { seed: '#ff5ca8', scheme: 'tonalSpot', shape: 'cookie12' };
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
-const PRESETS = [
-  {
-    name: 'Midnight',
-    accent: '#4f7cff',
-    background: '#060609',
-    text: '#f4f4f7',
-  },
-  {
-    name: 'Graphite',
-    accent: '#b9c2cf',
-    background: '#14161b',
-    text: '#eceef2',
-  },
-  { name: 'Paper', accent: '#2f6fed', background: '#f7f7f9', text: '#12141a' },
-  { name: 'Ember', accent: '#ff7a3d', background: '#140a07', text: '#f7efe9' },
+const SEEDS = [
+  '#ff5ca8',
+  '#5b8cff',
+  '#a879ff',
+  '#22c55e',
+  '#ff7a3d',
+  '#9aa4b2',
 ];
 
-const ColorField = ({
+const SCHEMES = [
+  { id: 'tonalSpot', label: 'Tonal' },
+  { id: 'vibrant', label: 'Vibrant' },
+  { id: 'expressive', label: 'Expressive' },
+  { id: 'fidelity', label: 'Fidelity' },
+  { id: 'monochrome', label: 'Mono' },
+] as const;
+
+const SHAPES = [
+  { id: 'cookie', label: 'Cookie' },
+  { id: 'cookie12', label: 'Cookie 12' },
+  { id: 'clover', label: 'Clover' },
+  { id: 'sunny', label: 'Sunny' },
+  { id: 'flower', label: 'Flower' },
+  { id: 'pill', label: 'Pill' },
+  { id: 'soft', label: 'Soft' },
+  { id: 'gem', label: 'Gem' },
+] as const;
+
+const Pill = ({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) => (
+  <button
+    type="button"
+    onClick={onClick}
+    aria-pressed={active}
+    className={`rounded-full px-3 py-1.5 text-xs transition-colors ${
+      active
+        ? 'bg-primary/15 text-primary font-medium'
+        : 'bg-base-content/5 text-base-content/60 hover:text-base-content'
+    }`}
+  >
+    {children}
+  </button>
+);
+
+const Toggle = ({
   label,
-  value,
-  fallback,
+  hint,
+  checked,
   onChange,
 }: {
   label: string;
-  value: string;
-  fallback: string;
-  onChange: (value: string) => void;
+  hint: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
 }) => (
-  <label className="block">
-    <span className={labelClass}>{label}</span>
-    <div className="flex items-center gap-2">
-      <input
-        type="color"
-        aria-label={label}
-        value={value || fallback}
-        onChange={(event) => onChange(event.target.value)}
-        className="h-9 w-11 flex-shrink-0 rounded-lg border border-base-content/10 bg-transparent p-0.5"
-      />
-      <input
-        className={inputClass}
-        value={value}
-        placeholder={fallback}
-        maxLength={7}
-        spellCheck={false}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </div>
+  <label className="flex items-start justify-between gap-4 rounded-xl bg-base-content/5 px-4 py-3">
+    <span>
+      <span className="block text-sm text-base-content/80">{label}</span>
+      <span className="block text-[11px] text-base-content/40">{hint}</span>
+    </span>
+    <input
+      type="checkbox"
+      checked={checked}
+      onChange={(event) => onChange(event.target.checked)}
+      className="mt-1 h-4 w-4 accent-primary"
+    />
   </label>
 );
 
@@ -62,34 +87,42 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
 
   const cardSrc = useMemo(() => {
     const params = new URLSearchParams();
-    const color = (name: 'accent' | 'background' | 'text') => {
-      const field = form[name].trim();
-      return HEX.test(field) ? field.toLowerCase() : DEFAULTS[name];
-    };
-    params.set('accent', color('accent'));
-    params.set('background', color('background'));
-    params.set('text', color('text'));
-    if (form.tagline.trim()) params.set('tagline', form.tagline.trim());
-    params.set('radius', String(form.radius));
+    const seed = form.seed.trim();
+    params.set('seed', HEX.test(seed) ? seed.toLowerCase() : DEFAULTS.seed);
+    params.set('scheme', form.scheme || DEFAULTS.scheme);
+    params.set('shape', form.avatarShape || DEFAULTS.shape);
+    params.set('theme', form.theme);
+    if (form.greeting.trim()) params.set('greeting', form.greeting.trim());
+    if (form.subtitle.trim()) params.set('subtitle', form.subtitle.trim());
+    for (const chip of [form.chip1, form.chip2, form.chip3]) {
+      if (chip.trim()) params.append('chip', chip.trim());
+    }
+    if (!form.motion) params.set('motion', '0');
+    if (!form.showStats) params.set('stats', '0');
     return `/api/cards/profile?${params.toString()}`;
   }, [form]);
 
   const origin = window.location.origin;
-  const snippet = `<p align="center">
-  <a href="${origin}">
-    <img src="${origin}/api/cards/profile" width="100%" alt="GitHub profile card" />
-  </a>
-</p>`;
+  const snippet = `<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="${origin}/api/cards/profile?theme=dark">
+  <img src="${origin}/api/cards/profile?theme=light" width="100%" alt="GitHub profile card">
+</picture>`;
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     void save({
       profileCard: {
-        accent: form.accent.trim(),
-        background: form.background.trim(),
-        text: form.text.trim(),
-        tagline: form.tagline.trim(),
-        radius: form.radius,
+        seed: form.seed.trim(),
+        scheme: form.scheme,
+        avatarShape: form.avatarShape,
+        greeting: form.greeting.trim(),
+        subtitle: form.subtitle.trim(),
+        chips: [form.chip1, form.chip2, form.chip3]
+          .map((chip) => chip.trim())
+          .filter(Boolean),
+        motion: form.motion,
+        showStats: form.showStats,
+        theme: form.theme,
       },
     });
   };
@@ -105,117 +138,182 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
   };
 
   return (
-    <form onSubmit={onSubmit} className="space-y-6">
-      <Section
-        icon={<FaGithub className="w-4 h-4" />}
-        title="Profile README card"
-        description="The card your GitHub profile README shows. The server draws it on every view, so there is no workflow to run."
-      >
-        <div className="grid gap-5">
-          <div className="rounded-xl border border-base-content/10 bg-base-content/5 p-2">
-            <img
-              src={cardSrc}
-              alt="Profile card preview"
-              width={1000}
-              height={344}
-              className="h-auto w-full rounded-lg"
-            />
-          </div>
-          <p className="text-[11px] text-base-content/40">
-            Live preview of unsaved changes. GitHub caches images for a few
-            minutes, so the README catches up after a save.
-          </p>
-
-          <div>
-            <span className={labelClass}>Presets</span>
-            <div className="flex flex-wrap gap-2">
-              {PRESETS.map((preset) => (
-                <button
-                  key={preset.name}
-                  type="button"
-                  onClick={() =>
-                    set({
-                      accent: preset.accent,
-                      background: preset.background,
-                      text: preset.text,
-                    })
-                  }
-                  className="btn btn-xs rounded-full border border-base-content/10 bg-base-content/5 px-3 font-normal text-base-content/70 hover:border-primary/40 hover:text-base-content"
-                >
-                  <span
-                    aria-hidden
-                    className="h-2.5 w-2.5 rounded-full border border-base-content/20"
-                    style={{ background: preset.accent }}
-                  />
-                  {preset.name}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => set({ accent: '', background: '', text: '' })}
-                className="btn btn-xs btn-ghost rounded-full px-3 font-normal text-base-content/40"
-              >
-                Reset colours
-              </button>
+    <div className="space-y-6">
+      <form onSubmit={onSubmit} className="space-y-6">
+        <Section
+          icon={<FaGithub className="w-4 h-4" />}
+          title="Profile README"
+          description="The card your GitHub profile README shows. The server draws it on every view, so there is no workflow to run."
+        >
+          <div className="grid gap-5">
+            <div className="overflow-hidden rounded-xl border border-base-content/10 bg-base-content/5">
+              <div className="flex items-center justify-between gap-3 border-b border-base-content/10 px-4 py-2">
+                <span className="text-[11px] text-base-content/40">
+                  README.md
+                </span>
+                <div className="flex gap-1">
+                  <Pill
+                    active={form.theme === 'dark'}
+                    onClick={() => set({ theme: 'dark' })}
+                  >
+                    Dark
+                  </Pill>
+                  <Pill
+                    active={form.theme === 'light'}
+                    onClick={() => set({ theme: 'light' })}
+                  >
+                    Light
+                  </Pill>
+                </div>
+              </div>
+              <div className="p-2">
+                <img
+                  src={cardSrc}
+                  alt="Profile card preview"
+                  width={840}
+                  height={712}
+                  className="h-auto w-full rounded-lg"
+                />
+              </div>
             </div>
+            <p className="text-[11px] text-base-content/40">
+              Live preview of unsaved changes. GitHub caches images for a few
+              minutes, so the README catches up after a save.
+            </p>
+
+            <div>
+              <span className={labelClass}>Seed colour</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="color"
+                  aria-label="Seed colour"
+                  value={HEX.test(form.seed) ? form.seed : DEFAULTS.seed}
+                  onChange={(event) => set({ seed: event.target.value })}
+                  className="h-9 w-11 flex-shrink-0 rounded-lg border border-base-content/10 bg-transparent p-0.5"
+                />
+                <input
+                  className={`${inputClass} max-w-[9rem]`}
+                  value={form.seed}
+                  placeholder={DEFAULTS.seed}
+                  maxLength={7}
+                  spellCheck={false}
+                  onChange={(event) => set({ seed: event.target.value })}
+                />
+                {SEEDS.map((seed) => (
+                  <button
+                    key={seed}
+                    type="button"
+                    aria-label={`Use ${seed}`}
+                    onClick={() => set({ seed })}
+                    style={{ background: seed }}
+                    className={`h-6 w-6 rounded-full border ${
+                      form.seed.toLowerCase() === seed
+                        ? 'border-base-content/70'
+                        : 'border-base-content/15'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <span className={labelClass}>Palette</span>
+              <div className="flex flex-wrap gap-1.5">
+                {SCHEMES.map((scheme) => (
+                  <Pill
+                    key={scheme.id}
+                    active={form.scheme === scheme.id}
+                    onClick={() => set({ scheme: scheme.id })}
+                  >
+                    {scheme.label}
+                  </Pill>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <span className={labelClass}>Avatar shape</span>
+              <div className="flex flex-wrap gap-1.5">
+                {SHAPES.map((shape) => (
+                  <Pill
+                    key={shape.id}
+                    active={form.avatarShape === shape.id}
+                    onClick={() => set({ avatarShape: shape.id })}
+                  >
+                    {shape.label}
+                  </Pill>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-4">
+              <label className="block">
+                <span className={labelClass}>Greeting</span>
+                <input
+                  className={inputClass}
+                  value={form.greeting}
+                  maxLength={40}
+                  placeholder="Hi, I'm"
+                  onChange={(event) => set({ greeting: event.target.value })}
+                />
+              </label>
+              <label className="block">
+                <span className={labelClass}>Subtitle</span>
+                <input
+                  className={inputClass}
+                  value={form.subtitle}
+                  maxLength={140}
+                  placeholder="I build interfaces and small useful tools."
+                  onChange={(event) => set({ subtitle: event.target.value })}
+                />
+              </label>
+              <div>
+                <span className={labelClass}>Chips</span>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {(['chip1', 'chip2', 'chip3'] as const).map((key, index) => (
+                    <input
+                      key={key}
+                      className={inputClass}
+                      value={form[key]}
+                      maxLength={40}
+                      placeholder={
+                        ['Earth', 'TypeScript · Python', 'Berlin'][index]
+                      }
+                      onChange={(event) => set({ [key]: event.target.value })}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid gap-2">
+              <Toggle
+                label="Animations"
+                hint="Shapes spin and text eases in. GitHub honours reduced motion."
+                checked={form.motion}
+                onChange={(motion) => set({ motion })}
+              />
+              <Toggle
+                label="Stats section"
+                hint="Stars, contributions, a 21-day calendar and the language bar."
+                checked={form.showStats}
+                onChange={(showStats) => set({ showStats })}
+              />
+            </div>
+
+            <SaveRow
+              saving={saving}
+              savedAt={savedAt}
+              label="Save card style"
+            />
           </div>
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <ColorField
-              label="Accent"
-              value={form.accent}
-              fallback={DEFAULTS.accent}
-              onChange={(accent) => set({ accent })}
-            />
-            <ColorField
-              label="Background"
-              value={form.background}
-              fallback={DEFAULTS.background}
-              onChange={(background) => set({ background })}
-            />
-            <ColorField
-              label="Text"
-              value={form.text}
-              fallback={DEFAULTS.text}
-              onChange={(text) => set({ text })}
-            />
-          </div>
-
-          <label className="block">
-            <span className={labelClass}>Corner rounding: {form.radius}px</span>
-            <input
-              type="range"
-              min={0}
-              max={40}
-              step={1}
-              value={form.radius}
-              onChange={(event) => set({ radius: Number(event.target.value) })}
-              className="w-full accent-primary"
-            />
-          </label>
-
-          <label className="block">
-            <span className={labelClass}>Tagline</span>
-            <input
-              className={inputClass}
-              value={form.tagline}
-              maxLength={90}
-              placeholder="Full-stack developer · Discord infrastructure · Automation"
-              onChange={(event) => set({ tagline: event.target.value })}
-            />
-            <span className="mt-1 block text-right text-[11px] text-base-content/30">
-              {form.tagline.length}/90
-            </span>
-          </label>
-
-          <SaveRow saving={saving} savedAt={savedAt} label="Save card style" />
-        </div>
-      </Section>
+        </Section>
+      </form>
 
       <Section
         icon={<FaCopy className="w-4 h-4" />}
         title="Embed in your README"
-        description="Paste this into the README of the repository with your GitHub username. It stays in sync with the colours above."
+        description="Paste this into the README of the repository named after your GitHub username."
       >
         <div className="grid gap-4">
           <pre className="overflow-x-auto rounded-xl border border-base-content/10 bg-base-content/5 p-4 text-[11px] leading-relaxed text-base-content/70">
@@ -237,7 +335,7 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
           </div>
         </div>
       </Section>
-    </form>
+    </div>
   );
 };
 

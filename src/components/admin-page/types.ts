@@ -9,11 +9,17 @@ export interface FormState {
   description: string;
   username: string;
   userId: string;
-  accent: string;
-  background: string;
-  text: string;
-  tagline: string;
-  radius: number;
+  seed: string;
+  scheme: SiteSettings['profileCard']['scheme'];
+  avatarShape: SiteSettings['profileCard']['avatarShape'];
+  greeting: string;
+  subtitle: string;
+  chip1: string;
+  chip2: string;
+  chip3: string;
+  motion: boolean;
+  showStats: boolean;
+  theme: 'light' | 'dark';
   social: Record<string, string>;
 }
 

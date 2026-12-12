@@ -42,19 +42,47 @@ export const SOCIAL_KEYS = [
 
 export type SocialKey = (typeof SOCIAL_KEYS)[number];
 
+/** Material 3 colour schemes the README card can build from its seed. */
+export const CARD_SCHEMES = [
+  'tonalSpot',
+  'vibrant',
+  'expressive',
+  'fidelity',
+  'monochrome',
+] as const;
+export type CardScheme = (typeof CARD_SCHEMES)[number];
+
+/** Material 3 shapes for the avatar and the decorations. */
+export const CARD_SHAPES = [
+  'cookie',
+  'cookie12',
+  'clover',
+  'sunny',
+  'flower',
+  'pill',
+  'soft',
+  'gem',
+] as const;
+export type CardShape = (typeof CARD_SHAPES)[number];
+
 /**
  * Styling for the SVG card the GitHub profile README embeds.
  *
- * Empty colours mean "use the card's built-in look", so clearing a field in the
- * admin page is the same as never setting it. `tagline` replaces the subtitle
- * line, and `radius` is the corner rounding in pixels.
+ * Empty text means "use the card's built-in look", so clearing a field in the
+ * admin page is the same as never setting it.
  */
 export interface ProfileCardSettings {
-  accent: string;
-  background: string;
-  text: string;
-  tagline: string;
-  radius: number;
+  /** One colour; the Material 3 palette grows from it. */
+  seed: string;
+  scheme: CardScheme;
+  avatarShape: CardShape;
+  greeting: string;
+  subtitle: string;
+  chips: string[];
+  motion: boolean;
+  showStats: boolean;
+  /** Theme the admin preview shows; the README picks both. */
+  theme: 'light' | 'dark';
 }
 
 export interface SiteSettings {
@@ -88,11 +116,15 @@ const emptySocial = (): Record<SocialKey, string> =>
   >;
 
 const emptyProfileCard = (): ProfileCardSettings => ({
-  accent: '',
-  background: '',
-  text: '',
-  tagline: '',
-  radius: 22,
+  seed: '',
+  scheme: 'tonalSpot',
+  avatarShape: 'cookie12',
+  greeting: '',
+  subtitle: '',
+  chips: [],
+  motion: true,
+  showStats: true,
+  theme: 'dark',
 });
 
 const defaults = (): SiteSettings => ({
@@ -120,7 +152,13 @@ export async function readSettings(dataDir: string): Promise<SiteSettings> {
   return {
     ...defaults(),
     ...stored,
-    profileCard: { ...emptyProfileCard(), ...stored.profileCard },
+    profileCard: {
+      ...emptyProfileCard(),
+      ...stored.profileCard,
+      chips: Array.isArray(stored.profileCard?.chips)
+        ? stored.profileCard.chips
+        : [],
+    },
     social: { ...emptySocial(), ...stored.social },
   };
 }
@@ -199,37 +237,77 @@ export async function updateSettings(
         throw new HttpError(400, 'profileCard must be an object');
       }
       const card = profileCard as Record<string, unknown>;
-      for (const field of ['accent', 'background', 'text'] as const) {
-        if (card[field] === undefined) continue;
-        const value = trim(
-          card[field],
-          7,
-          `profileCard.${field}`,
-        ).toLowerCase();
-        if (value && !COLOR_PATTERN.test(value)) {
+      if (card.seed !== undefined) {
+        const seed = trim(card.seed, 7, 'profileCard.seed').toLowerCase();
+        if (seed && !COLOR_PATTERN.test(seed)) {
           throw new HttpError(
             400,
-            `profileCard.${field} must be a colour like #4f7cff`,
+            'profileCard.seed must be a colour like #ff5ca8',
           );
         }
-        next.profileCard[field] = value;
+        next.profileCard.seed = seed;
       }
-      if (card.tagline !== undefined) {
-        next.profileCard.tagline = trim(
-          card.tagline,
-          90,
-          'profileCard.tagline',
+      if (card.scheme !== undefined) {
+        if (
+          !(CARD_SCHEMES as readonly string[]).includes(String(card.scheme))
+        ) {
+          throw new HttpError(400, 'profileCard.scheme is not a known scheme');
+        }
+        next.profileCard.scheme = card.scheme as CardScheme;
+      }
+      if (card.avatarShape !== undefined) {
+        if (
+          !(CARD_SHAPES as readonly string[]).includes(String(card.avatarShape))
+        ) {
+          throw new HttpError(400, 'profileCard.avatarShape is not a shape');
+        }
+        next.profileCard.avatarShape = card.avatarShape as CardShape;
+      }
+      if (card.greeting !== undefined) {
+        next.profileCard.greeting = trim(
+          card.greeting,
+          40,
+          'profileCard.greeting',
         );
       }
-      if (card.radius !== undefined) {
-        const radius = Number(card.radius);
-        if (!Number.isFinite(radius) || radius < 0 || radius > 40) {
+      if (card.subtitle !== undefined) {
+        next.profileCard.subtitle = trim(
+          card.subtitle,
+          140,
+          'profileCard.subtitle',
+        );
+      }
+      if (card.chips !== undefined) {
+        if (!Array.isArray(card.chips)) {
+          throw new HttpError(400, 'profileCard.chips must be a list');
+        }
+        if (card.chips.length > 3) {
+          throw new HttpError(400, 'profileCard.chips takes at most 3 chips');
+        }
+        next.profileCard.chips = card.chips
+          .map((value, index) => trim(value, 40, `profileCard.chips[${index}]`))
+          .filter(Boolean);
+      }
+      if (card.motion !== undefined) {
+        if (typeof card.motion !== 'boolean') {
+          throw new HttpError(400, 'profileCard.motion must be true or false');
+        }
+        next.profileCard.motion = card.motion;
+      }
+      if (card.showStats !== undefined) {
+        if (typeof card.showStats !== 'boolean') {
           throw new HttpError(
             400,
-            'profileCard.radius must be a number from 0 to 40',
+            'profileCard.showStats must be true or false',
           );
         }
-        next.profileCard.radius = Math.round(radius);
+        next.profileCard.showStats = card.showStats;
+      }
+      if (card.theme !== undefined) {
+        if (card.theme !== 'light' && card.theme !== 'dark') {
+          throw new HttpError(400, 'profileCard.theme must be light or dark');
+        }
+        next.profileCard.theme = card.theme;
       }
     }
 

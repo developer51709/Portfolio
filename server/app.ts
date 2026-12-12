@@ -97,9 +97,17 @@ export function createApp(config: Config): App {
     '/api/admin/settings',
     async (context) => {
       const response = await admin.putSettings(context);
-      // The README card draws from these settings, so drop its cached copy:
-      // the next view renders the new colours instead of the old ones.
-      if (response.ok) await cache.remove('/api/cards/profile');
+      // The README card draws from these settings, so drop its cached copies
+      // (one per theme): the next view renders the new colours, not the old.
+      if (response.ok) {
+        for (const key of [
+          '/api/cards/profile',
+          '/api/cards/profile?theme=dark',
+          '/api/cards/profile?theme=light',
+        ]) {
+          await cache.remove(key);
+        }
+      }
       return response;
     },
     { ttlSeconds: 0 },
