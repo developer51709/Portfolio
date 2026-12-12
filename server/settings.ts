@@ -7,7 +7,11 @@
  * whatever the repository config says.
  */
 import path from 'node:path';
-import type { BlockId } from './cards/expressive/render.ts';
+import {
+  PROJECT_ICONS,
+  type BlockId,
+  type ProjectChoice,
+} from './cards/expressive/render.ts';
 import { HttpError } from './http/response.ts';
 import { JsonStore } from './store.ts';
 
@@ -99,6 +103,8 @@ export interface ProfileCardSettings {
   stack: string[];
   /** README sections to show, in order. */
   blocks: BlockId[];
+  /** One entry per project slot: repository, icon and shape. */
+  projects: ProjectChoice[];
   motion: boolean;
   showStats: boolean;
   /** Theme the admin preview shows; the README picks both. */
@@ -145,6 +151,7 @@ const emptyProfileCard = (): ProfileCardSettings => ({
   about: [],
   stack: [],
   blocks: [],
+  projects: [],
   motion: true,
   showStats: true,
   theme: 'dark',
@@ -191,6 +198,13 @@ export async function readSettings(dataDir: string): Promise<SiteSettings> {
         ? stored.profileCard.blocks.filter((block) =>
             (README_BLOCKS as readonly string[]).includes(block),
           )
+        : [],
+      projects: Array.isArray(stored.profileCard?.projects)
+        ? stored.profileCard.projects.slice(0, 4).map((entry) => ({
+            repo: String(entry?.repo ?? ''),
+            icon: String(entry?.icon ?? ''),
+            shape: String(entry?.shape ?? '') as ProjectChoice['shape'],
+          }))
         : [],
     },
     social: { ...emptySocial(), ...stored.social },
@@ -351,6 +365,60 @@ export async function updateSettings(
           }
         }
         next.profileCard.blocks = blocks as BlockId[];
+      }
+      if (card.projects !== undefined) {
+        if (!Array.isArray(card.projects)) {
+          throw new HttpError(400, 'profileCard.projects must be a list');
+        }
+        if (card.projects.length > 4) {
+          throw new HttpError(
+            400,
+            'profileCard.projects takes at most 4 cards',
+          );
+        }
+        next.profileCard.projects = card.projects.map((entry, index) => {
+          if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+            throw new HttpError(
+              400,
+              `profileCard.projects[${index}] is not a card`,
+            );
+          }
+          const item = entry as Record<string, unknown>;
+          const repo = trim(
+            item.repo,
+            100,
+            `profileCard.projects[${index}].repo`,
+          );
+          if (repo && !/^[A-Za-z0-9._-]+$/.test(repo)) {
+            throw new HttpError(
+              400,
+              `profileCard.projects[${index}].repo is not a repository name`,
+            );
+          }
+          const icon = trim(
+            item.icon,
+            60,
+            `profileCard.projects[${index}].icon`,
+          );
+          if (icon && !PROJECT_ICONS.includes(icon)) {
+            throw new HttpError(
+              400,
+              `profileCard.projects[${index}].icon is not a known icon`,
+            );
+          }
+          const shape = trim(
+            item.shape,
+            20,
+            `profileCard.projects[${index}].shape`,
+          );
+          if (shape && !(CARD_SHAPES as readonly string[]).includes(shape)) {
+            throw new HttpError(
+              400,
+              `profileCard.projects[${index}].shape is not a shape`,
+            );
+          }
+          return { repo, icon, shape: shape as CardShape };
+        });
       }
       if (card.motion !== undefined) {
         if (typeof card.motion !== 'boolean') {

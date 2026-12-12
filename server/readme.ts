@@ -6,7 +6,11 @@
  * the console rewrites the file with the `GITHUB_TOKEN` from the environment.
  */
 import { resolveConfig } from './cards/expressive/config.ts';
-import { loadReadmeData, type ReadmeData } from './cards/expressive/data.ts';
+import {
+  loadReadmeData,
+  resolveProjects,
+  type ReadmeData,
+} from './cards/expressive/data.ts';
 import { linkButtons, socialLinks } from './cards/expressive/links.ts';
 import { BLOCKS } from './cards/expressive/render.ts';
 import type { SiteSettings } from './settings.ts';
@@ -67,10 +71,10 @@ export function buildReadme(
     }
     if (id === 'about') parts.push(picture('about', 'About me'));
     if (id === 'stack') parts.push(picture('stack', 'Tech stack'));
-    if (id === 'projects' && data?.projects.length) {
-      const cards = data.projects.map(
-        (repo, index) =>
-          `<a href="${esc(repo.url)}">${picture('project', repo.name, '49%', { i: String(index) })}</a>`,
+    if (id === 'projects' && data) {
+      const cards = resolveProjects(data, c.projects).map(
+        (item, index) =>
+          `<a href="${esc(item.project.url)}">${picture('project', item.project.name, '49%', { i: String(index) })}</a>`,
       );
       for (let index = 0; index < cards.length; index += 2) {
         parts.push(cards.slice(index, index + 2).join('&nbsp;'));

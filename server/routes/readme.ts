@@ -6,7 +6,11 @@
  * failed GitHub fetch answers with a small error card like the other cards.
  */
 import { isBlock, resolveConfig } from '../cards/expressive/config.ts';
-import { loadAvatar, loadReadmeData } from '../cards/expressive/data.ts';
+import {
+  loadAvatar,
+  loadReadmeData,
+  resolveProjects,
+} from '../cards/expressive/data.ts';
 import { linkButtons, socialLinks } from '../cards/expressive/links.ts';
 import { palette } from '../cards/expressive/palette.ts';
 import {
@@ -14,6 +18,7 @@ import {
   buttonBlock,
   heroBlock,
   projectBlock,
+  PROJECT_ICONS,
   socialBlock,
   stackBlock,
   statsBlock,
@@ -72,7 +77,10 @@ export function createReadme(config: Config): RouteHandler {
         return json({
           socials: socialLinks(settings).length,
           buttons: linkButtons(settings).length,
-          projects: data?.projects.length ?? 0,
+          projects: data ? resolveProjects(data, c.projects).length : 0,
+          // Choices for the project popup: every repository plus the icons.
+          repos: data?.all.slice(0, 60).map((repo) => repo.name) ?? [],
+          icons: PROJECT_ICONS,
         });
       }
 
@@ -116,14 +124,16 @@ export function createReadme(config: Config): RouteHandler {
           drawing = streakBlock(data, p);
           title = 'Streak';
         } else {
-          const index = indexOf(context.url.searchParams, data.projects.length);
-          if (index < 0)
-            return json({ error: 'No such project' }, { status: 404 });
-          const project = data.projects[index];
-          if (!project)
-            return json({ error: 'No such project' }, { status: 404 });
-          drawing = projectBlock(project, p, index);
-          title = project.name;
+          const items = resolveProjects(data, c.projects);
+          const index = indexOf(context.url.searchParams, items.length);
+          const item = index < 0 ? null : items[index];
+          if (!item) return json({ error: 'No such project' }, { status: 404 });
+          drawing = projectBlock(item.project, p, index, {
+            repo: item.project.name,
+            icon: item.icon,
+            shape: item.shape as never,
+          });
+          title = item.project.name;
         }
       }
 

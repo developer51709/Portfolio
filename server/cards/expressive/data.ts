@@ -5,6 +5,7 @@
  * and the in-memory cache: one visit to a profile draws nine images from the
  * same data.
  */
+import type { ProjectChoice } from './render.ts';
 
 export interface Day {
   c: number;
@@ -32,7 +33,10 @@ export interface ReadmeData {
   contributions: number | null;
   weeks: Day[][] | null;
   streak: { current: number; longest: number } | null;
+  /** The default project slots: pinned repos, or the most starred owned ones. */
   projects: Project[];
+  /** Every repository the project popup can pick from. */
+  all: Project[];
 }
 
 const cache = new Map<string, { value: ReadmeData; expires: number }>();
@@ -266,6 +270,23 @@ async function fetchData(username: string): Promise<ReadmeData> {
           language: repo.language ? String(repo.language) : null,
         }));
 
+  const owned: Project[] = repos.map((repo) => ({
+    name: String(repo.name ?? ''),
+    url: String(repo.html_url ?? `https://github.com/${username}/${repo.name}`),
+    description: String(repo.description ?? '').trim(),
+    stars: Number(repo.stargazers_count ?? 0),
+    fork: Boolean(repo.fork),
+    language: repo.language ? String(repo.language) : null,
+  }));
+  const seen = new Set<string>();
+  const all: Project[] = [];
+  for (const project of [...(extras?.pins ?? []), ...owned]) {
+    const key = project.name.toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    all.push(project);
+  }
+
   return {
     name: String(profile.name ?? username),
     login: username,
@@ -280,7 +301,43 @@ async function fetchData(username: string): Promise<ReadmeData> {
     weeks: extras?.weeks ?? null,
     streak: extras?.streak ?? null,
     projects,
+    all,
   };
+}
+
+/** A project slot after the admin choices are applied. */
+export interface ResolvedProject {
+  project: Project;
+  icon: string;
+  shape: string;
+}
+
+export const PROJECT_SLOTS = 4;
+
+/**
+ * Apply the saved project slots: a chosen repository wins, an empty slot keeps
+ * the default order. Unknown repository names fall back to the default too.
+ */
+export function resolveProjects(
+  data: ReadmeData,
+  choices: ProjectChoice[],
+): ResolvedProject[] {
+  const byName = new Map(
+    data.all.map((repo) => [repo.name.toLowerCase(), repo] as const),
+  );
+  const out: ResolvedProject[] = [];
+  for (let index = 0; index < PROJECT_SLOTS; index += 1) {
+    const choice = choices[index];
+    const picked = choice?.repo ? byName.get(choice.repo.toLowerCase()) : null;
+    const project = picked ?? data.projects[index];
+    if (!project) continue;
+    out.push({
+      project,
+      icon: choice?.icon ?? '',
+      shape: choice?.shape ?? '',
+    });
+  }
+  return out;
 }
 
 export async function loadReadmeData(username: string): Promise<ReadmeData> {

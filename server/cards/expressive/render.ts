@@ -47,6 +47,57 @@ export const BLOCKS: BlockId[] = [
   'buttons',
 ];
 
+/** A project slot: which repository, which icon, which shape behind it. */
+export interface ProjectChoice {
+  repo: string;
+  icon: string;
+  shape: ShapeName | '';
+}
+
+/** Icons the project cards can use, offered in the admin popup. */
+export const PROJECT_ICONS: string[] = [
+  'code',
+  'terminal',
+  'rocket_launch',
+  'widgets',
+  'palette',
+  'star',
+  'favorite',
+  'public',
+  'music_note',
+  'sports_esports',
+  'monitoring',
+  'work',
+  'brand:github',
+  'brand:discord',
+  'brand:telegram',
+  'brand:x',
+  'brand:typescript',
+  'brand:javascript',
+  'brand:python',
+  'brand:rust',
+  'brand:go',
+  'brand:kotlin',
+  'brand:swift',
+  'brand:react',
+  'brand:nodedotjs',
+  'brand:nextdotjs',
+  'brand:vuedotjs',
+  'brand:svelte',
+  'brand:html5',
+  'brand:css',
+  'brand:tailwindcss',
+  'brand:vite',
+  'brand:docker',
+  'brand:git',
+  'brand:postgresql',
+  'brand:figma',
+  'brand:cplusplus',
+  'brand:dotnet',
+  'brand:php',
+  'brand:dart',
+];
+
 export interface CardConfig {
   seed: string;
   scheme: SchemeName;
@@ -57,6 +108,8 @@ export interface CardConfig {
   about: string[];
   stack: string[];
   blocks: BlockId[];
+  /** One entry per project slot; empty fields keep the defaults. */
+  projects: ProjectChoice[];
   motion: boolean;
   showStats: boolean;
   theme: 'light' | 'dark';
@@ -554,14 +607,17 @@ export function projectBlock(
   repo: Project,
   p: Palette,
   index: number,
+  choice?: ProjectChoice,
 ): Drawing {
   const w = 412;
   const h = 232;
   const delay = 0.08 * index;
   const sh: ShapeName =
-    (['cookie', 'clover', 'sunny', 'flower'] as ShapeName[])[index % 4] ??
+    (choice?.shape as ShapeName | undefined) ||
+    (['cookie', 'clover', 'sunny', 'flower'] as ShapeName[])[index % 4] ||
     'cookie';
-  const glyph = repo.language ? techIcon(repo.language) : 'code';
+  const glyph =
+    choice?.icon || (repo.language ? techIcon(repo.language) : 'code');
   const b: string[] = [
     `<rect width="${w}" height="${h}" rx="28" fill="${p.surfaceContainerHigh}"/>`,
   ];

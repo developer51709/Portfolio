@@ -41,6 +41,13 @@ export interface ReadmePublish {
   error?: string;
 }
 
+/** One project slot: which repository, which icon, which shape behind it. */
+export interface ReadmeProjectSettings {
+  repo: string;
+  icon: string;
+  shape: string;
+}
+
 /** Styling for the SVG card the GitHub profile README embeds. */
 export interface ProfileCardSettings {
   seed: string;
@@ -60,6 +67,7 @@ export interface ProfileCardSettings {
   about: string[];
   stack: string[];
   blocks: ReadmeBlock[];
+  projects: ReadmeProjectSettings[];
   motion: boolean;
   showStats: boolean;
   theme: 'light' | 'dark';

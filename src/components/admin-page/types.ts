@@ -1,6 +1,7 @@
 import type {
   AdminSettingsResponse,
   ReadmeBlock,
+  ReadmeProjectSettings,
   SiteSettings,
 } from '../../interfaces/admin';
 
@@ -22,6 +23,8 @@ export interface FormState {
   about: string;
   stack: string;
   blocks: ReadmeBlock[];
+  /** Always four slots; empty fields keep the card's default. */
+  projects: ReadmeProjectSettings[];
   motion: boolean;
   showStats: boolean;
   theme: 'light' | 'dark';

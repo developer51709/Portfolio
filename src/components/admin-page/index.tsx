@@ -126,6 +126,14 @@ const toForm = (settings: SiteSettings): FormState => ({
   blocks: settings.profileCard.blocks.length
     ? settings.profileCard.blocks
     : README_BLOCKS.map((block) => block.id),
+  projects: [0, 1, 2, 3].map(
+    (index) =>
+      settings.profileCard.projects?.[index] ?? {
+        repo: '',
+        icon: '',
+        shape: '',
+      },
+  ),
   motion: settings.profileCard.motion,
   showStats: settings.profileCard.showStats,
   theme: settings.profileCard.theme,

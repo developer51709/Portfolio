@@ -6,7 +6,13 @@
  * comes from the same renderer as the README image.
  */
 import type { ProfileCardSettings, SiteSettings } from '../../settings.ts';
-import { BLOCKS, type BlockId, type CardConfig } from './render.ts';
+import {
+  BLOCKS,
+  PROJECT_ICONS,
+  type BlockId,
+  type CardConfig,
+  type ProjectChoice,
+} from './render.ts';
 import type { SchemeName, ShapeName } from './types.ts';
 
 const USERNAME = 'developer51709';
@@ -45,6 +51,28 @@ function list(value: string | null, fallback: string[], max: number): string[] {
     .slice(0, max);
 }
 
+/** One `p0=repo,icon,shape` query value for the admin preview. */
+function projectChoice(value: string | null): ProjectChoice | null {
+  if (value === null) return null;
+  const [repo = '', icon = '', shape = ''] = value.split(',');
+  return {
+    repo: repo.trim().slice(0, 100),
+    icon: PROJECT_ICONS.includes(icon.trim()) ? icon.trim() : '',
+    shape: SHAPES.includes(shape.trim() as ShapeName)
+      ? (shape.trim() as ShapeName)
+      : '',
+  };
+}
+
+function savedChoice(entry: ProjectChoice | undefined): ProjectChoice {
+  if (!entry) return { repo: '', icon: '', shape: '' };
+  return {
+    repo: entry.repo,
+    icon: PROJECT_ICONS.includes(entry.icon) ? entry.icon : '',
+    shape: SHAPES.includes(entry.shape as ShapeName) ? entry.shape : '',
+  };
+}
+
 export function resolveConfig(
   settings: SiteSettings,
   query: URLSearchParams,
@@ -64,6 +92,11 @@ export function resolveConfig(
     [] as string[],
     BLOCKS.length,
   ).filter((id): id is BlockId => (BLOCKS as string[]).includes(id));
+  const projects: ProjectChoice[] = [0, 1, 2, 3].map(
+    (index) =>
+      projectChoice(query.get(`p${index}`)) ??
+      savedChoice(saved.projects[index]),
+  );
   const chips = query.has('chip')
     ? query.getAll('chip')
     : saved.chips.length
@@ -103,6 +136,7 @@ export function resolveConfig(
       : saved.blocks.length
         ? saved.blocks
         : [...BLOCKS],
+    projects,
     motion: flag('motion', saved.motion),
     showStats: flag('stats', saved.showStats),
     theme: themeValue === 'light' ? 'light' : 'dark',
