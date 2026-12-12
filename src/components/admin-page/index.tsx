@@ -24,10 +24,11 @@ import {
 import {
   AdminSession,
   AdminSettingsResponse,
+  ReadmePublish,
   SiteSettings,
 } from '../../interfaces/admin';
 import OverviewPage from './overview';
-import ReadmePage from './readme';
+import ReadmePage, { README_BLOCKS } from './readme';
 import SeoPage from './seo';
 import SitePage from './site';
 import SocialsPage from './socials';
@@ -120,6 +121,11 @@ const toForm = (settings: SiteSettings): FormState => ({
   chip1: settings.profileCard.chips[0] ?? '',
   chip2: settings.profileCard.chips[1] ?? '',
   chip3: settings.profileCard.chips[2] ?? '',
+  about: settings.profileCard.about.join('\n'),
+  stack: settings.profileCard.stack.join(', '),
+  blocks: settings.profileCard.blocks.length
+    ? settings.profileCard.blocks
+    : README_BLOCKS.map((block) => block.id),
   motion: settings.profileCard.motion,
   showStats: settings.profileCard.showStats,
   theme: settings.profileCard.theme,
@@ -309,6 +315,7 @@ const AdminPage = () => {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [readme, setReadme] = useState<ReadmePublish | null>(null);
 
   const [active, setActive] = useState(pageFromHash);
   const [collapsed, setCollapsed] = useState(
@@ -400,10 +407,14 @@ const AdminPage = () => {
       setSavedAt(null);
       setError(null);
       try {
-        const result = await api<{ settings: SiteSettings }>(
-          '/api/admin/settings',
-          { method: 'PUT', body: JSON.stringify(patch) },
-        );
+        const result = await api<{
+          settings: SiteSettings;
+          readme?: ReadmePublish;
+        }>('/api/admin/settings', {
+          method: 'PUT',
+          body: JSON.stringify(patch),
+        });
+        setReadme(result.readme ?? null);
         setSettings((current) =>
           current
             ? {
@@ -516,6 +527,21 @@ const AdminPage = () => {
           {error && (
             <div className="mb-4">
               <Banner tone="error">{error}</Banner>
+            </div>
+          )}
+
+          {readme && (
+            <div className="mb-4">
+              {readme.error ? (
+                <Banner tone="error">README not updated: {readme.error}</Banner>
+              ) : (
+                <Banner tone="success">
+                  {readme.updated
+                    ? 'README updated in'
+                    : 'README already up to date in'}{' '}
+                  {readme.repo}
+                </Banner>
+              )}
             </div>
           )}
 

@@ -13,6 +13,7 @@ import { bytes, HttpError, json, type RouteContext } from './http/response.ts';
 import { Router } from './http/router.ts';
 import { createAdminRoutes } from './routes/admin.ts';
 import { createCards } from './routes/cards.ts';
+import { createReadme } from './routes/readme.ts';
 import createInvoice from './routes/create-invoice.ts';
 import githubContributions from './routes/github-contributions.ts';
 import githubStats from './routes/github-stats.ts';
@@ -60,6 +61,9 @@ export function createApp(config: Config): App {
   };
 
   api.get('/api/cards/:card', createCards(config), { ttlSeconds: 15 * 60 });
+  // One image per README block. Not disk-cached: the render reads the in-memory
+  // GitHub cache, and a settings save must show up on the next view.
+  api.get('/api/readme/:block', createReadme(config), { ttlSeconds: 0 });
   api.get('/api/github-contributions', githubContributions, {
     ttlSeconds: 6 * 60 * 60,
   });

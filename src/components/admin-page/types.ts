@@ -1,5 +1,6 @@
 import type {
   AdminSettingsResponse,
+  ReadmeBlock,
   SiteSettings,
 } from '../../interfaces/admin';
 
@@ -17,6 +18,10 @@ export interface FormState {
   chip1: string;
   chip2: string;
   chip3: string;
+  /** One item per line; split when saving. */
+  about: string;
+  stack: string;
+  blocks: ReadmeBlock[];
   motion: boolean;
   showStats: boolean;
   theme: 'light' | 'dark';

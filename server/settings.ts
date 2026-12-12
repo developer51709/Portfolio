@@ -7,8 +7,22 @@
  * whatever the repository config says.
  */
 import path from 'node:path';
+import type { BlockId } from './cards/expressive/render.ts';
 import { HttpError } from './http/response.ts';
 import { JsonStore } from './store.ts';
+
+/** The README sections, in the order the profile shows them. */
+export const README_BLOCKS: readonly BlockId[] = [
+  'hero',
+  'socials',
+  'about',
+  'stack',
+  'projects',
+  'stats',
+  'streak',
+  'wave',
+  'buttons',
+];
 
 export const SOCIAL_KEYS = [
   'linkedin',
@@ -79,6 +93,12 @@ export interface ProfileCardSettings {
   greeting: string;
   subtitle: string;
   chips: string[];
+  /** Lines of the "About me" card. */
+  about: string[];
+  /** Chips of the "Tech stack" card. */
+  stack: string[];
+  /** README sections to show, in order. */
+  blocks: BlockId[];
   motion: boolean;
   showStats: boolean;
   /** Theme the admin preview shows; the README picks both. */
@@ -122,6 +142,9 @@ const emptyProfileCard = (): ProfileCardSettings => ({
   greeting: '',
   subtitle: '',
   chips: [],
+  about: [],
+  stack: [],
+  blocks: [],
   motion: true,
   showStats: true,
   theme: 'dark',
@@ -157,6 +180,17 @@ export async function readSettings(dataDir: string): Promise<SiteSettings> {
       ...stored.profileCard,
       chips: Array.isArray(stored.profileCard?.chips)
         ? stored.profileCard.chips
+        : [],
+      about: Array.isArray(stored.profileCard?.about)
+        ? stored.profileCard.about
+        : [],
+      stack: Array.isArray(stored.profileCard?.stack)
+        ? stored.profileCard.stack
+        : [],
+      blocks: Array.isArray(stored.profileCard?.blocks)
+        ? stored.profileCard.blocks.filter((block) =>
+            (README_BLOCKS as readonly string[]).includes(block),
+          )
         : [],
     },
     social: { ...emptySocial(), ...stored.social },
@@ -287,6 +321,36 @@ export async function updateSettings(
         next.profileCard.chips = card.chips
           .map((value, index) => trim(value, 40, `profileCard.chips[${index}]`))
           .filter(Boolean);
+      }
+      for (const field of ['about', 'stack'] as const) {
+        if (card[field] === undefined) continue;
+        if (!Array.isArray(card[field])) {
+          throw new HttpError(400, `profileCard.${field} must be a list`);
+        }
+        const list = card[field] as unknown[];
+        if (list.length > (field === 'about' ? 5 : 10)) {
+          throw new HttpError(
+            400,
+            `profileCard.${field} takes at most ${field === 'about' ? 5 : 10} items`,
+          );
+        }
+        next.profileCard[field] = list
+          .map((value, index) =>
+            trim(value, 60, `profileCard.${field}[${index}]`),
+          )
+          .filter(Boolean);
+      }
+      if (card.blocks !== undefined) {
+        if (!Array.isArray(card.blocks)) {
+          throw new HttpError(400, 'profileCard.blocks must be a list');
+        }
+        const blocks = card.blocks.map((value) => String(value));
+        for (const block of blocks) {
+          if (!(README_BLOCKS as readonly string[]).includes(block)) {
+            throw new HttpError(400, `Unknown README section: ${block}`);
+          }
+        }
+        next.profileCard.blocks = blocks as BlockId[];
       }
       if (card.motion !== undefined) {
         if (typeof card.motion !== 'boolean') {

@@ -21,6 +21,26 @@ export interface AdminSession {
   };
 }
 
+/** The README sections, in the order the profile shows them. */
+export type ReadmeBlock =
+  | 'hero'
+  | 'socials'
+  | 'about'
+  | 'stack'
+  | 'projects'
+  | 'stats'
+  | 'streak'
+  | 'wave'
+  | 'buttons';
+
+/** What the save did to the profile repository. */
+export interface ReadmePublish {
+  updated: boolean;
+  repo: string | null;
+  url?: string;
+  error?: string;
+}
+
 /** Styling for the SVG card the GitHub profile README embeds. */
 export interface ProfileCardSettings {
   seed: string;
@@ -37,6 +57,9 @@ export interface ProfileCardSettings {
   greeting: string;
   subtitle: string;
   chips: string[];
+  about: string[];
+  stack: string[];
+  blocks: ReadmeBlock[];
   motion: boolean;
   showStats: boolean;
   theme: 'light' | 'dark';

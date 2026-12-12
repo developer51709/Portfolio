@@ -38,6 +38,7 @@ import {
   updateInvoice,
 } from '../invoices.ts';
 import { decideReview, deleteReview, listReviews } from '../reviews.ts';
+import { publishReadme } from '../readme.ts';
 import { createOxaPayment } from '../services/oxapay.ts';
 import {
   readSettings,
@@ -256,7 +257,10 @@ export function createAdminRoutes(config: Config): AdminRoutes {
       requireSession(context);
       requireMutation(context);
       const settings = await updateSettings(config.dataDir, context.body);
-      return noStore({ settings });
+      // Saving also rewrites the profile README with the same token the cards
+      // use. A failure here must not undo the save, so it comes back as data.
+      const readme = await publishReadme(requestOrigin(context), settings);
+      return noStore({ settings, readme });
     },
 
     async lanyardList(context) {

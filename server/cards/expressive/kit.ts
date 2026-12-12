@@ -7,7 +7,7 @@
  */
 import metrics from './metrics.json';
 import { FONT } from './font.ts';
-import { SYMBOLS } from './icons.ts';
+import { BRANDS, SYMBOLS } from './icons.ts';
 import type { Palette, ShapeName } from './types.ts';
 
 const METRICS = metrics as Record<string, Record<string, number>>;
@@ -140,10 +140,22 @@ export function icon(
   size: number,
   fill: string,
 ): string {
+  if (name.startsWith('brand:')) {
+    const brand = BRANDS[name.slice(6)];
+    if (!brand) return '';
+    return `<path d="${brand.d}" fill="${fill}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(size / 24).toFixed(4)})"/>`;
+  }
   const d = SYMBOLS[name];
   if (!d) return '';
   const scale = size / 960;
   return `<path d="${d}" fill="${fill}" transform="translate(${x.toFixed(1)} ${(y + 960 * scale).toFixed(1)}) scale(${scale.toFixed(4)})"/>`;
+}
+
+/** The Simple Icons title and brand colour, when the icon is a brand. */
+export function brandOf(name: string): { title: string; color: string } | null {
+  if (!name.startsWith('brand:')) return null;
+  const brand = BRANDS[name.slice(6)];
+  return brand ? { title: brand.title, color: `#${brand.c}` } : null;
 }
 
 // Svg

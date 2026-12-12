@@ -12,5 +12,34 @@ export type ShapeName =
 export type SchemeName =
   'tonalSpot' | 'vibrant' | 'expressive' | 'fidelity' | 'monochrome';
 
-/** Material 3 colour roles, e.g. `surfaceContainer` or `onPrimary`. */
-export type Palette = Record<string, string>;
+/** Material 3 colour roles; one value per role for light or dark. */
+export type Role =
+  | 'primary'
+  | 'onPrimary'
+  | 'primaryContainer'
+  | 'onPrimaryContainer'
+  | 'secondary'
+  | 'onSecondary'
+  | 'secondaryContainer'
+  | 'onSecondaryContainer'
+  | 'tertiary'
+  | 'onTertiary'
+  | 'tertiaryContainer'
+  | 'onTertiaryContainer'
+  | 'surface'
+  | 'surfaceDim'
+  | 'surfaceBright'
+  | 'surfaceContainerLowest'
+  | 'surfaceContainerLow'
+  | 'surfaceContainer'
+  | 'surfaceContainerHigh'
+  | 'surfaceContainerHighest'
+  | 'onSurface'
+  | 'onSurfaceVariant'
+  | 'outline'
+  | 'outlineVariant'
+  | 'inverseSurface'
+  | 'inverseOnSurface'
+  | 'inversePrimary';
+
+export type Palette = Record<Role, string>;

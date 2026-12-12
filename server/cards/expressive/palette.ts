@@ -15,7 +15,7 @@ import {
   SchemeTonalSpot,
   SchemeVibrant,
 } from '@material/material-color-utilities';
-import type { Palette, SchemeName } from './types.ts';
+import type { Palette, Role, SchemeName } from './types.ts';
 
 const SCHEMES = {
   tonalSpot: SchemeTonalSpot,
@@ -25,7 +25,7 @@ const SCHEMES = {
   monochrome: SchemeMonochrome,
 };
 
-const ROLES = [
+const ROLES: readonly Role[] = [
   'primary',
   'onPrimary',
   'primaryContainer',
@@ -53,7 +53,7 @@ const ROLES = [
   'inverseSurface',
   'inverseOnSurface',
   'inversePrimary',
-] as const;
+];
 
 const schemes = new Map<string, Palette>();
 
@@ -72,7 +72,7 @@ export function palette(
     dark,
     0,
   ) as unknown as Record<string, number>;
-  const out: Palette = {};
+  const out = {} as Palette;
   for (const role of ROLES) out[role] = hexFromArgb(roles[role] ?? 0);
   schemes.set(key, out);
   return out;
