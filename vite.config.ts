@@ -1,22 +1,38 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import CONFIG from './gitprofile.config.ts';
-import { createHtmlPlugin } from 'vite-plugin-html';
+
+/**
+ * Fills the `<%- name %>` slots in `index.html` before Vite processes it.
+ *
+ * This replaces `vite-plugin-html`, whose HTML parser depended on an old
+ * `css-what` with three published advisories (`npm audit`). All the template
+ * needs is plain text substitution, so a few lines do the job without the
+ * parser, and they keep working the same way in dev and in a build.
+ */
+const fillHtmlTemplate = (values: Record<string, string>): Plugin => ({
+  name: 'fill-html-template',
+  transformIndexHtml: {
+    order: 'pre',
+    handler: (html) =>
+      html.replace(/<%[-=]\s*([\w.]+)\s*%>/g, (slot, key: string) =>
+        key in values ? values[key] : slot,
+      ),
+  },
+});
 
 // https://vitejs.dev/config/
 export default defineConfig({
   base: CONFIG.base || '/',
   plugins: [
     react(),
-    createHtmlPlugin({
-      inject: {
-        data: {
-          metaTitle: CONFIG.seo.title,
-          metaDescription: CONFIG.seo.description,
-          metaImageURL: CONFIG.seo.imageURL,
-          googleAnalyticsScript: CONFIG.googleAnalytics.id
-            ? `<!-- Global site tag (gtag.js) - Google Analytics -->
+    fillHtmlTemplate({
+      metaTitle: CONFIG.seo.title,
+      metaDescription: CONFIG.seo.description,
+      metaImageURL: CONFIG.seo.imageURL,
+      googleAnalyticsScript: CONFIG.googleAnalytics.id
+        ? `<!-- Global site tag (gtag.js) - Google Analytics -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=${CONFIG.googleAnalytics.id}"></script>
 <script>
   window.dataLayer = window.dataLayer || [];
@@ -24,9 +40,7 @@ export default defineConfig({
   gtag('js', new Date());
   gtag('config', '${CONFIG.googleAnalytics.id}');
 </script>`
-            : '',
-        },
-      },
+        : '',
     }),
     ...(CONFIG.enablePWA
       ? [
