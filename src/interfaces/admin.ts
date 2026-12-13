@@ -54,6 +54,14 @@ export interface ReadmeLinkItem {
   url: string;
 }
 
+/** One manual button on the buttons card. */
+export interface ReadmeButtonItem {
+  icon: string;
+  label: string;
+  url: string;
+  style: 'filled' | 'tonal';
+}
+
 /** One stack group: a small title above its chips. */
 export interface ReadmeStackGroup {
   title: string;
@@ -88,6 +96,7 @@ export interface ProfileCardSettings {
   about: ReadmeCardItem[];
   stackGroups: ReadmeStackGroup[];
   links: ReadmeLinkItem[];
+  buttons: ReadmeButtonItem[];
   iconFill: boolean;
   aboutTitle: string;
   stackTitle: string;

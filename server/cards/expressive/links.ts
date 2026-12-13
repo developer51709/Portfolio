@@ -82,7 +82,27 @@ export function socialLinks(settings: SiteSettings): SocialLink[] {
   return cardLinks(socialLinkItems(settings));
 }
 
-/** Only the site link; the README has no "all repositories" button. */
+/** The buttons card holds at most this many entries. */
+export const BUTTON_LIMIT = 4;
+
+/** The saved button list, ready to draw with safe addresses and styles. */
+export function cardButtons(items: LinkButton[]): LinkButton[] {
+  return items
+    .filter((item) => item.label && item.url)
+    .slice(0, BUTTON_LIMIT)
+    .map((item): LinkButton => ({
+      label: item.label,
+      icon: item.icon || 'link',
+      url: href(item.url),
+      style: item.style === 'tonal' ? 'tonal' : 'filled',
+    }))
+    .filter((item) => item.url);
+}
+
+/**
+ * Legacy: the website from the Socials page. Used only while no button list is
+ * saved, so profiles made before the button editor keep their link.
+ */
 export function linkButtons(settings: SiteSettings): LinkButton[] {
   const website = href(settings.social.website ?? '');
   if (!website) return [];

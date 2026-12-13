@@ -12,7 +12,11 @@ import {
   sourceColorFromImage,
 } from '@material/material-color-utilities';
 import { FaGithub, FaPen, FaTimes } from 'react-icons/fa';
-import type { ReadmeBlock, ReadmeLinkItem } from '../../interfaces/admin';
+import type {
+  ReadmeBlock,
+  ReadmeButtonItem,
+  ReadmeLinkItem,
+} from '../../interfaces/admin';
 import type { AdminPageProps } from './types';
 import { SaveRow, Section, inputClass, labelClass } from './ui';
 
@@ -89,6 +93,7 @@ const ICON_LABELS: Record<string, string> = {
   star: 'Star',
   favorite: 'Heart',
   public: 'Globe',
+  language: 'Globe',
   music_note: 'Music',
   sports_esports: 'Gamepad',
   monitoring: 'Chart',
@@ -495,6 +500,109 @@ const LinkRows = ({
   </div>
 );
 
+/** Rows of icon, name, address and style for the buttons card. */
+const ButtonRows = ({
+  items,
+  icons,
+  max,
+  onChange,
+}: {
+  items: ReadmeButtonItem[];
+  icons: string[];
+  max: number;
+  onChange: (items: ReadmeButtonItem[]) => void;
+}) => (
+  <div className="grid gap-2">
+    {items.map((item, index) => (
+      <div key={index} className="flex items-start gap-2">
+        <IconPicker
+          value={item.icon}
+          icons={icons}
+          onChange={(icon) =>
+            onChange(
+              items.map((row, i) => (i === index ? { ...row, icon } : row)),
+            )
+          }
+        />
+        <div className="grid flex-1 gap-1.5">
+          <div className="flex gap-1.5">
+            <input
+              className={inputClass}
+              value={item.label}
+              maxLength={40}
+              placeholder="Website"
+              onChange={(event) =>
+                onChange(
+                  items.map((row, i) =>
+                    i === index ? { ...row, label: event.target.value } : row,
+                  ),
+                )
+              }
+            />
+            <select
+              aria-label="Button style"
+              className={`${inputClass} w-24 flex-shrink-0`}
+              value={item.style}
+              onChange={(event) =>
+                onChange(
+                  items.map((row, i) =>
+                    i === index
+                      ? {
+                          ...row,
+                          style:
+                            event.target.value === 'tonal' ? 'tonal' : 'filled',
+                        }
+                      : row,
+                  ),
+                )
+              }
+            >
+              <option value="filled">Filled</option>
+              <option value="tonal">Tonal</option>
+            </select>
+          </div>
+          <input
+            className={inputClass}
+            value={item.url}
+            maxLength={200}
+            spellCheck={false}
+            placeholder="https://example.com"
+            onChange={(event) =>
+              onChange(
+                items.map((row, i) =>
+                  i === index ? { ...row, url: event.target.value } : row,
+                ),
+              )
+            }
+          />
+        </div>
+        <button
+          type="button"
+          aria-label="Remove button"
+          onClick={() => onChange(items.filter((_, i) => i !== index))}
+          className="rounded-full p-2 text-base-content/40 transition-colors hover:text-base-content"
+        >
+          <FaTimes className="h-3 w-3" />
+        </button>
+      </div>
+    ))}
+    {items.length < max && (
+      <button
+        type="button"
+        onClick={() =>
+          onChange([
+            ...items,
+            { icon: 'link', label: '', url: '', style: 'filled' },
+          ])
+        }
+        className="justify-self-start rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content"
+      >
+        + Add button
+      </button>
+    )}
+  </div>
+);
+
 type Editing =
   | { kind: 'hero' }
   | { kind: 'about' }
@@ -622,6 +730,12 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
       if (!label || !url) continue;
       params.append('lk', `${link.icon}~${label}~${url}`);
     }
+    for (const button of form.buttons) {
+      const label = button.label.trim();
+      const url = button.url.trim();
+      if (!label || !url) continue;
+      params.append('bt', `${button.icon}~${label}~${url}~${button.style}`);
+    }
     // Titles and labels always travel, so an emptied field shows the default.
     params.set('atitle', form.aboutTitle.trim());
     params.set('stitle', form.stackTitle.trim());
@@ -715,6 +829,14 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             url: link.url.trim(),
           }))
           .filter((link) => link.label),
+        buttons: form.buttons
+          .map((button) => ({
+            icon: button.icon,
+            label: button.label.trim(),
+            url: button.url.trim(),
+            style: button.style,
+          }))
+          .filter((button) => button.label),
         iconFill: form.iconFill,
         stack: form.stack
           .split(/[\n,]/)
@@ -798,7 +920,13 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
     { length: Math.max(meta.projects, 1) },
     (_, index) => index,
   );
-  const buttons = Array.from({ length: meta.buttons }, (_, index) => index);
+  const buttonCount = form.buttons.filter(
+    (button) => button.label.trim() && button.url.trim(),
+  ).length;
+  const buttons = Array.from(
+    { length: buttonCount || meta.buttons },
+    (_, index) => index,
+  );
   const activeProject =
     editing?.kind === 'project' ? form.projects[editing.index] : null;
 
@@ -1531,18 +1659,52 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
       {editing?.kind === 'buttons' && (
         <Popup
           title="Buttons card"
-          description="The link buttons at the end of the README."
+          description="Each button has an icon, a label, a URL and a filled or tonal style. In the README every button keeps its own link."
           onClose={() => setEditing(null)}
         >
+          <div>
+            <span className={labelClass}>Buttons</span>
+            <ButtonRows
+              items={form.buttons}
+              icons={meta.pickers}
+              max={4}
+              onChange={(buttons) => set({ buttons })}
+            />
+          </div>
+          {!form.buttons.length && (
+            <div className="grid gap-2">
+              <p className="text-[11px] leading-relaxed text-base-content/40">
+                While this list is empty, the card shows the website from the
+                Socials page.
+              </p>
+              {form.social.website.trim() && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    set({
+                      buttons: [
+                        {
+                          icon: 'language',
+                          label: 'Website',
+                          url: form.social.website.trim(),
+                          style: 'filled',
+                        },
+                      ],
+                    })
+                  }
+                  className="justify-self-start rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content"
+                >
+                  Use the website from Socials
+                </button>
+              )}
+            </div>
+          )}
           <Toggle
             label="Card background"
             hint="Draw the buttons inside one card. Off gives free buttons."
             checked={form.buttonsCard}
             onChange={(buttonsCard) => set({ buttonsCard })}
           />
-          <p className="text-[11px] leading-relaxed text-base-content/40">
-            The buttons show the website from the Socials page.
-          </p>
         </Popup>
       )}
 

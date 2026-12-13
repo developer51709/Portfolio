@@ -7,7 +7,12 @@
  */
 import type { ProfileCardSettings, SiteSettings } from '../../settings.ts';
 import { SOCIALS_FILLS, type CardFill } from '../../settings.ts';
-import { cardLinks, socialLinkItems } from './links.ts';
+import {
+  cardButtons,
+  cardLinks,
+  linkButtons,
+  socialLinkItems,
+} from './links.ts';
 import {
   BLOCKS,
   PICKER_ICONS,
@@ -15,6 +20,7 @@ import {
   type BlockId,
   type CardConfig,
   type CardItem,
+  type LinkButton,
   type LinkItem,
   type ProjectChoice,
   type StackGroup,
@@ -67,6 +73,23 @@ function cardLink(value: string): LinkItem {
     icon: PICKER_ICONS.includes(icon) ? icon : '',
     label: label.trim().slice(0, 60),
     url: (second < 0 ? '' : value.slice(second + 1)).trim().slice(0, 200),
+  };
+}
+
+/** `icon~label~url~style` from the admin preview. */
+function cardButton(value: string): LinkButton {
+  const parts = value.split('~');
+  const styled = parts.length > 3;
+  const icon = (parts[0] ?? '').trim();
+  return {
+    icon: PICKER_ICONS.includes(icon) ? icon : '',
+    label: (parts[1] ?? '').trim().slice(0, 40),
+    url: (styled ? parts.slice(2, -1) : parts.slice(2))
+      .join('~')
+      .trim()
+      .slice(0, 200),
+    style:
+      (parts[parts.length - 1] ?? '').trim() === 'tonal' ? 'tonal' : 'filled',
   };
 }
 
@@ -178,6 +201,13 @@ export function resolveConfig(
     : saved.links.length
       ? saved.links
       : socialLinkItems(settings);
+  // Same rule as the links card: the preview rows win, then the saved list,
+  // then the website from the Socials page for older profiles.
+  const buttonRows: LinkButton[] = query.has('bt')
+    ? query.getAll('bt').map(cardButton)
+    : saved.buttons.length
+      ? saved.buttons
+      : linkButtons(settings);
   const stackGroups: StackGroup[] = query.has('sg')
     ? query.getAll('sg').map((value) => {
         const cut = value.indexOf('~');
@@ -214,6 +244,7 @@ export function resolveConfig(
     about,
     stackGroups,
     links: cardLinks(linkRows),
+    buttons: cardButtons(buttonRows),
     iconFill: flag('ifill', saved.iconFill),
     stack: list(
       query.get('stack'),

@@ -12,6 +12,7 @@ import {
   PROJECT_ICONS,
   type BlockId,
   type CardItem,
+  type LinkButton,
   type LinkItem,
   type ProjectChoice,
   type StackGroup,
@@ -124,6 +125,8 @@ export interface ProfileCardSettings {
   streakLongest: string;
   /** The links card entries; empty falls back to the Socials page. */
   links: LinkItem[];
+  /** The buttons card entries; empty falls back to the Socials website. */
+  buttons: LinkButton[];
   /** Draw solid Material Symbols glyphs. */
   iconFill: boolean;
   /** The links card under the hero. */
@@ -195,6 +198,7 @@ const emptyProfileCard = (): ProfileCardSettings => ({
   streakCurrent: '',
   streakLongest: '',
   links: [],
+  buttons: [],
   iconFill: false,
   socialsVariant: 'chip',
   socialsFill: 'tonal',
@@ -288,6 +292,22 @@ function toLinks(value: unknown): LinkItem[] {
     .filter((item) => item.label);
 }
 
+function toButtons(value: unknown): LinkButton[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .slice(0, 5)
+    .map((entry): LinkButton => {
+      const item = entry as Partial<LinkButton> | null;
+      return {
+        icon: String(item?.icon ?? ''),
+        label: String(item?.label ?? ''),
+        url: String(item?.url ?? ''),
+        style: item?.style === 'tonal' ? 'tonal' : 'filled',
+      };
+    })
+    .filter((item) => item.label);
+}
+
 function toGroups(value: unknown): StackGroup[] {
   if (!Array.isArray(value)) return [];
   return value.map((entry) => {
@@ -321,6 +341,7 @@ export async function readSettings(dataDir: string): Promise<SiteSettings> {
       chips: toItems(stored.profileCard?.chips),
       about: toItems(stored.profileCard?.about),
       links: toLinks(stored.profileCard?.links),
+      buttons: toButtons(stored.profileCard?.buttons),
       stackGroups: toGroups(stored.profileCard?.stackGroups),
       stack: Array.isArray(stored.profileCard?.stack)
         ? stored.profileCard.stack
@@ -594,6 +615,63 @@ export async function updateSettings(
             return { icon, label, url };
           })
           .filter((link) => link.label);
+      }
+      if (card.buttons !== undefined) {
+        if (!Array.isArray(card.buttons)) {
+          throw new HttpError(400, 'profileCard.buttons must be a list');
+        }
+        if (card.buttons.length > 4) {
+          throw new HttpError(
+            400,
+            'profileCard.buttons takes at most 4 buttons',
+          );
+        }
+        next.profileCard.buttons = card.buttons
+          .map((entry, index): LinkButton => {
+            if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+              throw new HttpError(
+                400,
+                `profileCard.buttons[${index}] is not a button`,
+              );
+            }
+            const button = entry as Record<string, unknown>;
+            const icon = trim(
+              button.icon,
+              60,
+              `profileCard.buttons[${index}].icon`,
+            );
+            if (icon && !PICKER_ICONS.includes(icon)) {
+              throw new HttpError(
+                400,
+                `profileCard.buttons[${index}].icon is not a known icon`,
+              );
+            }
+            const label = trim(
+              button.label,
+              40,
+              `profileCard.buttons[${index}].label`,
+            );
+            const url = trim(
+              button.url,
+              200,
+              `profileCard.buttons[${index}].url`,
+            );
+            if (/^(javascript|data|vbscript):/i.test(url)) {
+              throw new HttpError(
+                400,
+                `profileCard.buttons[${index}].url is not a web address`,
+              );
+            }
+            const style = button.style === undefined ? 'filled' : button.style;
+            if (style !== 'filled' && style !== 'tonal') {
+              throw new HttpError(
+                400,
+                `profileCard.buttons[${index}].style must be filled or tonal`,
+              );
+            }
+            return { icon, label, url, style };
+          })
+          .filter((button) => button.label);
       }
       if (card.stack !== undefined) {
         next.profileCard.stack = itemLabels(

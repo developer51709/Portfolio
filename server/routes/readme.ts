@@ -11,7 +11,7 @@ import {
   loadReadmeData,
   resolveProjects,
 } from '../cards/expressive/data.ts';
-import { linkButtons, socialLinks } from '../cards/expressive/links.ts';
+import { socialLinks } from '../cards/expressive/links.ts';
 import { palette } from '../cards/expressive/palette.ts';
 import {
   aboutBlock,
@@ -133,7 +133,7 @@ export function createReadme(config: Config): RouteHandler {
         const data = await loadReadmeData(c.username).catch(() => null);
         return json({
           socials: c.links.length,
-          buttons: linkButtons(settings).length,
+          buttons: c.buttons.length,
           // Prefill for the link editor, from the Socials page.
           socialLinks: socialLinks(settings),
           projects: data ? resolveProjects(data, c.projects).length : 0,
@@ -162,7 +162,7 @@ export function createReadme(config: Config): RouteHandler {
         );
         title = c.titles.stack || 'Tech stack';
       } else if (block === 'socials' || block === 'buttons') {
-        const items = block === 'socials' ? c.links : linkButtons(settings);
+        const items = block === 'socials' ? c.links : c.buttons;
         if (!items.length) return json({ error: 'No links' }, { status: 404 });
         drawing =
           block === 'socials'
@@ -170,7 +170,7 @@ export function createReadme(config: Config): RouteHandler {
             : buttonsCardBlock(items as never, p, c.iconFill);
         title = block === 'socials' ? 'Links' : 'Buttons';
       } else if (block === 'social' || block === 'button') {
-        const items = block === 'social' ? c.links : linkButtons(settings);
+        const items = block === 'social' ? c.links : c.buttons;
         const index = indexOf(context.url.searchParams, items.length);
         if (index < 0) return json({ error: 'Unknown item' }, { status: 404 });
         const item = items[index];
@@ -180,12 +180,7 @@ export function createReadme(config: Config): RouteHandler {
           context.url.searchParams.get('card') === '1'
         ) {
           // The button as it sits inside the card row: one linkable image.
-          const piece = buttonPieceBlock(
-            linkButtons(settings),
-            index,
-            p,
-            c.iconFill,
-          );
+          const piece = buttonPieceBlock(c.buttons, index, p, c.iconFill);
           if (!piece) return json({ error: 'No such button' }, { status: 404 });
           drawing = piece;
         } else {
@@ -198,7 +193,7 @@ export function createReadme(config: Config): RouteHandler {
       } else if (block === 'button-cap') {
         const side =
           context.url.searchParams.get('side') === 'r' ? 'right' : 'left';
-        const cap = buttonCapBlock(side, p, linkButtons(settings));
+        const cap = buttonCapBlock(side, p, c.buttons);
         if (!cap) {
           return json(
             { error: 'Buttons do not fit one card' },

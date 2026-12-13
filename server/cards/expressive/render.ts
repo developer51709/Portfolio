@@ -149,6 +149,8 @@ export interface CardConfig {
     card: boolean;
   };
   buttonsCard: boolean;
+  /** The buttons under the cards, each with its own link and style. */
+  buttons: LinkButton[];
   blocks: BlockId[];
   /** One entry per project slot; empty fields keep the defaults. */
   projects: ProjectChoice[];
@@ -174,6 +176,7 @@ export const PICKER_ICONS: string[] = [
     'school',
     'mail',
     'link',
+    'language',
     'book',
     'camera',
     'mic',

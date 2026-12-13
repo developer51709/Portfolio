@@ -11,7 +11,6 @@ import {
   resolveProjects,
   type ReadmeData,
 } from './cards/expressive/data.ts';
-import { linkButtons } from './cards/expressive/links.ts';
 import { W, buttonRowLayout } from './cards/expressive/render.ts';
 import type { SiteSettings } from './settings.ts';
 
@@ -92,7 +91,7 @@ export function buildReadme(
     if (id === 'streak') parts.push(picture('streak', 'Streak'));
     if (id === 'wave') parts.push(picture('wave', ''));
     if (id === 'buttons') {
-      const items = linkButtons(settings);
+      const items = c.buttons;
       const layout = buttonRowLayout(items);
       if (items.length) {
         if (!c.buttonsCard || !layout.fits) {
