@@ -68,12 +68,12 @@ export const EVOLUTION_VERSIONS: EvolutionVersion[] = [
     path: 'evolution/2026-09b/index.html',
   },
   {
-    id: '2026-12',
-    date: '8 Dec 2026',
-    label: 'Niko project card',
-    commit: '76e95dd · Redesign the projects page around a live Niko card',
-    note: 'The projects page started showing a live card.',
-    path: 'evolution/2026-12/index.html',
+    id: '2026-11',
+    date: '20 Nov 2026',
+    label: 'Socials popups',
+    commit: '878e749 · Show live profile stats in the socials popups',
+    note: 'The last build before the Discord card took the top spot.',
+    path: 'evolution/2026-11/index.html',
   },
   {
     id: 'current',
