@@ -10,6 +10,29 @@ export interface DragHandleProps {
   'aria-label': string;
 }
 
+/**
+ * The backgrounds behind a row, nearest first, as stacked gradient layers.
+ * A row sits on the popup, or on a group card, or deeper, and each of those
+ * paints its own colour. Copying every layer keeps the dragged row the exact
+ * shade it had at rest instead of guessing one surface colour.
+ */
+function backdropLayers(node: HTMLElement | null): string {
+  const layers: string[] = [];
+  let current = node?.parentElement ?? null;
+  while (current && current !== document.body) {
+    const paint = getComputedStyle(current).backgroundColor;
+    if (
+      paint &&
+      paint !== 'transparent' &&
+      !/rgba?\([^)]*,\s*0\)$/.test(paint)
+    ) {
+      layers.push(`linear-gradient(${paint}, ${paint})`);
+    }
+    current = current.parentElement;
+  }
+  return layers.join(', ');
+}
+
 const HANDLE_CLASS =
   'flex h-10 w-8 flex-shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-base-content/30 transition-colors hover:bg-base-content/5 hover:text-base-content/70 active:cursor-grabbing active:text-base-content';
 
@@ -78,10 +101,13 @@ const SortRow = <T,>({
 }) => {
   const controls = useDragControls();
   const reduceMotion = useReducedMotion();
+  const itemRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [backdrop, setBackdrop] = useState('');
 
   return (
     <Reorder.Item
+      ref={itemRef}
       as="div"
       value={item}
       dragListener={false}
@@ -90,9 +116,11 @@ const SortRow = <T,>({
       dragMomentum={false}
       transition={reduceMotion ? { duration: 0 } : SPRING}
       whileDrag={{ scale: 1.03, zIndex: 20 }}
-      className={`relative ${dragging ? 'rounded-[20px] bg-base-200' : ''}`}
+      className={`relative ${dragging ? 'rounded-[20px]' : ''}`}
+      style={dragging ? { backgroundImage: backdrop } : undefined}
       onDragStart={() => {
         document.body.style.userSelect = 'none';
+        setBackdrop(backdropLayers(itemRef.current));
         setDragging(true);
       }}
       onDragEnd={() => {
