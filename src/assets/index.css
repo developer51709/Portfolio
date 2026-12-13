@@ -268,6 +268,40 @@
   background-color: var(--color-row);
 }
 
+/* Contribution calendar buckets: five even steps from the page tone to the
+   primary colour, so each level is clearly a different shade. */
+.contribution-level-0 {
+  background-color: var(--color-tint);
+}
+
+.contribution-level-1 {
+  background-color: color-mix(
+    in srgb,
+    var(--color-primary) 26%,
+    var(--color-base-200)
+  );
+}
+
+.contribution-level-2 {
+  background-color: color-mix(
+    in srgb,
+    var(--color-primary) 46%,
+    var(--color-base-200)
+  );
+}
+
+.contribution-level-3 {
+  background-color: color-mix(
+    in srgb,
+    var(--color-primary) 70%,
+    var(--color-base-200)
+  );
+}
+
+.contribution-level-4 {
+  background-color: var(--color-primary);
+}
+
 /* Progress bar */
 .progress {
   appearance: none;

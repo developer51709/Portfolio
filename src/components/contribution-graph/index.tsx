@@ -11,13 +11,13 @@ import { skeleton } from '../../utils';
 const CLOSE_MS = 260;
 const CELL_RADIUS = '2px';
 
-/** GitHub's five buckets, recoloured to the site's primary blue. */
+/** The five buckets, in even steps from the page tone to the primary colour. */
 const LEVEL_CLASSES = [
-  'bg-tint',
-  'bg-primary-soft',
-  'bg-primary',
-  'bg-primary',
-  'bg-primary',
+  'contribution-level-0',
+  'contribution-level-1',
+  'contribution-level-2',
+  'contribution-level-3',
+  'contribution-level-4',
 ];
 
 const LEVEL_LABELS = [
@@ -221,14 +221,14 @@ const ContributionGraph = ({ calendar, loading }: ContributionGraphProps) => {
                           })
                         }
                         aria-label={`${day.count ?? 'Unknown'} contributions on ${formatLongDate(day.date)}`}
-                        className={`h-[10px] w-[10px] rounded-[2px] ring-1 ring-inset ring-transparent transition-all hover:ring-white/50 focus-visible:outline-none focus-visible:ring-white/70 ${
+                        className={`h-[10px] w-[10px] rounded-[2px] ring-1 ring-inset ring-transparent transition-all hover:ring-primary focus-visible:outline-none focus-visible:ring-primary ${
                           LEVEL_CLASSES[day.level] ?? LEVEL_CLASSES[0]
                         }`}
                       />
                     ) : (
                       <span
                         key={`empty-${weekIndex}-${dayIndex}`}
-                        className="h-[10px] w-[10px] rounded-[2px] bg-transparent"
+                        className="h-[10px] w-[10px] rounded-[2px] bg-tint"
                         aria-hidden="true"
                       />
                     ),
