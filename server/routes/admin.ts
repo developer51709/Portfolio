@@ -7,6 +7,7 @@
  * nothing is cacheable (`ttlSeconds: 0` at registration, `no-store` on every
  * response).
  */
+import path from 'node:path';
 import type { Config } from '../config.ts';
 import {
   buildCookie,
@@ -118,7 +119,10 @@ export interface AdminRoutes {
 }
 
 export function createAdminRoutes(config: Config): AdminRoutes {
-  const sessions = new Sessions();
+  // Persisted on the data disk so a restart or deploy keeps the login.
+  const sessions = new Sessions(
+    path.join(config.dataDir, 'admin-sessions.json'),
+  );
   const states = new OAuthStates();
   const loginLimited = rateLimiter(10, 60_000);
 

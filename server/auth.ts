@@ -4,10 +4,14 @@
  * The admin page is a single-owner console, so the whole model is deliberately
  * small: a Discord authorization proves who is asking, the returned id must
  * equal `ADMIN_DISCORD_ID`, and success mints an opaque random session id kept
- * in memory and handed to the browser as an HttpOnly cookie. Nothing about the
- * Discord token is stored; it is used once to read the profile and dropped.
+ * in a small JSON file on the data disk and handed to the browser as an
+ * HttpOnly cookie. The file survives restarts, so a deploy does not sign the
+ * owner out. Nothing about the Discord token is stored; it is used once to read
+ * the profile and dropped.
  */
 import { randomBytes } from 'node:crypto';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import type { RouteContext } from './http/response.ts';
 
 export const SESSION_COOKIE = 'nyxen_admin';
@@ -28,10 +32,18 @@ interface Session<T> {
 
 export class Sessions<T extends { id: string } = AdminUser> {
   private readonly sessions = new Map<string, Session<T>>();
+  /** The JSON file that keeps the sessions across restarts, when given. */
+  private readonly file: string | null;
+
+  constructor(file?: string) {
+    this.file = file ?? null;
+    this.load();
+  }
 
   create(user: T): string {
     const id = randomBytes(32).toString('hex');
     this.sessions.set(id, { user, expiresAt: Date.now() + SESSION_TTL_MS });
+    this.save();
     return id;
   }
 
@@ -41,6 +53,7 @@ export class Sessions<T extends { id: string } = AdminUser> {
     if (!session) return null;
     if (session.expiresAt <= Date.now()) {
       this.sessions.delete(id);
+      this.save();
       return null;
     }
     return session.user;
@@ -48,6 +61,63 @@ export class Sessions<T extends { id: string } = AdminUser> {
 
   destroy(id: string | undefined): void {
     if (id) this.sessions.delete(id);
+    this.save();
+  }
+
+  /** Read the file once at startup; expired entries are dropped. */
+  private load(): void {
+    if (!this.file) return;
+    try {
+      const parsed = JSON.parse(readFileSync(this.file, 'utf8')) as {
+        sessions?: Record<string, Partial<Session<T>>>;
+      };
+      let dropped = false;
+      for (const [id, entry] of Object.entries(parsed.sessions ?? {})) {
+        const user = entry?.user;
+        const expiresAt = Number(entry?.expiresAt);
+        if (
+          !user ||
+          typeof user.id !== 'string' ||
+          !Number.isFinite(expiresAt) ||
+          expiresAt <= Date.now()
+        ) {
+          dropped = true;
+          continue;
+        }
+        this.sessions.set(id, { user, expiresAt });
+      }
+      // Remove expired rows from the file so it does not grow without limit.
+      if (dropped) this.save();
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT') {
+        console.error(
+          `Could not read ${this.file}, starting with no sessions:`,
+          (error as Error).message,
+        );
+      }
+    }
+  }
+
+  /**
+   * Write every session to the file. Sessions change only on login and logout,
+   * so a plain synchronous write with a rename is enough here.
+   */
+  private save(): void {
+    if (!this.file) return;
+    try {
+      mkdirSync(path.dirname(this.file), { recursive: true });
+      const temporary = `${this.file}.${process.pid}.tmp`;
+      const body = JSON.stringify(
+        { sessions: Object.fromEntries(this.sessions) },
+        null,
+        2,
+      );
+      writeFileSync(temporary, `${body}\n`, { mode: 0o600 });
+      renameSync(temporary, this.file);
+    } catch (error) {
+      console.error(`Could not save ${this.file}:`, (error as Error).message);
+    }
   }
 }
 
