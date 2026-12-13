@@ -11,7 +11,13 @@ import {
   loadReadmeData,
   resolveProjects,
 } from '../cards/expressive/data.ts';
+import { BRANDS } from '../cards/expressive/icons.ts';
 import { socialLinks } from '../cards/expressive/links.ts';
+import {
+  PICKER_COMMON,
+  PICKER_GROUPS,
+  pickerLabel,
+} from '../cards/expressive/picker.ts';
 import { palette } from '../cards/expressive/palette.ts';
 import {
   aboutBlock,
@@ -125,7 +131,11 @@ export function createReadme(config: Config): RouteHandler {
           label === null
             ? (context.url.searchParams.get('i') ?? '').slice(0, 60)
             : techIcon(label);
-        if (!PICKER_ICONS.includes(name)) {
+        // Any brand in the table is valid, so new brands need no second list.
+        const known = name.startsWith('brand:')
+          ? name.slice(6) in BRANDS
+          : PICKER_ICONS.includes(name);
+        if (!known) {
           return json({ error: 'Unknown icon' }, { status: 404 });
         }
         const raw = context.url.searchParams.get('c') ?? '';
@@ -150,6 +160,17 @@ export function createReadme(config: Config): RouteHandler {
           repos: data?.all.slice(0, 60).map((repo) => repo.name) ?? [],
           icons: PROJECT_ICONS,
           pickers: PICKER_ICONS,
+          // The picker groups: the common icons first, then the brand groups.
+          picker: {
+            common: PICKER_COMMON.map((id) => ({ id, label: pickerLabel(id) })),
+            groups: PICKER_GROUPS.map((group) => ({
+              title: group.title,
+              icons: group.icons.map((id) => ({
+                id,
+                label: pickerLabel(id),
+              })),
+            })),
+          },
         });
       }
 

@@ -11,21 +11,12 @@ import {
   hexFromArgb,
   sourceColorFromImage,
 } from '@material/material-color-utilities';
-import {
-  FaChevronDown,
-  FaChevronUp,
-  FaGithub,
-  FaPen,
-  FaPlus,
-  FaTimes,
-  FaTrash,
-} from 'react-icons/fa';
-import type {
-  ReadmeBlock,
-  ReadmeButtonItem,
-  ReadmeLinkItem,
-} from '../../interfaces/admin';
+import { FaGithub, FaPen, FaPlus, FaTimes, FaTrash } from 'react-icons/fa';
+import type { ReadmeBlock, ReadmeLinkItem } from '../../interfaces/admin';
 import type { AdminPageProps } from './types';
+import { IconPicker } from './icon-picker';
+import { ButtonRows, ItemRows, LinkRows } from './rows';
+import { DragGrip, SortableRows } from './sortable';
 import { SaveRow, Section, inputClass, labelClass } from './ui';
 
 const DEFAULTS = { seed: '#ff5ca8', scheme: 'tonalSpot', shape: 'cookie12' };
@@ -258,7 +249,7 @@ const Popup = ({
 
   return (
     <div
-      className={`fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm transition-opacity duration-200 ${
+      className={`fixed inset-0 z-[70] flex items-end justify-center bg-black/60 backdrop-blur-sm transition-opacity duration-200 sm:items-center sm:p-4 ${
         shown ? 'opacity-100' : 'opacity-0'
       }`}
       role="dialog"
@@ -267,14 +258,14 @@ const Popup = ({
       onClick={close}
     >
       <div
-        className={`max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-base-content/10 bg-base-200 p-5 shadow-2xl transition-all duration-200 ease-out ${
+        className={`flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-base-content/10 bg-base-200 shadow-2xl transition-all duration-200 ease-out sm:max-h-[85vh] sm:rounded-3xl ${
           shown
             ? 'translate-y-0 scale-100 opacity-100'
-            : 'translate-y-3 scale-95 opacity-0'
+            : 'translate-y-6 opacity-0 sm:translate-y-3 sm:scale-95'
         }`}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="mb-4 flex items-start justify-between gap-4">
+        <div className="flex items-start justify-between gap-4 border-b border-base-content/10 px-5 py-4">
           <div>
             <h2 className="text-base font-semibold text-base-content">
               {title}
@@ -287,85 +278,24 @@ const Popup = ({
             type="button"
             onClick={close}
             aria-label="Close"
-            className="rounded-full p-2 text-base-content/50 transition-colors hover:bg-base-content/10 hover:text-base-content"
+            className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-base-content/50 transition-colors hover:bg-base-content/10 hover:text-base-content"
           >
             <FaTimes className="h-3.5 w-3.5" />
           </button>
         </div>
-        <div className="grid gap-4">{children}</div>
-        <div className="mt-5 flex justify-end">
+        <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain px-5 py-4">
+          {children}
+        </div>
+        <div className="flex justify-end border-t border-base-content/10 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={close}
-            className="btn btn-sm rounded-full border border-base-content/10 bg-base-content/5 px-4 text-base-content/80 hover:border-primary/40 hover:text-base-content"
+            className="btn btn-sm rounded-full border border-base-content/10 bg-base-content/5 px-5 text-base-content/80 hover:border-primary/40 hover:text-base-content"
           >
             Done
           </button>
         </div>
       </div>
-    </div>
-  );
-};
-
-const iconUrl = (id: string): string =>
-  `/api/readme/icon?i=${encodeURIComponent(id)}`;
-
-/** A small button that opens a grid of the README icons. */
-const IconPicker = ({
-  value,
-  icons,
-  onChange,
-}: {
-  value: string;
-  icons: string[];
-  onChange: (icon: string) => void;
-}) => {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        aria-label="Choose icon"
-        onClick={() => setOpen((current) => !current)}
-        className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border border-base-content/10 bg-base-content/5 transition-colors hover:border-primary/40"
-      >
-        {value ? (
-          <img src={iconUrl(value)} alt="" className="h-4 w-4" />
-        ) : (
-          <span className="text-[9px] text-base-content/40">none</span>
-        )}
-      </button>
-      {open && (
-        <div className="absolute left-0 top-10 z-10 grid max-h-44 w-64 grid-cols-8 gap-1 overflow-y-auto rounded-xl border border-base-content/15 bg-base-300 p-2 shadow-xl">
-          <button
-            type="button"
-            title="No icon"
-            onClick={() => {
-              onChange('');
-              setOpen(false);
-            }}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-[9px] text-base-content/50 hover:bg-base-content/10"
-          >
-            —
-          </button>
-          {icons.map((id) => (
-            <button
-              key={id}
-              type="button"
-              title={iconLabel(id)}
-              onClick={() => {
-                onChange(id);
-                setOpen(false);
-              }}
-              className={`flex h-7 w-7 items-center justify-center rounded-md hover:bg-base-content/10 ${
-                value === id ? 'bg-primary/20 ring-1 ring-primary' : ''
-              }`}
-            >
-              <img src={iconUrl(id)} alt="" className="h-4 w-4" />
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   );
 };
@@ -393,16 +323,6 @@ const StackGroups = ({
       groups.map((group, i) => (i === index ? { ...group, ...value } : group)),
     );
 
-  const move = (group: number, from: number, to: number) => {
-    const row = groups[group];
-    if (!row || to < 0 || to >= row.items.length) return;
-    const items = [...row.items];
-    const [item] = items.splice(from, 1);
-    if (item === undefined) return;
-    items.splice(to, 0, item);
-    patch(group, { items });
-  };
-
   return (
     <div className="grid gap-3">
       {groups.map((group, gi) => (
@@ -427,12 +347,16 @@ const StackGroups = ({
               <FaTrash className="h-3.5 w-3.5" />
             </button>
           </div>
-          <div className="grid gap-1.5">
-            {group.items.map((item, ii) => (
-              <div
-                key={ii}
-                className="flex items-center gap-1 rounded-[20px] bg-base-content/[0.07] p-1 pl-2"
-              >
+          <SortableRows
+            items={group.items}
+            onChange={(items) => patch(gi, { items })}
+            className="grid gap-1.5"
+          >
+            {(item, ii, handle) => (
+              <div className="flex items-center gap-1 rounded-[20px] bg-base-content/[0.06] p-1">
+                <button type="button" {...handle}>
+                  <DragGrip />
+                </button>
                 <img
                   src={stackIconUrl(item)}
                   alt=""
@@ -449,41 +373,21 @@ const StackGroups = ({
                       ),
                     })
                   }
-                  className="min-w-0 flex-1 rounded-xl bg-transparent px-2 py-1.5 text-sm text-base-content placeholder:text-base-content/30 focus:outline-none"
+                  className="min-w-0 flex-1 rounded-xl bg-transparent px-2 py-1.5 text-sm text-base-content placeholder:text-base-content/30 focus:bg-base-content/5 focus:outline-none"
                 />
-                <div className="flex flex-col">
-                  <button
-                    type="button"
-                    aria-label="Move up"
-                    disabled={ii === 0}
-                    onClick={() => move(gi, ii, ii - 1)}
-                    className="rounded p-0.5 text-base-content/40 transition-colors hover:text-base-content disabled:opacity-20"
-                  >
-                    <FaChevronUp className="h-2.5 w-2.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Move down"
-                    disabled={ii === group.items.length - 1}
-                    onClick={() => move(gi, ii, ii + 1)}
-                    className="rounded p-0.5 text-base-content/40 transition-colors hover:text-base-content disabled:opacity-20"
-                  >
-                    <FaChevronDown className="h-2.5 w-2.5" />
-                  </button>
-                </div>
                 <button
                   type="button"
                   aria-label="Remove technology"
                   onClick={() =>
                     patch(gi, { items: group.items.filter((_, i) => i !== ii) })
                   }
-                  className="rounded-full p-2 text-base-content/40 transition-colors hover:text-base-content"
+                  className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-base-content/40 transition-colors hover:bg-base-content/10 hover:text-base-content"
                 >
                   <FaTimes className="h-3 w-3" />
                 </button>
               </div>
-            ))}
-          </div>
+            )}
+          </SortableRows>
           {group.items.length < 14 && (
             <button
               type="button"
@@ -509,247 +413,6 @@ const StackGroups = ({
     </div>
   );
 };
-
-/** Rows of icon and text, with add and remove. */
-const ItemRows = ({
-  items,
-  icons,
-  max,
-  placeholder,
-  onChange,
-}: {
-  items: Array<{ icon: string; label: string }>;
-  icons: string[];
-  max: number;
-  placeholder: string;
-  onChange: (items: Array<{ icon: string; label: string }>) => void;
-}) => (
-  <div className="grid gap-2">
-    {items.map((item, index) => (
-      <div key={index} className="flex items-center gap-2">
-        <IconPicker
-          value={item.icon}
-          icons={icons}
-          onChange={(icon) =>
-            onChange(
-              items.map((row, i) => (i === index ? { ...row, icon } : row)),
-            )
-          }
-        />
-        <input
-          className={inputClass}
-          value={item.label}
-          maxLength={60}
-          placeholder={placeholder}
-          onChange={(event) =>
-            onChange(
-              items.map((row, i) =>
-                i === index ? { ...row, label: event.target.value } : row,
-              ),
-            )
-          }
-        />
-        <button
-          type="button"
-          aria-label="Remove row"
-          onClick={() => onChange(items.filter((_, i) => i !== index))}
-          className="rounded-full p-2 text-base-content/40 transition-colors hover:text-base-content"
-        >
-          <FaTimes className="h-3 w-3" />
-        </button>
-      </div>
-    ))}
-    {items.length < max && (
-      <button
-        type="button"
-        onClick={() => onChange([...items, { icon: '', label: '' }])}
-        className="justify-self-start rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content"
-      >
-        + Add row
-      </button>
-    )}
-  </div>
-);
-
-/** Rows of icon, name and address for the links card. */
-const LinkRows = ({
-  items,
-  icons,
-  max,
-  onChange,
-}: {
-  items: ReadmeLinkItem[];
-  icons: string[];
-  max: number;
-  onChange: (items: ReadmeLinkItem[]) => void;
-}) => (
-  <div className="grid gap-2">
-    {items.map((item, index) => (
-      <div key={index} className="flex items-start gap-2">
-        <IconPicker
-          value={item.icon}
-          icons={icons}
-          onChange={(icon) =>
-            onChange(
-              items.map((row, i) => (i === index ? { ...row, icon } : row)),
-            )
-          }
-        />
-        <div className="grid flex-1 gap-1.5">
-          <input
-            className={inputClass}
-            value={item.label}
-            maxLength={40}
-            placeholder="Website"
-            onChange={(event) =>
-              onChange(
-                items.map((row, i) =>
-                  i === index ? { ...row, label: event.target.value } : row,
-                ),
-              )
-            }
-          />
-          <input
-            className={inputClass}
-            value={item.url}
-            maxLength={200}
-            spellCheck={false}
-            placeholder="https://example.com"
-            onChange={(event) =>
-              onChange(
-                items.map((row, i) =>
-                  i === index ? { ...row, url: event.target.value } : row,
-                ),
-              )
-            }
-          />
-        </div>
-        <button
-          type="button"
-          aria-label="Remove link"
-          onClick={() => onChange(items.filter((_, i) => i !== index))}
-          className="rounded-full p-2 text-base-content/40 transition-colors hover:text-base-content"
-        >
-          <FaTimes className="h-3 w-3" />
-        </button>
-      </div>
-    ))}
-    {items.length < max && (
-      <button
-        type="button"
-        onClick={() =>
-          onChange([...items, { icon: 'link', label: '', url: '' }])
-        }
-        className="justify-self-start rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content"
-      >
-        + Add link
-      </button>
-    )}
-  </div>
-);
-
-/** Rows of icon, name, address and style for the buttons card. */
-const ButtonRows = ({
-  items,
-  icons,
-  max,
-  onChange,
-}: {
-  items: ReadmeButtonItem[];
-  icons: string[];
-  max: number;
-  onChange: (items: ReadmeButtonItem[]) => void;
-}) => (
-  <div className="grid gap-2">
-    {items.map((item, index) => (
-      <div key={index} className="flex items-start gap-2">
-        <IconPicker
-          value={item.icon}
-          icons={icons}
-          onChange={(icon) =>
-            onChange(
-              items.map((row, i) => (i === index ? { ...row, icon } : row)),
-            )
-          }
-        />
-        <div className="grid flex-1 gap-1.5">
-          <div className="flex gap-1.5">
-            <input
-              className={inputClass}
-              value={item.label}
-              maxLength={40}
-              placeholder="Website"
-              onChange={(event) =>
-                onChange(
-                  items.map((row, i) =>
-                    i === index ? { ...row, label: event.target.value } : row,
-                  ),
-                )
-              }
-            />
-            <select
-              aria-label="Button style"
-              className={`${inputClass} w-24 flex-shrink-0`}
-              value={item.style}
-              onChange={(event) =>
-                onChange(
-                  items.map((row, i) =>
-                    i === index
-                      ? {
-                          ...row,
-                          style:
-                            event.target.value === 'tonal' ? 'tonal' : 'filled',
-                        }
-                      : row,
-                  ),
-                )
-              }
-            >
-              <option value="filled">Filled</option>
-              <option value="tonal">Tonal</option>
-            </select>
-          </div>
-          <input
-            className={inputClass}
-            value={item.url}
-            maxLength={200}
-            spellCheck={false}
-            placeholder="https://example.com"
-            onChange={(event) =>
-              onChange(
-                items.map((row, i) =>
-                  i === index ? { ...row, url: event.target.value } : row,
-                ),
-              )
-            }
-          />
-        </div>
-        <button
-          type="button"
-          aria-label="Remove button"
-          onClick={() => onChange(items.filter((_, i) => i !== index))}
-          className="rounded-full p-2 text-base-content/40 transition-colors hover:text-base-content"
-        >
-          <FaTimes className="h-3 w-3" />
-        </button>
-      </div>
-    ))}
-    {items.length < max && (
-      <button
-        type="button"
-        onClick={() =>
-          onChange([
-            ...items,
-            { icon: 'link', label: '', url: '', style: 'filled' },
-          ])
-        }
-        className="justify-self-start rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content"
-      >
-        + Add button
-      </button>
-    )}
-  </div>
-);
 
 type Editing =
   | { kind: 'hero' }
@@ -1289,7 +952,7 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                       aria-label={`Move ${blockLabel(id)} up`}
                       disabled={index === 0}
                       onClick={() => moveBlock(index, -1)}
-                      className="rounded-full px-1 text-primary/60 transition-colors hover:text-primary disabled:opacity-30"
+                      className="rounded-full px-1.5 py-1 text-primary/60 transition-colors hover:text-primary disabled:opacity-30"
                     >
                       ↑
                     </button>
@@ -1298,7 +961,7 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                       aria-label={`Move ${blockLabel(id)} down`}
                       disabled={index === form.blocks.length - 1}
                       onClick={() => moveBlock(index, 1)}
-                      className="rounded-full px-1 text-primary/60 transition-colors hover:text-primary disabled:opacity-30"
+                      className="rounded-full px-1.5 py-1 text-primary/60 transition-colors hover:text-primary disabled:opacity-30"
                     >
                       ↓
                     </button>
@@ -1480,7 +1143,6 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             <span className={labelClass}>Chips</span>
             <ItemRows
               items={form.chips}
-              icons={meta.pickers}
               max={3}
               placeholder="Earth"
               onChange={(chips) => set({ chips })}
@@ -1523,7 +1185,6 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             <span className={labelClass}>Rows</span>
             <ItemRows
               items={form.about}
-              icons={meta.pickers}
               max={8}
               placeholder="Full-stack developer"
               onChange={(about) => set({ about })}
@@ -1721,7 +1382,6 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             <span className={labelClass}>Links</span>
             <LinkRows
               items={form.links}
-              icons={meta.pickers}
               max={8}
               onChange={(links) => set({ links })}
             />
@@ -1754,7 +1414,6 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             <span className={labelClass}>Buttons</span>
             <ButtonRows
               items={form.buttons}
-              icons={meta.pickers}
               max={4}
               onChange={(buttons) => set({ buttons })}
             />
@@ -1823,23 +1482,21 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
               ) : null}
             </select>
           </label>
-          <label className="block">
+          <div>
             <span className={labelClass}>Icon</span>
-            <select
-              className={inputClass}
-              value={activeProject.icon}
-              onChange={(event) =>
-                setProject(editing.index, { icon: event.target.value })
-              }
-            >
-              <option value="">Auto (from the language)</option>
-              {meta.icons.map((icon) => (
-                <option key={icon} value={icon}>
-                  {iconLabel(icon)}
-                </option>
-              ))}
-            </select>
-          </label>
+            <div className="flex items-center gap-2">
+              <IconPicker
+                value={activeProject.icon}
+                onChange={(icon) => setProject(editing.index, { icon })}
+                label="Project icon"
+              />
+              <span className="text-xs text-base-content/50">
+                {activeProject.icon
+                  ? iconLabel(activeProject.icon)
+                  : 'Auto (from the language)'}
+              </span>
+            </div>
+          </div>
           <div>
             <span className={labelClass}>Shape behind the icon</span>
             <div className="flex flex-wrap gap-1.5">
