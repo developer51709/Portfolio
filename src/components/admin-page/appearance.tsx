@@ -144,16 +144,14 @@ const AppearancePage = ({
               </span>
               <Segmented
                 options={[
-                  {
-                    value: 'dark' as const,
-                    label: 'Dark',
-                  },
+                  { value: 'dark' as const, label: 'Dark' },
+                  { value: 'light' as const, label: 'Light' },
                 ]}
                 value={current.mode}
                 onChange={(mode) => set({ appearanceMode: mode })}
               />
               <span className="text-[11px] text-base-content/35">
-                Light mode arrives with the rest of the page redesign.
+                Both modes grow from the same seed colour.
               </span>
             </div>
             <div className="grid gap-2">
