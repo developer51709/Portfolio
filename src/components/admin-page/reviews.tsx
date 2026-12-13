@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   FaCheck,
   FaDiscord,
@@ -9,7 +10,7 @@ import {
 } from 'react-icons/fa';
 import type { AdminReview, AdminReviewList } from '../../interfaces/reviews';
 import type { AdminPageProps } from './types';
-import { Banner, Section, api, message } from './ui';
+import { Banner, Section, api, bouncy, message, spring } from './ui';
 
 const when = (iso: string): string => {
   const date = new Date(iso);
@@ -22,13 +23,62 @@ const when = (iso: string): string => {
 };
 
 const Avatar = ({ review }: { review: AdminReview }) => (
-  <span className="w-9 h-9 flex-shrink-0 rounded-full overflow-hidden bg-base-content/10 flex items-center justify-center">
+  <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-primary/15">
     {review.avatar ? (
-      <img src={review.avatar} alt="" className="w-full h-full object-cover" />
+      <img src={review.avatar} alt="" className="h-full w-full object-cover" />
     ) : (
-      <FaDiscord className="w-4 h-4 text-base-content/40" />
+      <FaDiscord className="h-4 w-4 text-primary" />
     )}
   </span>
+);
+
+const PillButton = ({
+  tone = 'tonal',
+  disabled,
+  onClick,
+  children,
+}: {
+  tone?: 'filled' | 'tonal' | 'danger';
+  disabled?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) => (
+  <motion.button
+    type="button"
+    onClick={onClick}
+    disabled={disabled}
+    whileTap={disabled ? undefined : { scale: 0.94, borderRadius: 14 }}
+    whileHover={disabled ? undefined : { scale: 1.03 }}
+    transition={bouncy}
+    className={`inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold transition-colors disabled:opacity-50 ${
+      tone === 'filled'
+        ? 'bg-primary text-primary-content'
+        : tone === 'danger'
+          ? 'bg-error/12 text-error ring-1 ring-error/25 hover:bg-error/18'
+          : 'bg-base-content/8 text-base-content/75 hover:bg-base-content/12'
+    }`}
+  >
+    {children}
+  </motion.button>
+);
+
+const StatusChip = ({ status }: { status: AdminReview['status'] }) =>
+  status === 'pending' ? null : (
+    <span
+      className={`flex-shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.1em] ${
+        status === 'approved'
+          ? 'bg-success/12 text-success'
+          : 'bg-error/12 text-error/80'
+      }`}
+    >
+      {status}
+    </span>
+  );
+
+const Empty = ({ children }: { children: React.ReactNode }) => (
+  <div className="rounded-[22px] border border-dashed border-base-content/12 px-4 py-6 text-center text-xs leading-relaxed text-base-content/40">
+    {children}
+  </div>
 );
 
 const ReviewItem = ({
@@ -42,56 +92,52 @@ const ReviewItem = ({
   onDecide?: (review: AdminReview, status: 'approved' | 'denied') => void;
   onTakeDown?: (review: AdminReview) => void;
 }) => (
-  <div className="glass-surface rounded-xl p-4">
+  <motion.div
+    layout
+    initial={{ opacity: 0, y: 8 }}
+    animate={{ opacity: 1, y: 0 }}
+    transition={spring}
+    className="rounded-[24px] bg-field p-4 ring-1 ring-base-content/6"
+  >
     <div className="flex items-start gap-3">
       <Avatar review={review} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2">
-          <span className="text-sm font-medium text-base-content truncate">
+          <span className="truncate text-sm font-semibold text-base-content">
             {review.displayName}
           </span>
           <span className="text-xs text-base-content/45">
             @{review.username}
           </span>
         </div>
-        <p className="text-[11px] text-base-content/35 mt-0.5">
+        <p className="mt-1 text-[11px] text-base-content/35">
           {when(review.createdAt)}
           {review.reviewedAt ? ` · reviewed ${when(review.reviewedAt)}` : ''}
         </p>
       </div>
-      {review.status !== 'pending' && (
-        <span
-          className={`text-[10px] uppercase tracking-widest flex-shrink-0 ${
-            review.status === 'approved' ? 'text-success' : 'text-error/70'
-          }`}
-        >
-          {review.status}
-        </span>
-      )}
+      <StatusChip status={review.status} />
     </div>
 
-    <p className="mt-3 text-sm leading-relaxed text-base-content/75 whitespace-pre-line break-words">
+    <p className="mt-3 whitespace-pre-line break-words text-sm leading-relaxed text-base-content/80">
       {review.body}
     </p>
 
     {review.status === 'pending' && onDecide && (
-      <div className="flex flex-wrap items-center gap-2 mt-3">
-        <button
-          type="button"
+      <div className="mt-3.5 flex flex-wrap items-center gap-2">
+        <PillButton
+          tone="filled"
           onClick={() => onDecide(review, 'approved')}
           disabled={busy === review.id}
-          className="btn btn-xs btn-primary gap-1.5 rounded-full"
         >
           <FaCheck className="w-3 h-3" /> Approve
-        </button>
-        <button
-          type="button"
+        </PillButton>
+        <PillButton
+          tone="danger"
           onClick={() => onDecide(review, 'denied')}
           disabled={busy === review.id}
-          className="btn btn-xs btn-ghost gap-1.5 rounded-full text-error/80"
         >
           <FaTimes className="w-3 h-3" /> Deny
-        </button>
+        </PillButton>
         {busy === review.id && (
           <span className="text-[11px] text-base-content/40">Saving…</span>
         )}
@@ -99,21 +145,20 @@ const ReviewItem = ({
     )}
 
     {review.status === 'approved' && onTakeDown && (
-      <div className="flex items-center gap-2 mt-3">
-        <button
-          type="button"
+      <div className="mt-3.5 flex items-center gap-2">
+        <PillButton
+          tone="danger"
           onClick={() => onTakeDown(review)}
           disabled={busy === review.id}
-          className="btn btn-xs btn-ghost gap-1.5 rounded-full text-error/80"
         >
           <FaTrash className="w-3 h-3" /> Take down
-        </button>
+        </PillButton>
         {busy === review.id && (
           <span className="text-[11px] text-base-content/40">Removing…</span>
         )}
       </div>
     )}
-  </div>
+  </motion.div>
 );
 
 const ReviewsAdminPage = ({ onExpired }: AdminPageProps) => {
@@ -190,9 +235,9 @@ const ReviewsAdminPage = ({ onExpired }: AdminPageProps) => {
     } = {},
   ) =>
     items.length === 0 ? (
-      <p className="text-xs text-base-content/40">{empty}</p>
+      <Empty>{empty}</Empty>
     ) : (
-      <div className="space-y-2">
+      <div className="grid gap-2.5">
         {items.map((review) => (
           <ReviewItem
             key={review.id}
@@ -206,7 +251,7 @@ const ReviewsAdminPage = ({ onExpired }: AdminPageProps) => {
     );
 
   return (
-    <div className="space-y-6">
+    <div className="grid gap-5">
       {error && <Banner tone="error">{error}</Banner>}
 
       <Section
@@ -214,19 +259,14 @@ const ReviewsAdminPage = ({ onExpired }: AdminPageProps) => {
         title={`Pending reviews (${pending.length})`}
         description="Approve to publish a review on /reviews, or deny to keep it off the site."
       >
-        <div className="flex justify-end mb-3">
-          <button
-            type="button"
-            onClick={() => void load()}
-            disabled={loading}
-            className="btn btn-xs btn-ghost gap-2 rounded-full"
-          >
+        <div className="mb-3.5 flex justify-end">
+          <PillButton onClick={() => void load()} disabled={loading}>
             <FaSyncAlt className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
             Refresh
-          </button>
+          </PillButton>
         </div>
         {loading && reviews.length === 0 ? (
-          <div className="animate-pulse rounded-xl bg-base-content/10 h-24 w-full" />
+          <div className="h-24 w-full animate-pulse rounded-[24px] bg-field" />
         ) : (
           list(
             pending,

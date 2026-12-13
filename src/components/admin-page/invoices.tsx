@@ -1,4 +1,5 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, ReactNode, useCallback, useEffect, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   FaCheck,
   FaCopy,
@@ -14,7 +15,15 @@ import type {
   InvoiceStatus,
 } from '../../interfaces/invoice';
 import type { AdminPageProps } from './types';
-import { Banner, Section, api, inputClass, labelClass, message } from './ui';
+import {
+  Banner,
+  PrimaryButton,
+  Section,
+  api,
+  bouncy,
+  inputClass,
+  message,
+} from './ui';
 
 interface FormState {
   clientName: string;
@@ -43,6 +52,13 @@ const STATUS_LABELS: Record<InvoiceStatus, string> = {
   void: 'Void',
 };
 
+const STATUS_TONE: Record<InvoiceStatus, string> = {
+  draft: 'bg-base-content/10 text-base-content/70',
+  sent: 'bg-warning/15 text-warning',
+  paid: 'bg-success/15 text-success',
+  void: 'bg-error/12 text-error',
+};
+
 const money = (amount: number, currency: string): string => {
   try {
     return new Intl.NumberFormat('en-US', {
@@ -65,6 +81,39 @@ const day = (value: string | null): string => {
         day: 'numeric',
       });
 };
+
+const Label = ({ children }: { children: ReactNode }) => (
+  <span className="mb-1.5 block px-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
+    {children}
+  </span>
+);
+
+/** A small tonal pill button, pressed with the expressive spring. */
+const PillButton = ({
+  children,
+  onClick,
+  disabled,
+  label,
+  className = '',
+}: {
+  children: ReactNode;
+  onClick?: () => void;
+  disabled?: boolean;
+  label?: string;
+  className?: string;
+}) => (
+  <motion.button
+    type="button"
+    onClick={onClick}
+    disabled={disabled}
+    aria-label={label}
+    whileTap={disabled ? undefined : { scale: 0.94 }}
+    transition={bouncy}
+    className={`inline-flex h-9 items-center gap-1.5 rounded-full bg-field px-3 text-xs text-base-content/75 transition-colors hover:bg-base-content/10 hover:text-base-content disabled:opacity-50 ${className}`}
+  >
+    {children}
+  </motion.button>
+);
 
 const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
   const [invoices, setInvoices] = useState<AdminInvoice[]>([]);
@@ -238,19 +287,19 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {error && <Banner tone="error">{error}</Banner>}
 
       <form onSubmit={submit}>
         <Section
-          icon={<FaFileInvoiceDollar className="w-4 h-4" />}
+          icon={<FaFileInvoiceDollar className="h-4 w-4" />}
           title={editing ? 'Edit invoice' : 'New invoice'}
           description="Issued to a client with a private link. Amounts are set here, not by the gateway."
         >
           <div className="grid gap-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block">
-                <span className={labelClass}>Client name</span>
+                <Label>Client name</Label>
                 <input
                   className={inputClass}
                   value={form.clientName}
@@ -261,7 +310,7 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
                 />
               </label>
               <label className="block">
-                <span className={labelClass}>Client email (optional)</span>
+                <Label>Client email (optional)</Label>
                 <input
                   className={inputClass}
                   value={form.clientEmail}
@@ -274,7 +323,7 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
             </div>
 
             <label className="block">
-              <span className={labelClass}>Description</span>
+              <Label>Description</Label>
               <input
                 className={inputClass}
                 value={form.description}
@@ -287,7 +336,7 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
 
             <div className="grid gap-4 sm:grid-cols-3">
               <label className="block">
-                <span className={labelClass}>Amount</span>
+                <Label>Amount</Label>
                 <input
                   className={inputClass}
                   value={form.amount}
@@ -300,9 +349,9 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
                 />
               </label>
               <label className="block">
-                <span className={labelClass}>Currency</span>
+                <Label>Currency</Label>
                 <select
-                  className={inputClass}
+                  className={`${inputClass} appearance-none`}
                   value={form.currency}
                   onChange={(event) => set({ currency: event.target.value })}
                 >
@@ -314,7 +363,7 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
                 </select>
               </label>
               <label className="block">
-                <span className={labelClass}>Due date</span>
+                <Label>Due date</Label>
                 <input
                   className={inputClass}
                   value={form.dueDate}
@@ -325,11 +374,9 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
             </div>
 
             <label className="block">
-              <span className={labelClass}>
-                Notes for the client (optional)
-              </span>
+              <Label>Notes for the client (optional)</Label>
               <textarea
-                className={`${inputClass} min-h-20`}
+                className={`${inputClass} min-h-24 resize-y`}
                 value={form.notes}
                 maxLength={1000}
                 placeholder="Payment in USDT (TRC-20) or card through the checkout link."
@@ -338,33 +385,28 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
             </label>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              <button
-                type="submit"
-                disabled={saving}
-                className="btn btn-primary btn-sm gap-2 rounded-full px-5"
-              >
+              <PrimaryButton type="submit" disabled={saving}>
                 {editing ? (
-                  <FaCheck className="w-3 h-3" />
+                  <FaCheck className="h-3 w-3" />
                 ) : (
-                  <FaPlus className="w-3 h-3" />
+                  <FaPlus className="h-3 w-3" />
                 )}
                 {saving
                   ? 'Saving…'
                   : editing
                     ? 'Save invoice'
                     : 'Create invoice'}
-              </button>
+              </PrimaryButton>
               {editing && (
-                <button
-                  type="button"
+                <PillButton
                   onClick={() => {
                     setEditing(null);
                     setForm(EMPTY);
                   }}
-                  className="btn btn-sm btn-ghost rounded-full"
+                  className="h-11 px-5 text-sm"
                 >
                   Cancel
-                </button>
+                </PillButton>
               )}
             </div>
           </div>
@@ -372,60 +414,64 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
       </form>
 
       <Section
-        icon={<FaFileInvoiceDollar className="w-4 h-4" />}
+        icon={<FaFileInvoiceDollar className="h-4 w-4" />}
         title="Issued invoices"
         description="Copy a link to send it, generate an OxaPay checkout, or mark it paid."
       >
-        <div className="flex flex-wrap items-center gap-4 mb-4 text-xs text-base-content/50">
-          <span>{invoices.length} total</span>
-          <span>
+        <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
+          <span className="rounded-full bg-field px-3 py-1.5 text-base-content/60">
+            {invoices.length} total
+          </span>
+          <span className="rounded-full bg-warning/12 px-3 py-1.5 text-warning">
             Outstanding{' '}
-            <strong className="text-base-content">{totals('sent')}</strong>
+            <strong className="font-semibold">{totals('sent')}</strong>
           </span>
-          <span>
-            Paid <strong className="text-success">{totals('paid')}</strong>
+          <span className="rounded-full bg-success/12 px-3 py-1.5 text-success">
+            Paid <strong className="font-semibold">{totals('paid')}</strong>
           </span>
-          <button
-            type="button"
+          <PillButton
             onClick={() => void load()}
             disabled={loading}
-            className="btn btn-xs btn-ghost gap-2 rounded-full ml-auto"
+            className="ml-auto"
           >
-            <FaSyncAlt className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+            <FaSyncAlt className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
             Refresh
-          </button>
+          </PillButton>
         </div>
 
         {loading && invoices.length === 0 ? (
-          <div className="animate-pulse rounded-xl bg-base-content/10 h-24 w-full" />
+          <div className="h-24 w-full animate-pulse rounded-[24px] bg-base-content/10" />
         ) : invoices.length === 0 ? (
-          <p className="text-xs text-base-content/40">
+          <p className="rounded-[24px] bg-field px-4 py-6 text-center text-xs text-base-content/40">
             No invoices yet. Create one above and its link appears here.
           </p>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {invoices.map((invoice) => (
-              <div
+              <motion.div
                 key={invoice.id}
-                className="glass-surface rounded-xl px-3 py-3 sm:px-4"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={bouncy}
+                className="rounded-[24px] bg-row p-3 ring-1 ring-base-content/6 sm:p-4"
               >
                 <div className="flex flex-wrap items-start gap-3">
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <code className="text-xs text-primary">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <code className="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary">
                         {invoice.number}
                       </code>
-                      <span className="text-sm font-medium text-base-content truncate">
+                      <span className="truncate text-sm font-medium text-base-content">
                         {invoice.clientName}
                       </span>
                       <span className="text-sm font-semibold text-base-content/80">
                         {money(invoice.amount, invoice.currency)}
                       </span>
                     </div>
-                    <p className="text-xs text-base-content/50 truncate mt-0.5">
+                    <p className="mt-1 truncate text-xs text-base-content/50">
                       {invoice.description}
                     </p>
-                    <p className="text-[11px] text-base-content/35 mt-0.5">
+                    <p className="mt-0.5 text-[11px] text-base-content/35">
                       {day(invoice.dueDate)}
                       {invoice.paymentUrl ? ' · checkout ready' : ''}
                     </p>
@@ -438,7 +484,9 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
                     onChange={(event) =>
                       void patch(invoice, { status: event.target.value })
                     }
-                    className="select select-xs rounded-full bg-base-content/5 border-base-content/10 text-xs"
+                    className={`h-9 appearance-none rounded-full border-0 px-3 text-xs font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/60 ${
+                      STATUS_TONE[invoice.status]
+                    }`}
                   >
                     {(Object.keys(STATUS_LABELS) as InvoiceStatus[]).map(
                       (value) => (
@@ -450,62 +498,51 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
                   </select>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                  <button
-                    type="button"
-                    onClick={() => void copy(invoice)}
-                    className="btn btn-xs btn-ghost gap-1.5 rounded-full"
-                  >
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                  <PillButton onClick={() => void copy(invoice)}>
                     {copied === invoice.id ? (
                       <>
-                        <FaCheck className="w-3 h-3 text-success" /> Copied
+                        <FaCheck className="h-3 w-3 text-success" /> Copied
                       </>
                     ) : (
                       <>
-                        <FaCopy className="w-3 h-3" /> Copy link
+                        <FaCopy className="h-3 w-3" /> Copy link
                       </>
                     )}
-                  </button>
+                  </PillButton>
                   {invoice.paymentUrl ? (
-                    <a
+                    <motion.a
                       href={invoice.paymentUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="btn btn-xs btn-ghost gap-1.5 rounded-full"
+                      whileTap={{ scale: 0.94 }}
+                      transition={bouncy}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-full bg-field px-3 text-xs text-base-content/75 transition-colors hover:bg-base-content/10 hover:text-base-content"
                     >
-                      <FaExternalLinkAlt className="w-3 h-3" /> Checkout
-                    </a>
+                      <FaExternalLinkAlt className="h-3 w-3" /> Checkout
+                    </motion.a>
                   ) : (
-                    <button
-                      type="button"
+                    <PillButton
                       onClick={() => void checkout(invoice)}
                       disabled={busy === invoice.id}
-                      className="btn btn-xs btn-ghost gap-1.5 rounded-full"
                     >
-                      <FaExternalLinkAlt className="w-3 h-3" />
+                      <FaExternalLinkAlt className="h-3 w-3" />
                       {busy === invoice.id
                         ? 'Creating checkout…'
                         : 'Create checkout'}
-                    </button>
+                    </PillButton>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => edit(invoice)}
-                    className="btn btn-xs btn-ghost rounded-full"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
+                  <PillButton onClick={() => edit(invoice)}>Edit</PillButton>
+                  <PillButton
                     onClick={() => void remove(invoice)}
                     disabled={busy === invoice.id}
-                    aria-label={`Delete ${invoice.number}`}
-                    className="btn btn-xs btn-ghost rounded-full text-error/80 ml-auto"
+                    label={`Delete ${invoice.number}`}
+                    className="ml-auto !text-error/80 hover:!bg-error/10 hover:!text-error"
                   >
-                    <FaTrash className="w-3 h-3" />
-                  </button>
+                    <FaTrash className="h-3 w-3" />
+                  </PillButton>
                 </div>
-              </div>
+              </motion.div>
             ))}
           </div>
         )}

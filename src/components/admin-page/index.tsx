@@ -21,6 +21,7 @@ import {
   FaStar,
   FaTimes,
 } from 'react-icons/fa';
+import { motion } from 'motion/react';
 import {
   AdminSession,
   AdminSettingsResponse,
@@ -35,7 +36,7 @@ import SocialsPage from './socials';
 import InvoicesPage from './invoices';
 import ReviewsAdminPage from './reviews';
 import type { AdminPageProps, FormState, SettingsPatch } from './types';
-import { ApiError, Banner, api, message } from './ui';
+import { ApiError, Banner, PrimaryButton, api, message, spring } from './ui';
 
 interface PageDefinition {
   id: string;
@@ -175,19 +176,21 @@ const SignIn = ({ session }: { session: AdminSession | null }) => {
   ].filter(Boolean) as string[];
 
   return (
-    <div className="max-w-xl mx-auto">
-      <div className="card card-body shadow-xl p-6 sm:p-8 text-center">
-        <div className="mx-auto flex items-center justify-center w-12 h-12 rounded-2xl bg-primary/10 text-primary mb-4">
-          <FaDiscord className="w-6 h-6" />
+    <div className="mx-auto max-w-xl">
+      <div className="rounded-[32px] bg-panel p-6 text-center ring-1 ring-base-content/8 sm:p-8">
+        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-[20px] bg-primary/15 text-primary">
+          <FaDiscord className="w-7 h-7" />
         </div>
-        <h1 className="text-xl font-bold text-base-content">Admin console</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-base-content">
+          Admin console
+        </h1>
         <p className="text-sm text-base-content/60 mt-2 mb-6 leading-relaxed">
           This page is private. Sign in with the Discord account the site owner
           configured; every other account is rejected by the server.
         </p>
 
         {missing.length > 0 ? (
-          <div className="text-left text-xs text-base-content/60 glass-surface rounded-xl p-4">
+          <div className="text-left text-xs text-base-content/60 rounded-[20px] bg-field p-4">
             <p className="text-base-content/80 font-medium mb-2">
               Sign-in is not configured yet
             </p>
@@ -199,12 +202,11 @@ const SignIn = ({ session }: { session: AdminSession | null }) => {
             </p>
           </div>
         ) : (
-          <a
-            href="/api/admin/login"
-            className="btn btn-primary glass-btn gap-2 rounded-full px-6 self-center"
+          <PrimaryButton
+            onClick={() => (window.location.href = '/api/admin/login')}
           >
             <FaDiscord className="w-4 h-4" /> Sign in with Discord
-          </a>
+          </PrimaryButton>
         )}
       </div>
     </div>
@@ -253,7 +255,7 @@ const Sidebar = ({
             type="button"
             onClick={onClose}
             aria-label="Close menu"
-            className="btn btn-xs btn-ghost rounded-full lg:hidden"
+            className="grid h-8 w-8 place-items-center rounded-full bg-field text-base-content/60 lg:hidden"
           >
             <FaTimes className="w-3.5 h-3.5" />
           </button>
@@ -262,7 +264,7 @@ const Sidebar = ({
           type="button"
           onClick={onToggle}
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          className="btn btn-xs btn-ghost rounded-full hidden lg:inline-flex"
+          className="hidden h-8 w-8 place-items-center rounded-full bg-field text-base-content/60 transition-colors hover:text-base-content lg:inline-grid"
         >
           {collapsed ? (
             <FaChevronRight className="w-3 h-3" />
@@ -277,23 +279,40 @@ const Sidebar = ({
       {PAGES.map((page) => {
         const selected = page.id === active;
         return (
-          <button
+          <motion.button
             key={page.id}
             type="button"
             onClick={() => onNavigate(page.id)}
             title={collapsed ? page.label : undefined}
             aria-current={selected ? 'page' : undefined}
-            className={`flex w-full items-center rounded-xl px-3 py-2.5 text-sm transition-all duration-300 ease-in-out ${
-              collapsed ? 'justify-center px-0 gap-0' : 'gap-3'
+            whileTap={{ scale: 0.97 }}
+            transition={spring}
+            className={`relative flex w-full items-center rounded-full py-2 text-sm transition-colors duration-200 ${
+              collapsed ? 'justify-center px-0 gap-0' : 'gap-3 px-2.5'
             } ${
               selected
-                ? 'bg-primary/15 text-primary font-medium'
+                ? 'font-medium text-primary-content'
                 : 'text-base-content/60 hover:bg-base-content/5 hover:text-base-content'
             }`}
           >
-            <span className="flex-shrink-0">{page.icon}</span>
-            <span className={labelClass(collapsed)}>{page.label}</span>
-          </button>
+            {selected && (
+              <motion.span
+                layoutId="admin-nav-active"
+                transition={spring}
+                className="absolute inset-0 rounded-full bg-primary"
+              />
+            )}
+            <span
+              className={`relative flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full ${
+                selected ? 'bg-primary-content/15' : 'bg-base-content/5'
+              }`}
+            >
+              {page.icon}
+            </span>
+            <span className={`relative ${labelClass(collapsed)}`}>
+              {page.label}
+            </span>
+          </motion.button>
         );
       })}
     </nav>
@@ -327,7 +346,7 @@ const Sidebar = ({
           onClick={onSignOut}
           aria-label="Sign out"
           title="Sign out"
-          className={`btn btn-xs btn-ghost rounded-full text-base-content/50 flex-shrink-0 ${labelClass(
+          className={`grid h-8 w-8 flex-shrink-0 place-items-center rounded-full text-base-content/50 transition-colors hover:bg-field hover:text-base-content ${labelClass(
             collapsed,
           )}`}
         >
@@ -497,8 +516,8 @@ const AdminPage = () => {
   if (loading) {
     return (
       <div className="max-w-xl mx-auto">
-        <div className="card card-body shadow-xl p-8">
-          <div className="animate-pulse rounded-xl bg-base-content/10 h-24 w-full" />
+        <div className="rounded-[32px] bg-panel p-8 ring-1 ring-base-content/8">
+          <div className="h-24 w-full animate-pulse rounded-[20px] bg-field" />
         </div>
       </div>
     );
@@ -520,7 +539,7 @@ const AdminPage = () => {
       <div className="lg:flex lg:gap-6 lg:items-start">
         {/* Desktop sidebar: an icon rail once collapsed. */}
         <aside
-          className={`hidden lg:block sticky top-6 glass-surface rounded-2xl overflow-hidden transition-[width] duration-300 ease-in-out ${
+          className={`sticky top-6 hidden overflow-hidden rounded-[28px] bg-panel ring-1 ring-base-content/8 transition-[width] duration-300 ease-in-out lg:block ${
             collapsed ? 'w-16' : 'w-56'
           }`}
         >
@@ -535,23 +554,25 @@ const AdminPage = () => {
         </aside>
 
         <div className="flex-1 min-w-0">
-          <header className="flex items-start gap-3 mb-6">
+          <header className="mb-6 flex items-start gap-3">
             <button
               type="button"
               onClick={openMenu}
               aria-label="Open menu"
-              className="btn btn-sm btn-ghost rounded-full lg:hidden"
+              className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-base-content/5 text-base-content/70 lg:hidden"
             >
               <FaBars className="w-4 h-4" />
             </button>
             <div className="min-w-0">
-              <p className="text-xs uppercase tracking-[0.2em] text-base-content/40 mb-1">
-                Admin
+              <p className="mb-1.5 inline-flex rounded-full bg-primary/15 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-primary">
+                Admin console
               </p>
-              <h1 className="text-2xl sm:text-3xl font-bold text-base-content">
+              <h1 className="text-3xl font-semibold tracking-[-0.02em] text-base-content sm:text-4xl">
                 {page.label}
               </h1>
-              <p className="text-sm text-base-content/50 mt-1">{page.blurb}</p>
+              <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-base-content/50">
+                {page.blurb}
+              </p>
             </div>
           </header>
 
@@ -576,15 +597,22 @@ const AdminPage = () => {
             </div>
           )}
 
-          <Page
-            form={form}
-            set={patchForm}
-            save={save}
-            saving={saving}
-            savedAt={savedAt}
-            settings={settings}
-            onExpired={handleExpired}
-          />
+          <motion.div
+            key={page.id}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={spring}
+          >
+            <Page
+              form={form}
+              set={patchForm}
+              save={save}
+              saving={saving}
+              savedAt={savedAt}
+              settings={settings}
+              onExpired={handleExpired}
+            />
+          </motion.div>
         </div>
       </div>
 
@@ -602,7 +630,7 @@ const AdminPage = () => {
             className="absolute inset-0 bg-black/50"
           />
           <div
-            className={`relative h-full w-64 glass-surface shadow-2xl transition-transform duration-300 ease-out ${
+            className={`relative h-full w-64 bg-panel shadow-2xl ring-1 ring-base-content/10 transition-transform duration-300 ease-out ${
               menuShown ? 'translate-x-0' : '-translate-x-full'
             }`}
           >

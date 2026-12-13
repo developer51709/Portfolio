@@ -1,14 +1,16 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { motion } from 'motion/react';
 import { FaKey, FaPlus, FaShareAlt, FaTrash } from 'react-icons/fa';
 import type { LanyardListResponse } from '../../interfaces/admin';
 import type { AdminPageProps } from './types';
 import {
   Banner,
-  Section,
+  Field,
+  PrimaryButton,
   SaveRow,
+  Section,
   api,
-  inputClass,
-  labelClass,
+  bouncy,
   message,
   socialLabel,
 } from './ui';
@@ -90,147 +92,135 @@ const SocialsPage = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="grid gap-5">
       <form onSubmit={onSubmit}>
         <Section
-          icon={<FaShareAlt className="w-4 h-4" />}
+          icon={<FaShareAlt className="w-5 h-5" />}
           title="Social handles"
           description="The links shown on the site. Empty means the repository config value is used."
         >
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3.5 sm:grid-cols-2">
             {Object.keys(form.social).map((key) => (
-              <label key={key} className="block">
-                <span className="block text-[11px] text-base-content/45 mb-1">
-                  {socialLabel(key)}
-                </span>
-                <input
-                  className={inputClass}
-                  value={form.social[key] ?? ''}
-                  placeholder={
-                    ((CONFIG.social ?? {}) as Record<string, string>)[key] ?? ''
-                  }
-                  onChange={(event) =>
-                    set({
-                      social: {
-                        ...form.social,
-                        [key]: event.target.value,
-                      },
-                    })
-                  }
-                />
-              </label>
+              <Field
+                key={key}
+                label={socialLabel(key)}
+                value={form.social[key] ?? ''}
+                placeholder={
+                  ((CONFIG.social ?? {}) as Record<string, string>)[key] ?? ''
+                }
+                onChange={(value) =>
+                  set({
+                    social: {
+                      ...form.social,
+                      [key]: value,
+                    },
+                  })
+                }
+              />
             ))}
           </div>
 
-          <div className="mt-4">
+          <div className="mt-5">
             <SaveRow saving={saving} savedAt={savedAt} label="Save socials" />
           </div>
         </Section>
       </form>
 
       <Section
-        icon={<FaKey className="w-4 h-4" />}
+        icon={<FaKey className="w-5 h-5" />}
         title="Lanyard KV"
         description="Edits the key-value store Lanyard exposes with your presence."
       >
         {!lanyard.keyConfigured ? (
-          <p className="text-xs text-base-content/50">
+          <p className="rounded-[20px] bg-field px-4 py-3.5 text-xs leading-relaxed text-base-content/50">
             Add <code>LANYARD_API_KEY</code> to the server environment (DM the
             Lanyard bot with <code>/apikey</code>) to manage keys here.
           </p>
         ) : !lanyard.userId ? (
-          <p className="text-xs text-base-content/50">
+          <p className="rounded-[20px] bg-field px-4 py-3.5 text-xs leading-relaxed text-base-content/50">
             Set your Discord user id on the Site page and save, then the keys
             will load.
           </p>
         ) : (
-          <div className="space-y-4">
+          <div className="grid gap-4">
             {kvError && <Banner tone="error">{kvError}</Banner>}
 
             {kvLoading && !kv ? (
-              <div className="animate-pulse rounded-xl bg-base-content/10 h-20 w-full" />
+              <div className="h-20 w-full animate-pulse rounded-[20px] bg-base-content/10" />
             ) : kv && kv.keys.length > 0 ? (
-              <div className="space-y-2">
+              <div className="grid gap-2">
                 {kv.keys.map((entry) => (
-                  <div
+                  <motion.div
                     key={entry.key}
-                    className="flex items-start gap-3 glass-surface rounded-xl px-3 py-2.5"
+                    layout
+                    transition={bouncy}
+                    className="flex items-start gap-3 rounded-[20px] bg-row px-3 py-2.5"
                   >
-                    <code className="text-xs text-primary flex-shrink-0 pt-0.5">
+                    <code className="flex-shrink-0 rounded-full bg-primary/15 px-2.5 py-1 text-[11px] font-medium text-primary">
                       {entry.key}
                     </code>
-                    <span className="text-xs text-base-content/70 flex-1 break-all whitespace-pre-wrap">
+                    <span className="flex-1 whitespace-pre-wrap break-all text-xs leading-relaxed text-base-content/70">
                       {entry.value || (
                         <span className="text-base-content/30">(empty)</span>
                       )}
                     </span>
-                    <button
+                    <motion.button
                       type="button"
                       onClick={() =>
                         setDraft({ key: entry.key, value: entry.value })
                       }
-                      className="btn btn-xs btn-ghost rounded-full text-base-content/60 flex-shrink-0"
+                      whileTap={{ scale: 0.92 }}
+                      transition={bouncy}
+                      className="flex-shrink-0 rounded-full px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:bg-base-content/8 hover:text-base-content"
                     >
                       Edit
-                    </button>
-                    <button
+                    </motion.button>
+                    <motion.button
                       type="button"
                       onClick={() => void deleteKv(entry.key)}
                       disabled={kvBusy === entry.key}
                       aria-label={`Delete ${entry.key}`}
-                      className="btn btn-xs btn-ghost rounded-full text-error/80 flex-shrink-0"
+                      whileTap={{ scale: 0.9 }}
+                      transition={bouncy}
+                      className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-error/80 transition-colors hover:bg-error/12 disabled:opacity-50"
                     >
                       <FaTrash className="w-3 h-3" />
-                    </button>
-                  </div>
+                    </motion.button>
+                  </motion.div>
                 ))}
               </div>
             ) : (
-              <p className="text-xs text-base-content/40">
+              <p className="rounded-[20px] bg-field px-4 py-3.5 text-xs text-base-content/40">
                 No keys yet. Add one below.
               </p>
             )}
 
             <form
               onSubmit={saveKv}
-              className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] items-end"
+              className="grid items-end gap-3 rounded-[24px] bg-field/60 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]"
             >
-              <label className="block">
-                <span className={labelClass}>Key</span>
-                <input
-                  className={inputClass}
-                  value={draft.key}
-                  placeholder="location"
-                  onChange={(event) =>
-                    setDraft((current) => ({
-                      ...current,
-                      key: event.target.value,
-                    }))
-                  }
-                />
-              </label>
-              <label className="block">
-                <span className={labelClass}>Value</span>
-                <input
-                  className={inputClass}
-                  value={draft.value}
-                  maxLength={30000}
-                  placeholder="United Kingdom"
-                  onChange={(event) =>
-                    setDraft((current) => ({
-                      ...current,
-                      value: event.target.value,
-                    }))
-                  }
-                />
-              </label>
-              <button
+              <Field
+                label="Key"
+                value={draft.key}
+                placeholder="location"
+                onChange={(key) => setDraft((current) => ({ ...current, key }))}
+              />
+              <Field
+                label="Value"
+                value={draft.value}
+                maxLength={30000}
+                placeholder="United Kingdom"
+                onChange={(value) =>
+                  setDraft((current) => ({ ...current, value }))
+                }
+              />
+              <PrimaryButton
                 type="submit"
                 disabled={!draft.key.trim() || Boolean(kvBusy)}
-                className="btn btn-sm btn-primary gap-2 rounded-full"
+                className="mb-0.5"
               >
                 <FaPlus className="w-3 h-3" /> Save key
-              </button>
+              </PrimaryButton>
             </form>
           </div>
         )}

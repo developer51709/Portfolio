@@ -1,7 +1,7 @@
 import { FormEvent } from 'react';
 import { FaSearch } from 'react-icons/fa';
 import type { AdminPageProps } from './types';
-import { Section, SaveRow, inputClass, labelClass } from './ui';
+import { Field, SaveRow, Section } from './ui';
 
 const SeoPage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
   const onSubmit = (event: FormEvent) => {
@@ -12,40 +12,29 @@ const SeoPage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
   return (
     <form onSubmit={onSubmit}>
       <Section
-        icon={<FaSearch className="w-4 h-4" />}
+        icon={<FaSearch className="w-5 h-5" />}
         title="Search and social metadata"
         description="Overrides gitprofile.config.ts at runtime. An empty field keeps the repository value."
       >
         <div className="grid gap-4">
-          <label className="block">
-            <span className={labelClass}>Title</span>
-            <input
-              className={inputClass}
-              value={form.title}
-              maxLength={120}
-              placeholder={CONFIG.seo?.title ?? ''}
-              onChange={(event) => set({ title: event.target.value })}
-            />
-            <span className="block text-[11px] text-base-content/30 mt-1 text-right">
-              {form.title.length}/120
-            </span>
-          </label>
+          <Field
+            label="Title"
+            value={form.title}
+            maxLength={120}
+            counter
+            placeholder={CONFIG.seo?.title ?? ''}
+            onChange={(title) => set({ title })}
+          />
+          <Field
+            label="Description"
+            value={form.description}
+            maxLength={300}
+            counter
+            placeholder={CONFIG.seo?.description ?? ''}
+            onChange={(description) => set({ description })}
+          />
 
-          <label className="block">
-            <span className={labelClass}>Description</span>
-            <input
-              className={inputClass}
-              value={form.description}
-              maxLength={300}
-              placeholder={CONFIG.seo?.description ?? ''}
-              onChange={(event) => set({ description: event.target.value })}
-            />
-            <span className="block text-[11px] text-base-content/30 mt-1 text-right">
-              {form.description.length}/300
-            </span>
-          </label>
-
-          <p className="text-xs text-base-content/45">
+          <p className="rounded-[20px] bg-field/60 px-4 py-3 text-xs leading-relaxed text-base-content/45">
             Browser page titles update as soon as the site loads these settings;
             crawler metadata and link previews still come from the build, so the
             repository config is the fallback for anything left blank.

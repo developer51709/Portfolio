@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
+import { motion } from 'motion/react';
 import { FaPlus, FaTimes } from 'react-icons/fa';
 import type { ReadmeButtonItem, ReadmeLinkItem } from '../../interfaces/admin';
 import { IconPicker } from './icon-picker';
 import { DragGrip, SortableRows } from './sortable';
+import { bouncy } from './ui';
 
 /** The shell of one row: a grip, an icon, the fields and a remove button. */
 const Row = ({
@@ -39,7 +41,7 @@ const Row = ({
       type="button"
       aria-label={removeLabel}
       onClick={onRemove}
-      className="mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-base-content/40 transition-colors hover:bg-base-content/10 hover:text-base-content"
+      className="mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-base-content/40 transition-colors hover:bg-field hover:text-base-content"
     >
       <FaTimes className="h-3 w-3" />
     </button>
@@ -54,18 +56,21 @@ const AddRow = ({
   children: ReactNode;
   onClick: () => void;
 }) => (
-  <button
+  <motion.button
     type="button"
     onClick={onClick}
-    className="inline-flex items-center gap-1.5 justify-self-start rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:bg-base-content/10 hover:text-base-content"
+    whileTap={{ scale: 0.94 }}
+    whileHover={{ scale: 1.03 }}
+    transition={bouncy}
+    className="inline-flex h-9 items-center gap-1.5 justify-self-start rounded-full bg-field px-3.5 text-xs text-base-content/70 transition-colors hover:text-base-content"
   >
     <FaPlus className="h-2.5 w-2.5" />
     {children}
-  </button>
+  </motion.button>
 );
 
 const fieldClass =
-  'w-full min-w-0 rounded-xl bg-transparent px-2 py-1.5 text-sm text-base-content placeholder:text-base-content/30 focus:outline-none focus:bg-base-content/5';
+  'w-full min-w-0 rounded-[16px] bg-transparent px-2.5 py-2 text-sm text-base-content placeholder:text-base-content/30 focus:outline-none focus:bg-field';
 
 /** Rows of icon and text, with drag, add and remove. */
 export const ItemRows = ({
@@ -224,7 +229,7 @@ export const ButtonRows = ({
                 )
               }
             />
-            <div className="flex flex-shrink-0 gap-1 rounded-full bg-base-content/5 p-0.5">
+            <div className="flex flex-shrink-0 gap-1 rounded-full bg-field p-0.5">
               {(['filled', 'tonal'] as const).map((style) => (
                 <button
                   key={style}
@@ -239,7 +244,7 @@ export const ButtonRows = ({
                   }
                   className={`rounded-full px-2.5 py-1 text-[11px] capitalize transition-colors ${
                     item.style === style
-                      ? 'bg-primary/20 font-medium text-primary'
+                      ? 'bg-primary font-medium text-primary-content'
                       : 'text-base-content/50 hover:text-base-content'
                   }`}
                 >

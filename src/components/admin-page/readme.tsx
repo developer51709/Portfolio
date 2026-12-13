@@ -1,12 +1,4 @@
-import {
-  FormEvent,
-  ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 import {
   hexFromArgb,
   sourceColorFromImage,
@@ -16,9 +8,20 @@ import type { ReadmeBlock, ReadmeLinkItem } from '../../interfaces/admin';
 import type { AdminPageProps } from './types';
 import { ColorPicker } from './color-picker';
 import { IconPicker } from './icon-picker';
+import { motion } from 'motion/react';
 import { ButtonRows, ItemRows, LinkRows } from './rows';
 import { DragGrip, SortableRows } from './sortable';
-import { SaveRow, Section, inputClass, labelClass } from './ui';
+import {
+  Field,
+  SaveRow,
+  Section,
+  Segmented,
+  Sheet,
+  Toggle,
+  bouncy,
+  inputClass,
+  labelClass,
+} from './ui';
 
 const DEFAULTS = { seed: '#ff5ca8', scheme: 'tonalSpot', shape: 'cookie12' };
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -141,6 +144,7 @@ const imageSeed = async (src: string): Promise<string> => {
 const blockLabel = (id: ReadmeBlock): string =>
   README_BLOCKS.find((block) => block.id === id)?.label ?? id;
 
+/** A tonal chip: filled primary when selected, surface tint when not. */
 const Pill = ({
   active,
   onClick,
@@ -150,43 +154,21 @@ const Pill = ({
   onClick: () => void;
   children: ReactNode;
 }) => (
-  <button
+  <motion.button
     type="button"
     onClick={onClick}
     aria-pressed={active}
-    className={`rounded-full px-3 py-1.5 text-xs transition-colors ${
+    whileTap={{ scale: 0.94 }}
+    whileHover={{ scale: 1.03 }}
+    transition={bouncy}
+    className={`h-9 rounded-full px-3.5 text-xs font-medium transition-colors ${
       active
-        ? 'bg-primary/15 text-primary font-medium'
-        : 'bg-base-content/5 text-base-content/60 hover:text-base-content'
+        ? 'bg-primary text-primary-content'
+        : 'bg-field text-base-content/60 hover:text-base-content'
     }`}
   >
     {children}
-  </button>
-);
-
-const Toggle = ({
-  label,
-  hint,
-  checked,
-  onChange,
-}: {
-  label: string;
-  hint: string;
-  checked: boolean;
-  onChange: (value: boolean) => void;
-}) => (
-  <label className="flex items-start justify-between gap-4 rounded-xl bg-base-content/5 px-4 py-3">
-    <span>
-      <span className="block text-sm text-base-content/80">{label}</span>
-      <span className="block text-[11px] text-base-content/40">{hint}</span>
-    </span>
-    <input
-      type="checkbox"
-      checked={checked}
-      onChange={(event) => onChange(event.target.checked)}
-      className="mt-1 h-4 w-4 accent-primary"
-    />
-  </label>
+  </motion.button>
 );
 
 /** A preview card that opens the settings for what it shows. */
@@ -224,82 +206,11 @@ const Popup = ({
   description: string;
   onClose: () => void;
   children: ReactNode;
-}) => {
-  const [shown, setShown] = useState(false);
-  const closing = useRef(false);
-
-  // Fade and slide in; the reverse runs before the parent unmounts the panel.
-  const close = useCallback(() => {
-    if (closing.current) return;
-    closing.current = true;
-    setShown(false);
-    window.setTimeout(onClose, 170);
-  }, [onClose]);
-
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setShown(true));
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [close]);
-
-  return (
-    <div
-      className={`fixed inset-0 z-[70] flex items-end justify-center bg-black/60 backdrop-blur-sm transition-opacity duration-200 sm:items-center sm:p-4 ${
-        shown ? 'opacity-100' : 'opacity-0'
-      }`}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onClick={close}
-    >
-      <div
-        className={`flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-base-content/10 bg-base-200 shadow-2xl transition-all duration-200 ease-out sm:max-h-[85vh] sm:rounded-3xl ${
-          shown
-            ? 'translate-y-0 scale-100 opacity-100'
-            : 'translate-y-6 opacity-0 sm:translate-y-3 sm:scale-95'
-        }`}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-4 border-b border-base-content/10 px-5 py-4">
-          <div>
-            <h2 className="text-base font-semibold text-base-content">
-              {title}
-            </h2>
-            <p className="mt-1 text-[11px] leading-relaxed text-base-content/50">
-              {description}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={close}
-            aria-label="Close"
-            className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-base-content/50 transition-colors hover:bg-base-content/10 hover:text-base-content"
-          >
-            <FaTimes className="h-3.5 w-3.5" />
-          </button>
-        </div>
-        <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain px-5 py-4">
-          {children}
-        </div>
-        <div className="flex justify-end border-t border-base-content/10 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <button
-            type="button"
-            onClick={close}
-            className="btn btn-sm rounded-full border border-base-content/10 bg-base-content/5 px-5 text-base-content/80 hover:border-primary/40 hover:text-base-content"
-          >
-            Done
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
+}) => (
+  <Sheet title={title} description={description} onClose={onClose}>
+    {children}
+  </Sheet>
+);
 
 /** The icon the stack card draws for a technology, shown in its editor row. */
 const stackIconUrl = (label: string): string =>
@@ -371,7 +282,7 @@ const StackGroups = ({
                       ),
                     })
                   }
-                  className="min-w-0 flex-1 rounded-xl bg-transparent px-2 py-1.5 text-sm text-base-content placeholder:text-base-content/30 focus:bg-base-content/5 focus:outline-none"
+                  className="min-w-0 flex-1 rounded-[16px] bg-transparent px-2.5 py-2 text-sm text-base-content placeholder:text-base-content/30 focus:bg-field focus:outline-none"
                 />
                 <button
                   type="button"
@@ -379,7 +290,7 @@ const StackGroups = ({
                   onClick={() =>
                     patch(gi, { items: group.items.filter((_, i) => i !== ii) })
                   }
-                  className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-base-content/40 transition-colors hover:bg-base-content/10 hover:text-base-content"
+                  className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-base-content/40 transition-colors hover:bg-field hover:text-base-content"
                 >
                   <FaTimes className="h-3 w-3" />
                 </button>
@@ -390,7 +301,7 @@ const StackGroups = ({
             <button
               type="button"
               onClick={() => patch(gi, { items: [...group.items, ''] })}
-              className="inline-flex items-center gap-1.5 justify-self-start rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content"
+              className="inline-flex h-9 items-center gap-1.5 justify-self-start rounded-full bg-field px-3.5 text-xs text-base-content/70 transition-colors hover:text-base-content"
             >
               <FaPlus className="h-2.5 w-2.5" />
               Add tech
@@ -402,7 +313,7 @@ const StackGroups = ({
         <button
           type="button"
           onClick={() => onChange([...groups, { title: '', items: [] }])}
-          className="inline-flex items-center gap-1.5 justify-self-start rounded-full border border-base-content/15 px-3 py-1.5 text-xs text-base-content/70 transition-colors hover:border-base-content/30 hover:text-base-content"
+          className="inline-flex h-9 items-center gap-1.5 justify-self-start rounded-full bg-field px-3.5 text-xs text-base-content/70 ring-1 ring-inset ring-base-content/10 transition-colors hover:text-base-content"
         >
           <FaPlus className="h-2.5 w-2.5" />
           Add group
@@ -752,25 +663,20 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
           description="The cards your GitHub profile README shows. Click a card to edit its text or options. Saving also writes the README to your profile repository."
         >
           <div className="grid gap-5">
-            <div className="overflow-hidden rounded-xl border border-base-content/10 bg-base-content/5">
-              <div className="flex items-center justify-between gap-3 border-b border-base-content/10 px-4 py-2">
-                <span className="text-[11px] text-base-content/40">
+            <div className="overflow-hidden rounded-[24px] bg-field/60 ring-1 ring-base-content/8">
+              <div className="flex items-center justify-between gap-3 border-b border-base-content/8 px-4 py-2.5">
+                <span className="font-mono text-[11px] tracking-wide text-base-content/40">
                   README.md
                 </span>
-                <div className="flex gap-1">
-                  <Pill
-                    active={form.theme === 'dark'}
-                    onClick={() => set({ theme: 'dark' })}
-                  >
-                    Dark
-                  </Pill>
-                  <Pill
-                    active={form.theme === 'light'}
-                    onClick={() => set({ theme: 'light' })}
-                  >
-                    Light
-                  </Pill>
-                </div>
+                <Segmented
+                  className="w-[9.5rem]"
+                  value={form.theme}
+                  onChange={(theme) => set({ theme })}
+                  options={[
+                    { value: 'dark', label: 'Dark' },
+                    { value: 'light', label: 'Light' },
+                  ]}
+                />
               </div>
               <div className="flex flex-col items-center gap-3 p-3">
                 {shows('hero') && (
@@ -942,7 +848,7 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                 {form.blocks.map((id, index) => (
                   <span
                     key={id}
-                    className="inline-flex items-center gap-1 rounded-full bg-primary/15 py-1 pl-3 pr-1 text-xs font-medium text-primary"
+                    className="inline-flex h-9 items-center gap-1 rounded-full bg-primary/15 py-1 pl-3.5 pr-1 text-xs font-medium text-primary ring-1 ring-inset ring-primary/20"
                   >
                     {blockLabel(id)}
                     <button
@@ -998,15 +904,23 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                 />
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <button
+                <motion.button
                   type="button"
                   onClick={() => void applyAvatarSeed()}
                   disabled={seedBusy}
-                  className="rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content disabled:opacity-50"
+                  whileTap={{ scale: 0.94 }}
+                  whileHover={{ scale: 1.03 }}
+                  transition={bouncy}
+                  className="h-9 rounded-full bg-field px-3.5 text-xs text-base-content/70 transition-colors hover:text-base-content disabled:opacity-50"
                 >
                   {seedBusy ? 'Reading…' : 'Use avatar colour'}
-                </button>
-                <label className="cursor-pointer rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content">
+                </motion.button>
+                <motion.label
+                  whileTap={{ scale: 0.94 }}
+                  whileHover={{ scale: 1.03 }}
+                  transition={bouncy}
+                  className="flex h-9 cursor-pointer items-center rounded-full bg-field px-3.5 text-xs text-base-content/70 transition-colors hover:text-base-content"
+                >
                   From an image
                   <input
                     type="file"
@@ -1018,7 +932,7 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                       event.target.value = '';
                     }}
                   />
-                </label>
+                </motion.label>
               </div>
               {seedError && (
                 <p className="mt-2 text-[11px] text-amber-500/80">
@@ -1072,36 +986,27 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
           description="The greeting, subtitle, chips and avatar shape of the first card."
           onClose={() => setEditing(null)}
         >
-          <label className="block">
-            <span className={labelClass}>Greeting</span>
-            <input
-              className={inputClass}
-              value={form.greeting}
-              maxLength={40}
-              placeholder="Hi, I'm"
-              onChange={(event) => set({ greeting: event.target.value })}
-            />
-          </label>
-          <label className="block">
-            <span className={labelClass}>Name</span>
-            <input
-              className={inputClass}
-              value={form.heroName}
-              maxLength={32}
-              placeholder="Your GitHub name"
-              onChange={(event) => set({ heroName: event.target.value })}
-            />
-          </label>
-          <label className="block">
-            <span className={labelClass}>Subtitle</span>
-            <input
-              className={inputClass}
-              value={form.subtitle}
-              maxLength={140}
-              placeholder="I build interfaces and small useful tools."
-              onChange={(event) => set({ subtitle: event.target.value })}
-            />
-          </label>
+          <Field
+            label="Greeting"
+            value={form.greeting}
+            maxLength={40}
+            placeholder="Hi, I'm"
+            onChange={(greeting) => set({ greeting })}
+          />
+          <Field
+            label="Name"
+            value={form.heroName}
+            maxLength={32}
+            placeholder="Your GitHub name"
+            onChange={(heroName) => set({ heroName })}
+          />
+          <Field
+            label="Subtitle"
+            value={form.subtitle}
+            maxLength={140}
+            placeholder="I build interfaces and small useful tools."
+            onChange={(subtitle) => set({ subtitle })}
+          />
           <Toggle
             label="Typing subtitle"
             hint="Types the subtitle out, then blinks. Needs animations on."
@@ -1358,7 +1263,7 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
               <button
                 type="button"
                 onClick={() => set({ links: [...meta.socialLinks] })}
-                className="mt-2 rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content"
+                className="mt-2 h-9 rounded-full bg-field px-3.5 text-xs text-base-content/70 transition-colors hover:text-base-content"
               >
                 Import {meta.socialLinks.length} links from Socials
               </button>
@@ -1408,7 +1313,7 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                       ],
                     })
                   }
-                  className="justify-self-start rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content"
+                  className="h-9 justify-self-start rounded-full bg-field px-3.5 text-xs text-base-content/70 transition-colors hover:text-base-content"
                 >
                   Use the website from Socials
                 </button>

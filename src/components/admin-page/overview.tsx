@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   FaChartLine,
   FaClock,
@@ -10,7 +11,7 @@ import {
   FaUsers,
 } from 'react-icons/fa';
 import type { AdminPageProps } from './types';
-import { Banner, Section, StatTile, api, message } from './ui';
+import { Banner, Section, StatTile, api, message, spring } from './ui';
 
 interface Health {
   ok: boolean;
@@ -84,11 +85,11 @@ const OverviewPage = ({ form, settings }: AdminPageProps) => {
       {healthError && <Banner tone="error">{healthError}</Banner>}
 
       <Section
-        icon={<FaChartLine className="w-4 h-4" />}
+        icon={<FaChartLine className="w-5 h-5" />}
         title="Traffic and cache"
         description="Counters since the server started. The response cache is what keeps upstream calls down; a stale hit is served immediately and refreshed behind it."
       >
-        <div className="grid gap-3 grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3">
           <StatTile
             label="Uptime"
             value={health ? uptime(health.uptimeSeconds).value : '—'}
@@ -121,18 +122,21 @@ const OverviewPage = ({ form, settings }: AdminPageProps) => {
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 mt-4 text-xs text-base-content/40">
-          <button
+        <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-base-content/40">
+          <motion.button
             type="button"
             onClick={() => void load()}
             disabled={checking}
-            className="btn btn-xs btn-ghost gap-2 rounded-full"
+            whileTap={{ scale: 0.94 }}
+            whileHover={{ scale: 1.03 }}
+            transition={spring}
+            className="inline-flex items-center gap-2 rounded-full bg-field px-4 py-2 text-xs font-medium text-base-content/70 transition-colors hover:text-base-content disabled:opacity-50"
           >
             <FaSyncAlt
               className={`w-3 h-3 ${checking ? 'animate-spin' : ''}`}
             />
             Refresh
-          </button>
+          </motion.button>
           {checkedAt && <span>Checked at {checkedAt}</span>}
           {health && (
             <>
@@ -150,41 +154,41 @@ const OverviewPage = ({ form, settings }: AdminPageProps) => {
       </Section>
 
       <Section
-        icon={<FaUsers className="w-4 h-4" />}
+        icon={<FaUsers className="w-5 h-5" />}
         title="Site at a glance"
         description="What the pages and cards read right now. Edit these on the SEO, Socials and Site pages."
       >
-        <dl className="grid gap-4 sm:grid-cols-2">
-          <div className="glass-surface rounded-xl px-4 py-3">
-            <dt className="text-[11px] uppercase tracking-widest text-base-content/40 mb-1">
+        <dl className="grid gap-2.5 sm:grid-cols-2">
+          <div className="rounded-[20px] bg-field px-4 py-3.5">
+            <dt className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-base-content/40">
               GitHub profile
             </dt>
-            <dd className="text-sm text-base-content flex items-center gap-2">
+            <dd className="flex items-center gap-2 text-sm text-base-content">
               <FaGithub className="w-3.5 h-3.5 text-base-content/50" />
               {form.username || CONFIG.github.username}
             </dd>
           </div>
-          <div className="glass-surface rounded-xl px-4 py-3">
-            <dt className="text-[11px] uppercase tracking-widest text-base-content/40 mb-1">
+          <div className="rounded-[20px] bg-field px-4 py-3.5">
+            <dt className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-base-content/40">
               Socials shown
             </dt>
             <dd className="text-sm text-base-content">
               {socialsFilled} of {Object.keys(form.social).length} set
             </dd>
           </div>
-          <div className="glass-surface rounded-xl px-4 py-3">
-            <dt className="text-[11px] uppercase tracking-widest text-base-content/40 mb-1">
+          <div className="rounded-[20px] bg-field px-4 py-3.5">
+            <dt className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-base-content/40">
               Listening
             </dt>
-            <dd className="text-sm text-base-content flex items-center gap-2">
+            <dd className="flex items-center gap-2 text-sm text-base-content">
               <FaMusic className="w-3.5 h-3.5 text-base-content/50" />
               {statsfmUser
                 ? `stats.fm/${statsfmUser}`
                 : 'stats.fm not configured'}
             </dd>
           </div>
-          <div className="glass-surface rounded-xl px-4 py-3">
-            <dt className="text-[11px] uppercase tracking-widest text-base-content/40 mb-1">
+          <div className="rounded-[20px] bg-field px-4 py-3.5">
+            <dt className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-base-content/40">
               Admin pages
             </dt>
             <dd className="text-sm text-base-content">
@@ -196,10 +200,10 @@ const OverviewPage = ({ form, settings }: AdminPageProps) => {
         </dl>
 
         {!health && !healthError && (
-          <div className="animate-pulse rounded-xl bg-base-content/10 h-16 w-full mt-4" />
+          <div className="mt-4 h-16 w-full animate-pulse rounded-[20px] bg-base-content/10" />
         )}
         {health && health.cache.apiErrors > 0 && (
-          <p className="text-xs text-warning mt-4 flex items-start gap-2">
+          <p className="mt-4 flex items-start gap-2 rounded-[18px] bg-warning/10 px-3.5 py-2.5 text-xs leading-relaxed text-warning">
             <FaExclamationTriangle className="w-3 h-3 mt-0.5 flex-shrink-0" />
             Some upstream calls failed. The server log has the status and
             reason; the site keeps serving the last good copy.
