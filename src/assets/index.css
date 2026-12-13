@@ -271,7 +271,9 @@
 /* Contribution calendar buckets: five even steps from the page tone to the
    primary colour, so each level is clearly a different shade. */
 .contribution-level-0 {
-  background-color: var(--color-tint);
+  /* One step darker than a card, so an empty day reads on the card surface.
+     The card tone is --color-surface; a tint of it would vanish into it. */
+  background-color: var(--color-base-300);
 }
 
 .contribution-level-1 {
