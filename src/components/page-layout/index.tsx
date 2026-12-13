@@ -106,7 +106,7 @@ const PageLayout = ({ route, children }: PageLayoutProps) => {
         {children}
       </motion.main>
 
-      <footer className="relative z-10 pb-10 text-center text-[11px] text-base-content/35">
+      <footer className="relative pb-10 text-center text-[11px] text-base-content/35">
         <div className="mb-2 flex items-center justify-center gap-3">
           <a
             href={routeHref('terms')}
@@ -124,7 +124,7 @@ const PageLayout = ({ route, children }: PageLayoutProps) => {
             Privacy Policy
           </a>
         </div>
-        Built with React, Tailwind & Three.js
+        Built with React, Tailwind & Motion
       </footer>
     </>
   );
