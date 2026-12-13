@@ -115,6 +115,65 @@ export const PROJECT_ICONS: string[] = [
   'brand:dotnet',
   'brand:php',
   'brand:dart',
+  'brand:visualstudiocode',
+  'brand:sqlite',
+  'brand:mongodb',
+  'brand:redis',
+  'brand:angular',
+  'brand:express',
+  'brand:django',
+  'brand:flask',
+  'brand:fastapi',
+  'brand:prisma',
+  'brand:kubernetes',
+  'brand:amazonaws',
+  'brand:microsoftazure',
+  'brand:googlecloud',
+  'brand:linux',
+  'brand:gnubash',
+  'brand:nginx',
+  'brand:mysql',
+  'brand:supabase',
+  'brand:firebase',
+  'brand:graphql',
+  'brand:jest',
+  'brand:vitest',
+  'brand:cypress',
+  'brand:playwright',
+  'brand:storybook',
+  'brand:eslint',
+  'brand:webpack',
+  'brand:vercel',
+  'brand:netlify',
+  'brand:cloudflare',
+  'brand:npm',
+  'brand:pnpm',
+  'brand:bun',
+  'brand:deno',
+  'brand:astro',
+  'brand:nuxt',
+  'brand:solid',
+  'brand:jquery',
+  'brand:sass',
+  'brand:bootstrap',
+  'brand:openjdk',
+  'brand:ruby',
+  'brand:rubyonrails',
+  'brand:scala',
+  'brand:elixir',
+  'brand:lua',
+  'brand:zig',
+  'brand:android',
+  'brand:flutter',
+  'brand:unity',
+  'brand:wordpress',
+  'brand:githubactions',
+  'brand:openai',
+  'brand:threedotjs',
+  'brand:terraform',
+  'brand:ansible',
+  'brand:grafana',
+  'brand:notion',
 ];
 
 export interface CardConfig {
@@ -194,32 +253,119 @@ const ABOUT_ICONS = ['person', 'code', 'palette', 'work', 'school'];
 
 const TECH_ICONS: Record<string, string> = {
   typescript: 'brand:typescript',
+  ts: 'brand:typescript',
   javascript: 'brand:javascript',
+  js: 'brand:javascript',
   python: 'brand:python',
   rust: 'brand:rust',
   go: 'brand:go',
+  golang: 'brand:go',
   kotlin: 'brand:kotlin',
   swift: 'brand:swift',
   react: 'brand:react',
+  reactjs: 'brand:react',
+  'react.js': 'brand:react',
   'node.js': 'brand:nodedotjs',
   nodejs: 'brand:nodedotjs',
+  node: 'brand:nodedotjs',
   next: 'brand:nextdotjs',
   'next.js': 'brand:nextdotjs',
+  nextjs: 'brand:nextdotjs',
   html: 'brand:html5',
+  html5: 'brand:html5',
   css: 'brand:css',
+  css3: 'brand:css',
   docker: 'brand:docker',
   git: 'brand:git',
   figma: 'brand:figma',
   tailwind: 'brand:tailwindcss',
+  'tailwind css': 'brand:tailwindcss',
+  tailwindcss: 'brand:tailwindcss',
   vite: 'brand:vite',
   postgresql: 'brand:postgresql',
   postgres: 'brand:postgresql',
   svelte: 'brand:svelte',
   vue: 'brand:vuedotjs',
+  vuejs: 'brand:vuedotjs',
+  'vue.js': 'brand:vuedotjs',
   'c++': 'brand:cplusplus',
   'c#': 'brand:dotnet',
   php: 'brand:php',
   dart: 'brand:dart',
+  flutter: 'brand:flutter',
+  angular: 'brand:angular',
+  express: 'brand:express',
+  'express.js': 'brand:express',
+  django: 'brand:django',
+  flask: 'brand:flask',
+  fastapi: 'brand:fastapi',
+  prisma: 'brand:prisma',
+  kubernetes: 'brand:kubernetes',
+  k8s: 'brand:kubernetes',
+  aws: 'brand:amazonaws',
+  'amazon web services': 'brand:amazonaws',
+  amazon: 'brand:amazonaws',
+  azure: 'brand:microsoftazure',
+  'microsoft azure': 'brand:microsoftazure',
+  gcp: 'brand:googlecloud',
+  'google cloud': 'brand:googlecloud',
+  linux: 'brand:linux',
+  bash: 'brand:gnubash',
+  shell: 'brand:gnubash',
+  nginx: 'brand:nginx',
+  mysql: 'brand:mysql',
+  sqlite: 'brand:sqlite',
+  mongodb: 'brand:mongodb',
+  mongo: 'brand:mongodb',
+  redis: 'brand:redis',
+  supabase: 'brand:supabase',
+  firebase: 'brand:firebase',
+  graphql: 'brand:graphql',
+  jest: 'brand:jest',
+  vitest: 'brand:vitest',
+  cypress: 'brand:cypress',
+  playwright: 'brand:playwright',
+  storybook: 'brand:storybook',
+  eslint: 'brand:eslint',
+  webpack: 'brand:webpack',
+  vercel: 'brand:vercel',
+  netlify: 'brand:netlify',
+  cloudflare: 'brand:cloudflare',
+  npm: 'brand:npm',
+  pnpm: 'brand:pnpm',
+  bun: 'brand:bun',
+  deno: 'brand:deno',
+  astro: 'brand:astro',
+  nuxt: 'brand:nuxt',
+  solid: 'brand:solid',
+  solidjs: 'brand:solid',
+  jquery: 'brand:jquery',
+  sass: 'brand:sass',
+  scss: 'brand:sass',
+  bootstrap: 'brand:bootstrap',
+  java: 'brand:openjdk',
+  ruby: 'brand:ruby',
+  rails: 'brand:rubyonrails',
+  'ruby on rails': 'brand:rubyonrails',
+  scala: 'brand:scala',
+  elixir: 'brand:elixir',
+  lua: 'brand:lua',
+  zig: 'brand:zig',
+  android: 'brand:android',
+  unity: 'brand:unity',
+  wordpress: 'brand:wordpress',
+  'github actions': 'brand:githubactions',
+  actions: 'brand:githubactions',
+  openai: 'brand:openai',
+  'three.js': 'brand:threedotjs',
+  threejs: 'brand:threedotjs',
+  terraform: 'brand:terraform',
+  ansible: 'brand:ansible',
+  grafana: 'brand:grafana',
+  notion: 'brand:notion',
+  'visual studio code': 'brand:visualstudiocode',
+  'vs code': 'brand:visualstudiocode',
+  vscode: 'brand:visualstudiocode',
 };
 
 /** The icon the stack and project cards draw for a technology name. */
@@ -452,10 +598,15 @@ export function stackBlock(
   const b: string[] = [
     `<rect width="${W}" height="0" rx="32" fill="${p.surfaceContainerLow}"/>`,
   ];
-  let y = 86;
+  let y = 84;
   let n = 0;
+  let first = true;
   for (const group of sections) {
     if (!group.items.length) continue;
+    // A gap above every group after the first keeps its title off the chips
+    // of the group before it.
+    if (!first) y += 18;
+    first = false;
     if (group.title) {
       b.push(
         txt(28, y + 4, fit(group.title, 15, W - 56, 600), 15, p.primary, {
@@ -463,20 +614,22 @@ export function stackBlock(
           cls: 'up',
         }),
       );
-      y += 26;
+      y += 24;
     }
     let x = 28;
+    let top = y;
     for (const label of group.items) {
       const [, width] = chip(p, 0, 0, label, {
         icon: techIcon(label),
         filled,
       });
+      // Wrapped rows get an 8px gap, not a 0px one.
       if (x + width > W - 28) {
         x = 28;
-        y += 44;
+        top += 52;
       }
       b.push(
-        chip(p, x, y, label, {
+        chip(p, x, top, label, {
           icon: techIcon(label),
           delay: 0.1 + n * 0.05,
           filled,
@@ -485,9 +638,9 @@ export function stackBlock(
       x += width + 8;
       n += 1;
     }
-    y += 44;
+    y = top + 44;
   }
-  const h = y + 18;
+  const h = y + 20;
   b[0] = `<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`;
   b.splice(
     1,
