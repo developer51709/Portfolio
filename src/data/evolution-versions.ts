@@ -76,11 +76,20 @@ export const EVOLUTION_VERSIONS: EvolutionVersion[] = [
     path: 'evolution/2026-11/index.html',
   },
   {
+    id: '2026-12b',
+    date: '13 Dec 2026',
+    label: 'Expressive console',
+    commit:
+      'afe380c · Move the sixth design entry to before the Discord top card',
+    note: 'The clean build with the expressive Material console behind it.',
+    path: 'evolution/2026-12b/index.html',
+  },
+  {
     id: 'current',
     date: 'Today',
     label: 'Current site',
     commit: 'main · the site you are on',
-    note: 'The live build, with the expressive Material console behind it.',
+    note: 'The live build. This site changes as the next design lands.',
     path: '',
   },
 ];
