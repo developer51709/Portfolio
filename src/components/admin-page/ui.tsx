@@ -564,7 +564,7 @@ export const Sheet = ({
       : spring;
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center sm:p-4">
+    <div className="fixed inset-0 z-[70] flex items-end justify-center pt-2 sm:items-center sm:p-4">
       <motion.button
         type="button"
         aria-label="Close"
@@ -585,7 +585,7 @@ export const Sheet = ({
             : { opacity: 1, y: 0, scale: 1 }
         }
         transition={animation}
-        className="relative z-10 flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] bg-panel shadow-[0_32px_80px_-32px_rgba(0,0,0,0.7)]  sm:max-h-[85vh] sm:rounded-[28px]"
+        className="relative z-10 flex max-h-[calc(100dvh_-_0.5rem)] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] bg-panel shadow-[0_32px_80px_-32px_rgba(0,0,0,0.7)] sm:max-h-[85vh] sm:rounded-[28px]"
       >
         <div className="flex items-center justify-between gap-4 py-3.5 pl-6 pr-3">
           <h2 className="text-2xl font-semibold leading-tight tracking-[-0.01em] text-base-content">
