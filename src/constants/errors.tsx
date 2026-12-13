@@ -1,5 +1,4 @@
 import { ReactElement } from 'react';
-import { routeHref } from '../hooks/usePathRoute';
 
 export interface CustomError {
   status: number;
@@ -52,19 +51,7 @@ export const INVALID_GITHUB_USERNAME_ERROR: CustomError = {
 export const NOT_FOUND_ERROR: CustomError = {
   status: 404,
   title: 'Page not found!',
-  subTitle: (
-    <p>
-      This page does not exist.{' '}
-      <a
-        href={routeHref('')}
-        data-route=""
-        className="underline hover:text-primary"
-      >
-        Go back home
-      </a>
-      .
-    </p>
-  ),
+  subTitle: <p>This page does not exist. Check the address and try again.</p>,
 };
 
 export const GENERIC_ERROR: CustomError = {
