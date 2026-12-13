@@ -484,7 +484,7 @@ const DetailsCard = ({ profile, loading, social, github }: Props) => {
   ).filter((entry): entry is SocialLink => entry !== null);
 
   return (
-    <div className="card shadow-lg card-sm bg-base-100">
+    <div className="card card-sm bg-card">
       <div className="card-body">
         <div className="text-base-content">
           {loading || !profile ? (

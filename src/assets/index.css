@@ -1,6 +1,26 @@
 @import 'tailwindcss';
 
 /*
+ * The site typeface, copied from the Expressive Profile reference:
+ * Google Sans Flex, with Roboto Flex for Cyrillic. Both are variable fonts, so
+ * one file covers every weight. The OFL licence sits beside them.
+ */
+@font-face {
+  font-family: 'Google Sans Flex';
+  src: url('./fonts/google-sans-flex.woff2') format('woff2');
+  font-weight: 400 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Roboto Flex Cyrillic';
+  src: url('./fonts/roboto-flex-cyrillic.woff2') format('woff2');
+  font-weight: 400 800;
+  unicode-range: U+0400-04FF;
+  font-display: swap;
+}
+
+/*
  * Design tokens (previously provided by daisyUI, now native Tailwind v4
  * theme colors). Utilities like bg-base-100, text-base-content,
  * bg-primary/10, border-base-300 all work from this block.
@@ -36,27 +56,85 @@
   --color-error: #f87171;
   --color-error-content: #450a0a;
 
-  --radius-box: 1.25rem;
-  --radius-field: 0.75rem;
+  --radius-box: 1.5rem;
+  --radius-field: 0.875rem;
+
+  /* Soft, even motion. The shell, cards and sheets share these curves. */
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-snap: cubic-bezier(0.34, 1.32, 0.64, 1);
+  --duration-fast: 140ms;
+  --duration-base: 260ms;
+
+  /* Minimal surfaces: a quiet tint and a hairline, with no heavy shadow.
+     Every surface is opaque; the site uses no glass, blur or see-through fill. */
+  --color-line: #2c2d36;
+  --color-primary-container: #2c3a70;
+  --color-tertiary-container: #3b2a45;
+  --color-surface: #16171d;
+  --color-muted: color-mix(
+    in srgb,
+    var(--color-base-content) 55%,
+    var(--color-base-100)
+  );
+
+  /* Opaque tints. These replace the old alpha fills (bg-primary/15 and
+     friends) so a card can carry a coloured panel without transparency. */
+  --color-tint: color-mix(
+    in srgb,
+    var(--color-base-content) 6%,
+    var(--color-base-100)
+  );
+  --color-tint-strong: color-mix(
+    in srgb,
+    var(--color-base-content) 12%,
+    var(--color-base-100)
+  );
+  --color-primary-soft: color-mix(
+    in srgb,
+    var(--color-primary) 16%,
+    var(--color-base-100)
+  );
+  --color-secondary-soft: color-mix(
+    in srgb,
+    var(--color-secondary) 16%,
+    var(--color-base-100)
+  );
+  --color-accent-soft: color-mix(
+    in srgb,
+    var(--color-accent) 16%,
+    var(--color-base-100)
+  );
+  --color-success-soft: color-mix(
+    in srgb,
+    var(--color-success) 16%,
+    var(--color-base-100)
+  );
+  --color-warning-soft: color-mix(
+    in srgb,
+    var(--color-warning) 16%,
+    var(--color-base-100)
+  );
+  --color-error-soft: color-mix(
+    in srgb,
+    var(--color-error) 16%,
+    var(--color-base-100)
+  );
 }
 
 /* ---------------------------------------------------------------------------
  * Component classes (formerly daisyUI)
  * ------------------------------------------------------------------------- */
 
-/* Glassmorphic card. backdrop-filter blurs the animated background behind it;
-   the layered rgba() fallback keeps the frosted look in browsers/backdrop
-   roots where backdrop-filter is unavailable or won't capture the WebGL
-   canvas (e.g. certain compositing situations). */
+/* The card surface. Fully opaque: the site has no blur and no see-through
+   panels, so a card is a flat tonal panel with a hairline edge. */
 .card {
   position: relative;
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-box);
-  background-color: rgba(16, 16, 20, 0.35);
-  border: 1px solid rgba(231, 231, 236, 0.08);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(22px) saturate(1.5);
+  background-color: var(--color-surface);
+  border: 0;
+  box-shadow: none;
 }
 
 .card-body {
@@ -73,14 +151,17 @@
 /* Frosted popup surface: a see-through pane instead of the standard card
    fill, so the page behind stays visible while the overlay blurs it. Shared
    by the sponsor popup and the tech stack detail popups. */
+/* A popup scrim. It is the one place the design dims the page instead of
+   covering it: the page stays readable behind the sheet, as in the reference. */
+.scrim {
+  background-color: color-mix(in srgb, var(--color-base-300) 65%, transparent);
+}
+
 .popup-glass,
 .sponsor-glass {
-  background-color: rgba(16, 16, 20, 0.22);
-  border-color: rgba(231, 231, 236, 0.14);
-  box-shadow:
-    0 24px 80px rgba(0, 0, 0, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(38px) saturate(1.7);
+  background-color: var(--color-card);
+  border: 0;
+  box-shadow: 0 24px 60px var(--color-base-300);
 }
 
 /* Buttons */
@@ -98,10 +179,10 @@
   cursor: pointer;
   border: 1px solid transparent;
   transition:
-    background-color 0.2s ease,
-    border-color 0.2s ease,
-    transform 0.2s ease,
-    box-shadow 0.2s ease;
+    background-color var(--duration-base) var(--ease-soft),
+    border-color var(--duration-base) var(--ease-soft),
+    color var(--duration-fast) var(--ease-soft),
+    transform 0.22s var(--ease-snap);
   user-select: none;
 }
 .btn:disabled,
@@ -123,16 +204,16 @@
   color: var(--color-base-content);
 }
 .btn-ghost:hover {
-  background-color: rgba(231, 231, 236, 0.08);
+  background-color: var(--color-tint-strong);
 }
 
 .btn-outline {
   background-color: transparent;
-  border-color: rgba(231, 231, 236, 0.2);
+  box-shadow: inset 0 0 0 1px var(--color-line);
   color: var(--color-base-content);
 }
 .btn-outline:hover {
-  background-color: rgba(231, 231, 236, 0.08);
+  background-color: var(--color-tint-strong);
 }
 .btn-outline.btn-primary {
   border-color: var(--color-primary);
@@ -154,9 +235,8 @@
 
 /* Glass pill button (floating sponsor button, nav pill) */
 .glass-btn {
-  background-color: rgba(16, 16, 20, 0.35);
-  border: 1px solid rgba(231, 231, 236, 0.15);
-  backdrop-filter: blur(18px) saturate(1.5);
+  background-color: var(--color-card);
+  border: 0;
 }
 
 /* Inline frosted pane for content nested inside a card (server tag, custom
@@ -164,9 +244,8 @@
    the cards around it, one step lighter so it reads as a section inside the
    card rather than a second card. */
 .glass-surface {
-  background-color: rgba(16, 16, 20, 0.3);
-  border: 1px solid rgba(231, 231, 236, 0.1);
-  backdrop-filter: blur(18px) saturate(1.4);
+  background-color: var(--color-row);
+  border: 0;
 }
 
 /* Discord clocks the Spotify track in Space Mono, the same face Niko's profile
@@ -182,26 +261,11 @@
 }
 
 .status-card-link:hover {
-  background-color: rgba(35, 36, 40, 0.55);
+  background-color: var(--color-row);
 }
 
-/* Safari before 18 only understands the prefixed property. The CSS optimizer
-   collapses duplicate standard/prefixed declarations, so the prefixed copies
-   live in their own @supports block instead of beside the standard ones. */
-@supports (-webkit-backdrop-filter: blur(1px)) {
-  .card {
-    -webkit-backdrop-filter: blur(22px) saturate(1.5);
-  }
-  .glass-btn,
-  .glass-surface {
-    -webkit-backdrop-filter: blur(18px) saturate(1.5);
-  }
-  .sponsor-glass {
-    -webkit-backdrop-filter: blur(38px) saturate(1.7);
-  }
-}
 .glass-btn:hover {
-  background-color: rgba(16, 16, 20, 0.45);
+  background-color: var(--color-row);
 }
 
 /* Progress bar */
@@ -210,10 +274,10 @@
   height: 0.5rem;
   border-radius: 9999px;
   overflow: hidden;
-  background-color: rgba(231, 231, 236, 0.12);
+  background-color: var(--color-tint-strong);
 }
 .progress::-webkit-progress-bar {
-  background-color: rgba(231, 231, 236, 0.12);
+  background-color: var(--color-tint-strong);
   border-radius: 9999px;
 }
 .progress::-webkit-progress-value {
@@ -234,7 +298,7 @@
   width: 1.25rem;
   height: 1.25rem;
   border-radius: 9999px;
-  border: 2px solid rgba(231, 231, 236, 0.25);
+  border: 2px solid var(--color-tint-strong);
   border-top-color: currentColor;
   animation: loading-spin 0.8s linear infinite;
 }
@@ -258,28 +322,29 @@
   font-size: 0.875rem;
 }
 .alert-error {
-  background-color: rgba(248, 113, 113, 0.15);
-  border: 1px solid rgba(248, 113, 113, 0.4);
-  color: #fecaca;
+  background-color: var(--color-error-soft);
+  color: var(--color-error);
 }
 
 /* Inputs */
 .input {
   width: 100%;
   border-radius: var(--radius-field);
-  background-color: rgba(6, 6, 9, 0.6);
-  border: 1px solid rgba(231, 231, 236, 0.12);
+  background-color: var(--color-field);
+  border: 0;
   padding: 0.5rem 0.875rem;
   font-size: 0.875rem;
   color: var(--color-base-content);
   outline: none;
-  transition: border-color 0.2s ease;
+  transition:
+    border-color var(--duration-base) var(--ease-soft),
+    box-shadow var(--duration-base) var(--ease-soft);
 }
 .input:focus {
-  border-color: var(--color-primary);
+  box-shadow: inset 0 0 0 2px var(--color-primary);
 }
 .input::placeholder {
-  color: rgba(231, 231, 236, 0.35);
+  color: var(--color-muted);
 }
 
 /* Inputs with a leading "$" (or similar) addon: this rule has to live here
@@ -635,9 +700,9 @@
   /* Keeps native widgets (inputs, pickers, the canvas) dark, which is what the
      unstyleable parts of a scrollbar fall back to. */
   color-scheme: dark;
-  --scrollbar-thumb: rgba(231, 231, 236, 0.18);
-  --scrollbar-thumb-hover: rgba(231, 231, 236, 0.32);
-  --scrollbar-thumb-active: rgba(79, 124, 255, 0.85);
+  --scrollbar-thumb: var(--color-line);
+  --scrollbar-thumb-hover: var(--color-tint-strong);
+  --scrollbar-thumb-active: var(--color-primary);
 }
 
 * {
@@ -682,20 +747,101 @@
 
 body {
   margin: 0;
-  background-color: var(--color-base-300);
+  background-color: var(--color-base-100);
   color: var(--color-base-content);
   font-family:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu',
-    'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+    'Google Sans Flex', 'Roboto Flex Cyrillic', 'Segoe UI', Roboto, system-ui,
+    sans-serif;
+  font-variation-settings: 'ROND' 100;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Base tone of the WebGL sky. The canvas paints over it as soon as the first
-   frame lands; if the GPU context is lost or still warming up there is a night
-   sky behind the cards rather than the browser's white surface. */
-.three-background {
-  background-color: #04030b;
+/* ---------------------------------------------------------------------------
+ * Site background
+ *
+ * The Expressive Profile backdrop: two large Material 3 shapes, one top right
+ * in the primary container tone, one bottom left in the tertiary container
+ * tone. Each turns slowly while it morphs through the shape set. The fill is
+ * opaque (the container tone blended into the page tone), so nothing is
+ * see-through and nothing is blurred.
+ * ------------------------------------------------------------------------- */
+.site-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background-color: var(--color-base-100);
+}
+
+.site-bg-blob {
+  position: absolute;
+  display: block;
+  animation: site-bg-spin 70s linear infinite;
+  will-change: transform;
+}
+
+.site-bg-blob path {
+  fill: color-mix(
+    in srgb,
+    var(--color-primary-container) 72%,
+    var(--color-base-100)
+  );
+}
+
+.site-bg-blob-a {
+  width: min(620px, 78vw);
+  height: min(620px, 78vw);
+  top: -220px;
+  right: -170px;
+}
+
+.site-bg-blob-b {
+  width: min(420px, 62vw);
+  height: min(420px, 62vw);
+  bottom: -180px;
+  left: -160px;
+  animation-duration: 54s;
+  animation-direction: reverse;
+}
+
+.site-bg-blob-b path {
+  fill: color-mix(
+    in srgb,
+    var(--color-tertiary-container) 72%,
+    var(--color-base-100)
+  );
+}
+
+/* On a phone the shapes sit further in, so a real part of each one shows
+   instead of a thin corner. */
+@media (max-width: 640px) {
+  .site-bg-blob-a {
+    width: min(420px, 92vw);
+    height: min(420px, 92vw);
+    top: -120px;
+    right: -90px;
+  }
+
+  .site-bg-blob-b {
+    width: min(340px, 80vw);
+    height: min(340px, 80vw);
+    bottom: -90px;
+    left: -70px;
+  }
+}
+
+@keyframes site-bg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-bg-blob {
+    animation: none;
+  }
 }
 
 code {
@@ -945,7 +1091,7 @@ svg {
   display: inline;
   padding: 1px 4px;
   color: #dce4ff;
-  background: rgba(88, 101, 242, 0.3);
+  background: var(--color-tint-strong);
   border: 0;
   border-radius: 4px;
   font: inherit;
@@ -957,7 +1103,7 @@ svg {
   display: inline-block;
   padding: 0 4px;
   color: #b5bac1;
-  background: rgba(79, 84, 92, 0.48);
+  background: var(--color-row);
   border-radius: 3px;
   font-size: 0.92em;
 }

@@ -127,11 +127,32 @@ export interface ProfileCardSettings {
   theme: 'light' | 'dark';
 }
 
+/** The five Material 3 schemes the README cards use. */
+export type AppearanceScheme =
+  'tonalSpot' | 'vibrant' | 'expressive' | 'fidelity' | 'monochrome';
+
+/** Corner styles for the site; the README cards call these shapes. */
+export type AppearanceRadius = 'soft' | 'round' | 'pill';
+
+/**
+ * The site's own palette, built the same way as the README card palette: one
+ * seed colour, one Material 3 scheme, one light or dark mode.
+ */
+export interface AppearanceSettings {
+  /** One colour; an empty seed keeps the site's blue. */
+  seed: string;
+  scheme: AppearanceScheme;
+  mode: 'dark' | 'light';
+  radius: AppearanceRadius;
+}
+
 export interface SiteSettings {
   seo: { title: string; description: string };
   github: { username: string };
   lanyard: { userId: string };
   profileCard: ProfileCardSettings;
+  /** Colours and corners of the site itself. */
+  appearance: AppearanceSettings;
   social: Record<string, string>;
   updatedAt: string | null;
 }

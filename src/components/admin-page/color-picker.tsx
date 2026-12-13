@@ -329,7 +329,7 @@ function HexField({
   };
 
   return (
-    <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xl bg-base-content/5 px-2.5 py-1.5">
+    <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xl bg-tint px-2.5 py-1.5">
       <span aria-hidden="true" className="text-xs text-base-content/35">
         #
       </span>
@@ -500,7 +500,7 @@ export const ColorPicker = ({
           ref={panelRef}
           role="dialog"
           aria-label={`Choose ${label}`}
-          className="fixed z-[95] w-[17.5rem] rounded-2xl border border-base-content/10 bg-base-200 p-3 shadow-2xl"
+          className="fixed z-[95] w-[17.5rem] rounded-2xl  bg-base-200 p-3 shadow-2xl"
           style={{
             top: position?.top ?? 0,
             left: position?.left ?? 0,
@@ -543,14 +543,14 @@ export const ColorPicker = ({
                 onClick={() => void pickFromScreen()}
                 disabled={disabled}
                 aria-label="Pick a colour from the screen"
-                className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-base-content/5 text-base-content/50 transition-colors hover:text-base-content disabled:opacity-50"
+                className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-tint text-base-content/50 transition-colors hover:text-base-content disabled:opacity-50"
               >
                 <FaEyeDropper className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
           {swatches.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-1.5 border-t border-base-content/10 pt-3">
+            <div className="mt-3 flex flex-wrap gap-1.5 border-t border-line pt-3">
               {swatches.map((swatch) => {
                 const selected =
                   swatch.toLowerCase() === hex.slice(0, 7).toLowerCase();
@@ -600,7 +600,7 @@ export const ColorPicker = ({
         aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen((current) => !current)}
-        className="flex flex-shrink-0 items-center gap-2 rounded-xl border border-base-content/10 bg-base-content/5 py-1.5 pl-1.5 pr-3 transition-colors hover:border-primary/40 disabled:opacity-50"
+        className="flex flex-shrink-0 items-center gap-2 rounded-xl  bg-tint py-1.5 pl-1.5 pr-3 transition-colors hover:border-primary disabled:opacity-50"
       >
         <span
           className="h-6 w-6 rounded-lg shadow-[inset_0_0_0_1px_rgba(0,0,0,0.15)]"

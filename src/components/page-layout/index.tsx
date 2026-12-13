@@ -1,7 +1,15 @@
 import { ReactNode } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import { AiOutlineGithub, AiOutlineHome } from 'react-icons/ai';
 import { FaHeart, FaMusic, FaStar } from 'react-icons/fa';
 import { routeHref } from '../../hooks/usePathRoute';
+import {
+  fadeUp,
+  press,
+  snapSpring,
+  spring,
+  softSpring,
+} from '../../utils/motion';
 
 export type PageRoute =
   | ''
@@ -17,21 +25,21 @@ export type PageRoute =
 
 export const NAV_ITEMS: { label: string; route: PageRoute; icon: ReactNode }[] =
   [
-    { label: 'Home', route: '', icon: <AiOutlineHome className="w-4 h-4" /> },
+    { label: 'Home', route: '', icon: <AiOutlineHome className="h-4 w-4" /> },
     {
       label: 'Projects',
       route: 'projects',
-      icon: <AiOutlineGithub className="w-4 h-4" />,
+      icon: <AiOutlineGithub className="h-4 w-4" />,
     },
     {
       label: 'Listening',
       route: 'listening',
-      icon: <FaMusic className="w-4 h-4" />,
+      icon: <FaMusic className="h-4 w-4" />,
     },
     {
       label: 'Reviews',
       route: 'reviews',
-      icon: <FaStar className="w-4 h-4" />,
+      icon: <FaStar className="h-4 w-4" />,
     },
   ];
 
@@ -40,55 +48,87 @@ interface PageLayoutProps {
   children: ReactNode;
 }
 
-const PageLayout = ({ route, children }: PageLayoutProps) => (
-  <>
-    <nav className="sticky top-0 z-40 flex justify-center px-4 pt-4">
-      <div className="glass-btn rounded-full shadow-lg flex items-center gap-1 p-1.5">
-        {NAV_ITEMS.map((item) => (
-          // A real href keeps the nav shareable and middle-clickable; the
-          // router intercepts a plain left click through `data-route`.
+/**
+ * The app shell: a floating nav pill, the page body and a quiet footer.
+ *
+ * The nav pill slides between items instead of snapping, and each page rises
+ * in as the route changes. Both motions come from `utils/motion`.
+ */
+const PageLayout = ({ route, children }: PageLayoutProps) => {
+  const reduce = useReducedMotion();
+
+  return (
+    <>
+      <nav className="sticky top-0 z-40 flex justify-center px-4 pt-4">
+        <div className="flex items-center gap-1 rounded-full  bg-base-200 p-1.5">
+          {NAV_ITEMS.map((item) => {
+            const active = route === item.route;
+            return (
+              // A real href keeps the nav shareable and middle-clickable; the
+              // router intercepts a plain left click through `data-route`.
+              <motion.a
+                key={item.route}
+                href={routeHref(item.route)}
+                data-route={item.route}
+                aria-current={active ? 'page' : undefined}
+                whileTap={reduce ? undefined : press}
+                transition={snapSpring}
+                className={`relative flex h-9 items-center gap-2 rounded-full px-3 text-sm font-medium transition-colors duration-200 ${
+                  active
+                    ? 'text-primary-content'
+                    : 'text-base-content/55 hover:text-base-content'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="nav-pill"
+                    className="absolute inset-0 rounded-full bg-primary"
+                    transition={reduce ? { duration: 0 } : softSpring}
+                  />
+                )}
+                <span className="relative z-10 flex items-center gap-2">
+                  {item.icon}
+                  <span className="hidden sm:inline">{item.label}</span>
+                </span>
+              </motion.a>
+            );
+          })}
+        </div>
+      </nav>
+
+      <motion.main
+        key={route}
+        variants={fadeUp}
+        initial={reduce ? false : 'hidden'}
+        animate="show"
+        className="relative z-10 min-h-[calc(100vh-72px)] px-4 pb-4 pt-6 lg:px-10 lg:pt-10"
+      >
+        {children}
+      </motion.main>
+
+      <footer className="relative z-10 pb-10 text-center text-[11px] text-base-content/35">
+        <div className="mb-2 flex items-center justify-center gap-3">
           <a
-            key={item.route}
-            href={routeHref(item.route)}
-            data-route={item.route}
-            aria-current={route === item.route ? 'page' : undefined}
-            className={`btn btn-sm btn-ghost gap-2 rounded-full normal-case ${
-              route === item.route
-                ? 'bg-primary text-primary-content hover:bg-primary'
-                : 'text-base-content/70 hover:text-base-content'
-            }`}
+            href={routeHref('terms')}
+            data-route="terms"
+            className="transition-colors hover:text-base-content/70"
           >
-            {item.icon}
-            <span className="hidden sm:inline">{item.label}</span>
+            Terms of Service
           </a>
-        ))}
-      </div>
-    </nav>
-    <div className="relative z-10 min-h-[calc(100vh-72px)] p-4 lg:p-10">
-      {children}
-    </div>
-    <footer className="relative z-10 text-center pb-10 text-base-content/40 text-xs">
-      <div className="flex items-center justify-center gap-4 mb-2">
-        <a
-          href={routeHref('terms')}
-          data-route="terms"
-          className="link link-hover"
-        >
-          Terms of Service
-        </a>
-        <span className="text-base-content/20">·</span>
-        <a
-          href={routeHref('privacy')}
-          data-route="privacy"
-          className="link link-hover"
-        >
-          Privacy Policy
-        </a>
-      </div>
-      Built with React, Tailwind & Three.js
-    </footer>
-  </>
-);
+          <span className="text-base-content/20">·</span>
+          <a
+            href={routeHref('privacy')}
+            data-route="privacy"
+            className="transition-colors hover:text-base-content/70"
+          >
+            Privacy Policy
+          </a>
+        </div>
+        Built with React, Tailwind & Three.js
+      </footer>
+    </>
+  );
+};
 
 export const SponsorButton = ({
   onClick,
@@ -96,20 +136,32 @@ export const SponsorButton = ({
 }: {
   onClick: () => void;
   hidden?: boolean;
-}) => (
-  <button
-    onClick={onClick}
-    data-sponsor-trigger
-    aria-hidden={hidden || undefined}
-    tabIndex={hidden ? -1 : undefined}
-    className={`btn btn-primary glass-btn fixed bottom-6 right-6 z-50 shadow-lg gap-2 rounded-full px-5 transition-opacity duration-300 ${
-      hidden ? 'opacity-0 pointer-events-none' : 'opacity-100'
-    }`}
-    aria-label="Sponsor this project"
-  >
-    <FaHeart className="w-4 h-4" />
-    Sponsor
-  </button>
-);
+}) => {
+  const reduce = useReducedMotion();
+
+  return (
+    <motion.button
+      onClick={onClick}
+      data-sponsor-trigger
+      aria-hidden={hidden || undefined}
+      tabIndex={hidden ? -1 : undefined}
+      initial={false}
+      animate={{
+        opacity: hidden ? 0 : 1,
+        y: hidden ? 12 : 0,
+      }}
+      transition={spring}
+      whileHover={reduce || hidden ? undefined : { y: -2 }}
+      whileTap={reduce || hidden ? undefined : press}
+      className={`fixed bottom-6 right-6 z-50 flex h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-content shadow-lg shadow-black/20 ${
+        hidden ? 'pointer-events-none' : ''
+      }`}
+      aria-label="Sponsor this project"
+    >
+      <FaHeart className="h-4 w-4" />
+      Sponsor
+    </motion.button>
+  );
+};
 
 export default PageLayout;

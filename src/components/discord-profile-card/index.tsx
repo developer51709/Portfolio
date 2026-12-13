@@ -614,7 +614,7 @@ const skeletonBadges = [0, 1, 2, 3].map((index) => (
  * keeps the banner clear of the avatar, and no two shapes share a pixel.
  */
 const ProfileSkeleton: React.FC = () => (
-  <div className="discord-profile-card card shadow-lg card-sm bg-base-100 overflow-hidden">
+  <div className="discord-profile-card card card-sm bg-card overflow-hidden">
     <div className="discord-profile-banner relative w-full">
       {skeleton({
         widthCls: 'w-full',
@@ -774,7 +774,7 @@ const DiscordProfileCard: React.FC<Props> = ({
   const bannerColor = meta?.bannerColor ?? null;
 
   return (
-    <div className="discord-profile-card card shadow-lg card-sm bg-base-100 overflow-hidden">
+    <div className="discord-profile-card card card-sm bg-card overflow-hidden">
       {/* Discord profile banner; the avatar is pulled up over its lower edge. */}
       <div
         className="discord-profile-banner relative w-full"

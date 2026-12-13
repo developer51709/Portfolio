@@ -34,7 +34,7 @@ const SeoPage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             onChange={(description) => set({ description })}
           />
 
-          <p className="rounded-[20px] bg-field/60 px-4 py-3 text-xs leading-relaxed text-base-content/45">
+          <p className="rounded-[20px] bg-field px-4 py-3 text-xs leading-relaxed text-base-content/45">
             Browser page titles update as soon as the site loads these settings;
             crawler metadata and link previews still come from the build, so the
             repository config is the fallback for anything left blank.

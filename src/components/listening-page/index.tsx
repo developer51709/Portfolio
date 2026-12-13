@@ -67,7 +67,7 @@ const monthTick = (month: string): string =>
   });
 
 const Skeleton = ({ className = '' }: { className?: string }) => (
-  <div className={`animate-pulse rounded-lg bg-base-content/10 ${className}`} />
+  <div className={`animate-pulse rounded-lg bg-tint-strong ${className}`} />
 );
 
 const Artwork = ({
@@ -80,7 +80,7 @@ const Artwork = ({
   size: string;
 }) => (
   <div
-    className={`${size} flex-shrink-0 rounded-lg overflow-hidden bg-base-content/10 flex items-center justify-center`}
+    className={`${size} flex-shrink-0 rounded-lg overflow-hidden bg-tint-strong flex items-center justify-center`}
   >
     {src ? (
       <img src={src} alt={alt} className="w-full h-full object-cover" />
@@ -123,7 +123,7 @@ const TrackLine = ({
       href={track.url}
       target="_blank"
       rel="noreferrer"
-      className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-base-content/5 transition-colors"
+      className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-tint transition-colors"
     >
       {body}
     </a>
@@ -170,7 +170,7 @@ const NowPlayingCard = ({ track }: { track: NowPlaying }) => {
   );
 
   return (
-    <div className="card card-body shadow-xl p-5 sm:p-6">
+    <div className="card card-body p-5 sm:p-6">
       <div className="flex items-center gap-2 mb-4 text-xs uppercase tracking-widest text-base-content/40">
         <BRAND.icon className="text-success w-4 h-4" />
         {track.isPlaying ? 'Playing now' : 'Paused'}
@@ -219,7 +219,7 @@ const NowPlayingCard = ({ track }: { track: NowPlaying }) => {
 };
 
 const LastPlayedCard = ({ play }: { play: ListeningPlay }) => (
-  <div className="card card-body shadow-xl p-5 sm:p-6">
+  <div className="card card-body p-5 sm:p-6">
     <div className="flex items-center gap-2 mb-4 text-xs uppercase tracking-widest text-base-content/40">
       <FaPlay className="w-3 h-3" />
       Last played
@@ -254,7 +254,7 @@ const StatTile = ({
   value: string;
   unit: string;
 }) => (
-  <div className="card card-body shadow-xl p-4 sm:p-5">
+  <div className="card card-body p-4 sm:p-5">
     <p className="text-[11px] uppercase tracking-widest text-base-content/40 mb-2">
       {label}
     </p>
@@ -318,7 +318,7 @@ const AlbumRow = ({ album }: { album: ListeningAlbum }) => {
       href={album.url}
       target="_blank"
       rel="noreferrer"
-      className="flex items-center gap-3 rounded-xl px-2 py-2 -mx-2 hover:bg-base-content/5 transition-colors"
+      className="flex items-center gap-3 rounded-xl px-2 py-2 -mx-2 hover:bg-tint transition-colors"
     >
       {body}
     </a>
@@ -335,7 +335,7 @@ const MonthlyChart = ({ months }: { months: ListeningMonth[] }) => {
   const labelStep = Math.max(1, Math.ceil(months.length / 6));
 
   return (
-    <section className="card card-body shadow-xl p-5 sm:p-6">
+    <section className="card card-body p-5 sm:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2 mb-5">
         <h2 className="text-sm font-semibold text-base-content">
           Listening by month
@@ -359,7 +359,7 @@ const MonthlyChart = ({ months }: { months: ListeningMonth[] }) => {
               title={`${monthName(month.month)}: ${formatCount(month.plays)} plays · ${time.value} ${time.unit}`}
             >
               <span
-                className="w-full rounded-t-[3px] bg-primary/55 transition-colors group-hover:bg-primary"
+                className="w-full rounded-t-[3px] bg-primary transition-colors group-hover:bg-primary"
                 style={{
                   height: `${Math.max(2, (month.plays / max) * 100)}%`,
                 }}
@@ -445,7 +445,7 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
       {loading && !data && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-1">
-            <div className="card card-body shadow-xl p-6">
+            <div className="card card-body p-6">
               <Skeleton className="h-24 w-full" />
             </div>
           </div>
@@ -459,7 +459,7 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
       )}
 
       {error && (
-        <div className="card card-body shadow-xl p-6">
+        <div className="card card-body p-6">
           <p className="text-sm text-error">{error}</p>
           <button
             type="button"
@@ -472,7 +472,7 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
       )}
 
       {!loading && !error && data && !data.connected && (
-        <div className="card card-body shadow-xl p-6">
+        <div className="card card-body p-6">
           <div className="flex items-center gap-2 text-base-content mb-2">
             <brand.icon className="text-success" />
             <h2 className="font-semibold">Listening is offline</h2>
@@ -500,14 +500,14 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
               ) : data.lastPlayed ? (
                 <LastPlayedCard play={data.lastPlayed} />
               ) : (
-                <div className="card card-body shadow-xl p-6">
+                <div className="card card-body p-6">
                   <p className="text-sm text-base-content/60">
                     Nothing playing, and no recent plays yet.
                   </p>
                 </div>
               )}
 
-              <div className="card card-body shadow-xl p-5">
+              <div className="card card-body p-5">
                 <p className="text-[11px] uppercase tracking-widest text-base-content/40 mb-3">
                   Last 24 hours
                 </p>
@@ -617,7 +617,7 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
           ) : null}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <section className="card card-body shadow-xl p-5 sm:p-6">
+            <section className="card card-body p-5 sm:p-6">
               <h2 className="text-sm font-semibold text-base-content mb-4">
                 Top artists
               </h2>
@@ -640,7 +640,7 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
               </div>
             </section>
 
-            <section className="card card-body shadow-xl p-5 sm:p-6">
+            <section className="card card-body p-5 sm:p-6">
               <h2 className="text-sm font-semibold text-base-content mb-4">
                 Top tracks
               </h2>
@@ -669,7 +669,7 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
           </div>
 
           {stats?.topAlbums.length ? (
-            <section className="card card-body shadow-xl p-5 sm:p-6">
+            <section className="card card-body p-5 sm:p-6">
               <h2 className="text-sm font-semibold text-base-content mb-4">
                 Top albums
               </h2>
@@ -681,7 +681,7 @@ const ListeningPage = ({ profileUrl }: { profileUrl?: string }) => {
             </section>
           ) : null}
 
-          <section className="card card-body shadow-xl p-5 sm:p-6">
+          <section className="card card-body p-5 sm:p-6">
             <div className="flex items-baseline justify-between mb-4">
               <h2 className="text-sm font-semibold text-base-content">
                 Recently played

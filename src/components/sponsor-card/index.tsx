@@ -105,7 +105,7 @@ const SponsorCard = ({ onClose }: SponsorCardProps) => {
   return (
     <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-6">
       <div
-        className={`absolute inset-0 bg-base-300/45 backdrop-blur-md transition-opacity duration-300 ease-out ${
+        className={`absolute inset-0 scrim transition-opacity duration-300 ease-out ${
           visible ? 'opacity-100' : 'opacity-0'
         }`}
         onClick={requestClose}
@@ -123,13 +123,6 @@ const SponsorCard = ({ onClose }: SponsorCardProps) => {
         }`}
       >
         <div
-          className={`pointer-events-none absolute -top-24 inset-x-0 h-44 bg-primary/25 blur-3xl transition-opacity duration-500 ${
-            visible ? 'opacity-100' : 'opacity-0'
-          }`}
-          aria-hidden="true"
-        />
-
-        <div
           className={`relative p-6 sm:p-8 transition-all duration-300 ease-out ${
             visible
               ? 'opacity-100 translate-y-0 delay-150'
@@ -145,7 +138,7 @@ const SponsorCard = ({ onClose }: SponsorCardProps) => {
           </button>
 
           <div className="flex items-start gap-4 pr-8">
-            <div className="flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-br from-primary/30 to-accent/20 ring-1 ring-primary/30 shrink-0">
+            <div className="flex items-center justify-center w-12 h-12 rounded-2xl bg-primary-soft shrink-0">
               <FaHeart className="text-lg text-primary" />
             </div>
             <div>
@@ -184,7 +177,7 @@ const SponsorCard = ({ onClose }: SponsorCardProps) => {
                     aria-pressed={active}
                     className={`btn btn-sm h-11 rounded-xl border transition-colors ${
                       active
-                        ? 'bg-primary/15 border-primary/60 text-primary'
+                        ? 'bg-primary-soft border-primary text-primary'
                         : 'glass-btn text-base-content/70'
                     }`}
                   >
@@ -212,7 +205,7 @@ const SponsorCard = ({ onClose }: SponsorCardProps) => {
             </div>
           </div>
 
-          <div className="p-4 mt-6 border rounded-2xl border-base-content/10 bg-base-300/30">
+          <div className="p-4 mt-6 rounded-2xl bg-base-300">
             <p className="text-[11px] font-medium uppercase tracking-wider text-base-content/40">
               Where it goes
             </p>

@@ -53,10 +53,10 @@ const STATUS_LABELS: Record<InvoiceStatus, string> = {
 };
 
 const STATUS_TONE: Record<InvoiceStatus, string> = {
-  draft: 'bg-base-content/10 text-base-content/70',
-  sent: 'bg-warning/15 text-warning',
-  paid: 'bg-success/15 text-success',
-  void: 'bg-error/12 text-error',
+  draft: 'bg-tint-strong text-base-content/70',
+  sent: 'bg-warning-soft text-warning',
+  paid: 'bg-success-soft text-success',
+  void: 'bg-error-soft text-error',
 };
 
 const money = (amount: number, currency: string): string => {
@@ -109,7 +109,7 @@ const PillButton = ({
     aria-label={label}
     whileTap={disabled ? undefined : { scale: 0.94 }}
     transition={bouncy}
-    className={`inline-flex h-9 items-center gap-1.5 rounded-full bg-field px-3 text-xs text-base-content/75 transition-colors hover:bg-base-content/10 hover:text-base-content disabled:opacity-50 ${className}`}
+    className={`inline-flex h-9 items-center gap-1.5 rounded-full bg-field px-3 text-xs text-base-content/75 transition-colors hover:bg-tint-strong hover:text-base-content disabled:opacity-50 ${className}`}
   >
     {children}
   </motion.button>
@@ -422,11 +422,11 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
           <span className="rounded-full bg-field px-3 py-1.5 text-base-content/60">
             {invoices.length} total
           </span>
-          <span className="rounded-full bg-warning/12 px-3 py-1.5 text-warning">
+          <span className="rounded-full bg-warning-soft px-3 py-1.5 text-warning">
             Outstanding{' '}
             <strong className="font-semibold">{totals('sent')}</strong>
           </span>
-          <span className="rounded-full bg-success/12 px-3 py-1.5 text-success">
+          <span className="rounded-full bg-success-soft px-3 py-1.5 text-success">
             Paid <strong className="font-semibold">{totals('paid')}</strong>
           </span>
           <PillButton
@@ -440,7 +440,7 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
         </div>
 
         {loading && invoices.length === 0 ? (
-          <div className="h-24 w-full animate-pulse rounded-[24px] bg-base-content/10" />
+          <div className="h-24 w-full animate-pulse rounded-[24px] bg-tint-strong" />
         ) : invoices.length === 0 ? (
           <p className="rounded-[24px] bg-field px-4 py-6 text-center text-xs text-base-content/40">
             No invoices yet. Create one above and its link appears here.
@@ -453,12 +453,12 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={bouncy}
-                className="rounded-[24px] bg-row p-3 ring-1 ring-base-content/6 sm:p-4"
+                className="rounded-[24px] bg-row p-3 /6 sm:p-4"
               >
                 <div className="flex flex-wrap items-start gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <code className="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary">
+                      <code className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary">
                         {invoice.number}
                       </code>
                       <span className="truncate text-sm font-medium text-base-content">
@@ -517,7 +517,7 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
                       rel="noreferrer"
                       whileTap={{ scale: 0.94 }}
                       transition={bouncy}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-full bg-field px-3 text-xs text-base-content/75 transition-colors hover:bg-base-content/10 hover:text-base-content"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-full bg-field px-3 text-xs text-base-content/75 transition-colors hover:bg-tint-strong hover:text-base-content"
                     >
                       <FaExternalLinkAlt className="h-3 w-3" /> Checkout
                     </motion.a>
@@ -537,7 +537,7 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
                     onClick={() => void remove(invoice)}
                     disabled={busy === invoice.id}
                     label={`Delete ${invoice.number}`}
-                    className="ml-auto !text-error/80 hover:!bg-error/10 hover:!text-error"
+                    className="ml-auto !text-error/80 hover:!bg-error-soft hover:!text-error"
                   >
                     <FaTrash className="h-3 w-3" />
                   </PillButton>

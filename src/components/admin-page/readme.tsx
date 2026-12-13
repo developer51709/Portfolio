@@ -189,7 +189,7 @@ const EditableCard = ({
   >
     {children}
     <span className="pointer-events-none absolute inset-0 rounded-lg ring-1 ring-transparent transition group-hover:ring-primary/60 group-focus-visible:ring-primary" />
-    <span className="pointer-events-none absolute right-1.5 top-1.5 flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-[10px] font-medium text-white opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
+    <span className="pointer-events-none absolute right-1.5 top-1.5 flex items-center gap-1 rounded-full bg-base-300 px-2 py-0.5 text-[10px] font-medium text-base-content opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
       <FaPen className="h-2.5 w-2.5" /> Edit
     </span>
   </button>
@@ -313,7 +313,7 @@ const StackGroups = ({
         <button
           type="button"
           onClick={() => onChange([...groups, { title: '', items: [] }])}
-          className="inline-flex h-9 items-center gap-1.5 justify-self-start rounded-full bg-field px-3.5 text-xs text-base-content/70 ring-1 ring-inset ring-base-content/10 transition-colors hover:text-base-content"
+          className="inline-flex h-9 items-center gap-1.5 justify-self-start rounded-full bg-field px-3.5 text-xs text-base-content/70 ring-1 ring-inset ring-line transition-colors hover:text-base-content"
         >
           <FaPlus className="h-2.5 w-2.5" />
           Add group
@@ -663,8 +663,8 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
           description="The cards your GitHub profile README shows. Click a card to edit its text or options. Saving also writes the README to your profile repository."
         >
           <div className="grid gap-5">
-            <div className="overflow-hidden rounded-[24px] bg-field/60 ring-1 ring-base-content/8">
-              <div className="flex items-center justify-between gap-3 border-b border-base-content/8 px-4 py-2.5">
+            <div className="overflow-hidden rounded-[24px] bg-field ">
+              <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
                 <span className="font-mono text-[11px] tracking-wide text-base-content/40">
                   README.md
                 </span>
@@ -716,7 +716,7 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                         ))}
                       </div>
                     ) : (
-                      <div className="w-full rounded-lg border border-dashed border-base-content/20 px-4 py-6 text-center text-[11px] text-base-content/40">
+                      <div className="w-full rounded-lg border border-dashed border-line px-4 py-6 text-center text-[11px] text-base-content/40">
                         Links card: add links in the Links card settings.
                       </div>
                     )}
@@ -848,7 +848,7 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                 {form.blocks.map((id, index) => (
                   <span
                     key={id}
-                    className="inline-flex h-9 items-center gap-1 rounded-full bg-primary/15 py-1 pl-3.5 pr-1 text-xs font-medium text-primary ring-1 ring-inset ring-primary/20"
+                    className="inline-flex h-9 items-center gap-1 rounded-full bg-primary-soft py-1 pl-3.5 pr-1 text-xs font-medium text-primary ring-1 ring-inset ring-primary/20"
                   >
                     {blockLabel(id)}
                     <button

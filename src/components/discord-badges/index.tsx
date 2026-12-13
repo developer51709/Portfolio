@@ -15,7 +15,7 @@ import { profileBadges } from '../../data/profileBadges';
  * on the right.
  *
  * The detail card is portalled to `document.body` — the presence card is a
- * `.card` with `backdrop-filter`, which would otherwise become the containing
+ * `.card` with a filter or transform, which would otherwise become the containing
  * block for a fixed popup and clip it.
  */
 
@@ -146,9 +146,7 @@ const DiscordBadges = ({
           aria-expanded={openKey === badge.key}
           title={badge.label}
           className={`flex h-6 w-6 items-center justify-center rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-            openKey === badge.key
-              ? 'bg-base-content/15'
-              : 'hover:bg-base-content/10'
+            openKey === badge.key ? 'bg-tint-strong' : 'hover:bg-tint-strong'
           }`}
         >
           <img src={badge.src} alt="" className="h-5 w-5 object-contain" />
@@ -162,7 +160,7 @@ const DiscordBadges = ({
             role="dialog"
             aria-label={`${open.label} badge`}
             style={{ left: position.left, top: position.top }}
-            className="fixed z-[70] flex w-max max-w-[min(18rem,calc(100vw-1.5rem))] items-center gap-2.5 rounded-lg border border-white/10 bg-[#232428] px-3 py-2.5 shadow-[0_10px_26px_rgba(0,0,0,0.5)]"
+            className="fixed z-[70] flex w-max max-w-[min(18rem,calc(100vw-1.5rem))] items-center gap-2.5 rounded-lg  bg-[#232428] px-3 py-2.5 shadow-[0_10px_26px_rgba(0,0,0,0.5)]"
           >
             <img
               src={open.src}

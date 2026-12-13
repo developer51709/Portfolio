@@ -35,11 +35,14 @@ const STATUS: Record<
 > = {
   draft: {
     label: 'Draft',
-    className: 'bg-base-content/10 text-base-content/60',
+    className: 'bg-tint-strong text-base-content/60',
   },
-  sent: { label: 'Awaiting payment', className: 'bg-warning/15 text-warning' },
-  paid: { label: 'Paid', className: 'bg-success/15 text-success' },
-  void: { label: 'Void', className: 'bg-error/15 text-error' },
+  sent: {
+    label: 'Awaiting payment',
+    className: 'bg-warning-soft text-warning',
+  },
+  paid: { label: 'Paid', className: 'bg-success-soft text-success' },
+  void: { label: 'Void', className: 'bg-error-soft text-error' },
 };
 
 const InvoicePage = ({ invoiceId }: { invoiceId: string }) => {
@@ -90,7 +93,7 @@ const InvoicePage = ({ invoiceId }: { invoiceId: string }) => {
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6">
-        <div className="w-full max-w-2xl animate-pulse rounded-2xl bg-base-content/10 h-72" />
+        <div className="w-full max-w-2xl animate-pulse rounded-2xl bg-tint-strong h-72" />
       </div>
     );
   }
@@ -98,7 +101,7 @@ const InvoicePage = ({ invoiceId }: { invoiceId: string }) => {
   if (!invoice) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6">
-        <div className="card card-body shadow-xl max-w-md text-center p-8">
+        <div className="card card-body max-w-md text-center p-8">
           <h1 className="text-lg font-bold text-base-content">
             Invoice unavailable
           </h1>
@@ -130,8 +133,8 @@ const InvoicePage = ({ invoiceId }: { invoiceId: string }) => {
           </button>
         </div>
 
-        <article className="card card-body shadow-xl p-6 sm:p-10 print:shadow-none print:p-0">
-          <header className="flex flex-wrap items-start justify-between gap-4 pb-6 border-b border-base-content/10">
+        <article className="card card-body p-6 sm:p-10 print:shadow-none print:p-0">
+          <header className="flex flex-wrap items-start justify-between gap-4 pb-6 border-b border-line">
             <div>
               <h1 className="text-2xl font-bold text-base-content">
                 {CONFIG.seo?.title || 'Nyxen'}
@@ -168,8 +171,8 @@ const InvoicePage = ({ invoiceId }: { invoiceId: string }) => {
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-base-content/10">
-            <div className="flex items-start justify-between gap-6 px-4 py-3 bg-base-content/5 text-[11px] uppercase tracking-widest text-base-content/40">
+          <div className="overflow-hidden rounded-xl ">
+            <div className="flex items-start justify-between gap-6 px-4 py-3 bg-tint text-[11px] uppercase tracking-widest text-base-content/40">
               <span>Description</span>
               <span>Amount</span>
             </div>

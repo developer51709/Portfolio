@@ -87,8 +87,8 @@ export const Banner = ({
     transition={spring}
     className={`rounded-[20px] px-4 py-3 text-sm ${
       tone === 'error'
-        ? 'bg-error/12 text-error ring-1 ring-error/30'
-        : 'bg-success/12 text-success ring-1 ring-success/30'
+        ? 'bg-error-soft text-error'
+        : 'bg-success-soft text-success'
     }`}
   >
     {children}
@@ -140,7 +140,7 @@ export const IconButton = ({
     whileTap={{ scale: 0.9, borderRadius: 14 }}
     whileHover={{ scale: 1.05 }}
     transition={bouncy}
-    className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-full text-base-content/50 transition-colors hover:bg-base-content/8 hover:text-base-content"
+    className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-full text-base-content/50 transition-colors hover:bg-tint hover:text-base-content"
   >
     {children}
   </motion.button>
@@ -157,9 +157,9 @@ export const Section = ({
   description: string;
   children: ReactNode;
 }) => (
-  <section className="rounded-[28px] bg-panel p-5 ring-1 ring-base-content/6 sm:p-6">
+  <section className="rounded-[28px] bg-panel p-5 /6 sm:p-6">
     <div className="mb-5 flex items-start gap-3.5">
-      <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-[16px] bg-primary/15 text-primary">
+      <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-[16px] bg-primary-soft text-primary">
         {icon}
       </span>
       <div className="min-w-0">
@@ -184,7 +184,7 @@ export const StatTile = ({
   value: string;
   unit: string;
 }) => (
-  <div className="rounded-[24px] bg-panel p-4 ring-1 ring-base-content/6">
+  <div className="rounded-[24px] bg-panel p-4 /6">
     <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-base-content/40">
       {label}
     </p>
@@ -269,14 +269,14 @@ export const Toggle = ({
     </span>
     <span
       className={`relative mt-0.5 h-7 w-12 flex-shrink-0 rounded-full transition-colors duration-200 ${
-        checked ? 'bg-primary' : 'bg-base-content/15'
+        checked ? 'bg-primary' : 'bg-tint-strong'
       }`}
     >
       <motion.span
         layout
         transition={bouncy}
         className={`absolute top-1 h-5 w-5 rounded-full ${
-          checked ? 'right-1 bg-primary-content' : 'left-1 bg-base-content/80'
+          checked ? 'right-1 bg-primary-content' : 'left-1 bg-base-content'
         }`}
       />
     </span>
@@ -408,7 +408,7 @@ export const Sheet = ({
         initial={{ opacity: 0 }}
         animate={{ opacity: leaving ? 0 : 1 }}
         transition={{ duration: 0.18 }}
-        className="absolute inset-0 cursor-default bg-black/60 backdrop-blur-sm"
+        className="absolute inset-0 cursor-default scrim"
       />
       <motion.div
         role="dialog"
@@ -421,7 +421,7 @@ export const Sheet = ({
             : { opacity: 1, y: 0, scale: 1 }
         }
         transition={animation}
-        className="relative z-10 flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] bg-panel shadow-[0_32px_80px_-32px_rgba(0,0,0,0.7)] ring-1 ring-base-content/10 sm:max-h-[85vh] sm:rounded-[28px]"
+        className="relative z-10 flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] bg-panel shadow-[0_32px_80px_-32px_rgba(0,0,0,0.7)]  sm:max-h-[85vh] sm:rounded-[28px]"
       >
         <div className="flex items-start justify-between gap-4 px-5 pb-3 pt-5">
           <div className="min-w-0">
@@ -439,7 +439,7 @@ export const Sheet = ({
         <div className="grid min-h-0 flex-1 gap-5 overflow-y-auto overscroll-contain px-5 pb-5 pt-1">
           {children}
         </div>
-        <div className="flex justify-end border-t border-base-content/8 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="flex justify-end border-t border-line px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <PrimaryButton onClick={close}>{doneLabel}</PrimaryButton>
         </div>
       </motion.div>

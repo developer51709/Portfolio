@@ -11,7 +11,7 @@ export interface DragHandleProps {
 }
 
 const HANDLE_CLASS =
-  'flex h-10 w-8 flex-shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-base-content/30 transition-colors hover:bg-base-content/5 hover:text-base-content/70 active:cursor-grabbing active:text-base-content';
+  'flex h-10 w-8 flex-shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-base-content/30 transition-colors hover:bg-tint hover:text-base-content/70 active:cursor-grabbing active:text-base-content';
 
 /** The spring the Expressive Profile editor uses for its reorder list. */
 const SPRING = {

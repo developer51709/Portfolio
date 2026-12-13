@@ -14,7 +14,7 @@ const FACTS: { label: string; value: string }[] = [
  * order it was learned in, and what is being worked on now.
  */
 const AboutCard = () => (
-  <div className="card shadow-lg card-sm bg-base-100">
+  <div className="card card-sm bg-card">
     <div className="card-body">
       <div className="mb-4 flex items-start justify-between gap-3">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-base-content/60">

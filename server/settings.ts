@@ -92,6 +92,25 @@ export type CardShape = (typeof CARD_SHAPES)[number];
 export const SOCIALS_FILLS = ['tonal', 'filled', 'outlined', 'brand'] as const;
 export type CardFill = (typeof SOCIALS_FILLS)[number];
 
+/** The site palette uses the same five schemes and two modes as the cards. */
+export const APPEARANCE_MODES = ['dark', 'light'] as const;
+export type AppearanceMode = (typeof APPEARANCE_MODES)[number];
+
+export const APPEARANCE_RADII = ['soft', 'round', 'pill'] as const;
+export type AppearanceRadius = (typeof APPEARANCE_RADII)[number];
+
+/**
+ * Colours and corners of the site itself, built like the README card palette:
+ * one seed, one Material 3 scheme, one light or dark mode.
+ */
+export interface AppearanceSettings {
+  /** One colour; an empty seed keeps the site's blue. */
+  seed: string;
+  scheme: CardScheme;
+  mode: AppearanceMode;
+  radius: AppearanceRadius;
+}
+
 /**
  * Styling for the SVG card the GitHub profile README embeds.
  *
@@ -153,6 +172,7 @@ export interface SiteSettings {
   github: { username: string };
   lanyard: { userId: string };
   profileCard: ProfileCardSettings;
+  appearance: AppearanceSettings;
   social: Record<SocialKey, string>;
   updatedAt: string | null;
 }
@@ -213,11 +233,19 @@ const emptyProfileCard = (): ProfileCardSettings => ({
   theme: 'dark',
 });
 
+const emptyAppearance = (): AppearanceSettings => ({
+  seed: '',
+  scheme: 'tonalSpot',
+  mode: 'dark',
+  radius: 'round',
+});
+
 const defaults = (): SiteSettings => ({
   seo: { title: '', description: '' },
   github: { username: '' },
   lanyard: { userId: '' },
   profileCard: emptyProfileCard(),
+  appearance: emptyAppearance(),
   social: emptySocial(),
   updatedAt: null,
 });
@@ -362,6 +390,7 @@ export async function readSettings(dataDir: string): Promise<SiteSettings> {
           }))
         : [],
     },
+    appearance: { ...emptyAppearance(), ...stored.appearance },
     social: { ...emptySocial(), ...stored.social },
   };
 }
@@ -381,7 +410,14 @@ export async function updateSettings(
     throw new HttpError(400, 'A settings object is required');
   }
   const input = patch as Record<string, unknown>;
-  const known = ['seo', 'github', 'lanyard', 'profileCard', 'social'];
+  const known = [
+    'seo',
+    'github',
+    'lanyard',
+    'profileCard',
+    'appearance',
+    'social',
+  ];
   for (const key of Object.keys(input)) {
     if (!known.includes(key))
       throw new HttpError(400, `Unknown setting: ${key}`);
@@ -394,6 +430,7 @@ export async function updateSettings(
       github: { ...current.github },
       lanyard: { ...current.lanyard },
       profileCard: { ...current.profileCard },
+      appearance: { ...current.appearance },
       social: { ...current.social },
       updatedAt: new Date().toISOString(),
     };
@@ -798,6 +835,52 @@ export async function updateSettings(
           throw new HttpError(400, 'profileCard.theme must be light or dark');
         }
         next.profileCard.theme = card.theme;
+      }
+    }
+
+    const appearance = input.appearance;
+    if (appearance !== undefined) {
+      if (
+        !appearance ||
+        typeof appearance !== 'object' ||
+        Array.isArray(appearance)
+      ) {
+        throw new HttpError(400, 'appearance must be an object');
+      }
+      const look = appearance as Record<string, unknown>;
+      if (look.seed !== undefined) {
+        const seed = trim(look.seed, 7, 'appearance.seed').toLowerCase();
+        if (seed && !COLOR_PATTERN.test(seed)) {
+          throw new HttpError(
+            400,
+            'appearance.seed must be a colour like #4f7cff',
+          );
+        }
+        next.appearance.seed = seed;
+      }
+      if (look.scheme !== undefined) {
+        if (
+          !(CARD_SCHEMES as readonly string[]).includes(String(look.scheme))
+        ) {
+          throw new HttpError(400, 'appearance.scheme is not a known scheme');
+        }
+        next.appearance.scheme = look.scheme as CardScheme;
+      }
+      if (look.mode !== undefined) {
+        if (
+          !(APPEARANCE_MODES as readonly string[]).includes(String(look.mode))
+        ) {
+          throw new HttpError(400, 'appearance.mode must be dark or light');
+        }
+        next.appearance.mode = look.mode as AppearanceMode;
+      }
+      if (look.radius !== undefined) {
+        if (
+          !(APPEARANCE_RADII as readonly string[]).includes(String(look.radius))
+        ) {
+          throw new HttpError(400, 'appearance.radius is not a known shape');
+        }
+        next.appearance.radius = look.radius as AppearanceRadius;
       }
     }
 

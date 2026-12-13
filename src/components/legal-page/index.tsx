@@ -134,11 +134,11 @@ interface LegalPageProps {
 const LEGAL_META: Record<string, { icon: ReactNode; accent: string }> = {
   'Terms of Service': {
     icon: <FaFileContract className="text-2xl text-primary" />,
-    accent: 'bg-primary/10 border-primary/30',
+    accent: 'bg-primary-soft border-primary',
   },
   'Privacy Policy': {
     icon: <FaShieldAlt className="text-2xl text-success" />,
-    accent: 'bg-success/10 border-success/30',
+    accent: 'bg-success-soft border-success',
   },
 };
 
@@ -154,7 +154,7 @@ const LegalPage = ({ document, onBack }: LegalPageProps) => {
         <FaArrowRight className="w-4 h-4 rotate-180" /> Back
       </button>
 
-      <div className="card card-body shadow-xl p-6 sm:p-10">
+      <div className="card card-body p-6 sm:p-10">
         <div className="flex items-center gap-4 mb-6">
           <div
             className={`flex items-center justify-center w-14 h-14 rounded-2xl border ${meta.accent} flex-shrink-0`}

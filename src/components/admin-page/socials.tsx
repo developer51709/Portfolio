@@ -146,7 +146,7 @@ const SocialsPage = ({
             {kvError && <Banner tone="error">{kvError}</Banner>}
 
             {kvLoading && !kv ? (
-              <div className="h-20 w-full animate-pulse rounded-[20px] bg-base-content/10" />
+              <div className="h-20 w-full animate-pulse rounded-[20px] bg-tint-strong" />
             ) : kv && kv.keys.length > 0 ? (
               <div className="grid gap-2">
                 {kv.keys.map((entry) => (
@@ -156,7 +156,7 @@ const SocialsPage = ({
                     transition={bouncy}
                     className="flex items-start gap-3 rounded-[20px] bg-row px-3 py-2.5"
                   >
-                    <code className="flex-shrink-0 rounded-full bg-primary/15 px-2.5 py-1 text-[11px] font-medium text-primary">
+                    <code className="flex-shrink-0 rounded-full bg-primary-soft px-2.5 py-1 text-[11px] font-medium text-primary">
                       {entry.key}
                     </code>
                     <span className="flex-1 whitespace-pre-wrap break-all text-xs leading-relaxed text-base-content/70">
@@ -171,7 +171,7 @@ const SocialsPage = ({
                       }
                       whileTap={{ scale: 0.92 }}
                       transition={bouncy}
-                      className="flex-shrink-0 rounded-full px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:bg-base-content/8 hover:text-base-content"
+                      className="flex-shrink-0 rounded-full px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:bg-tint hover:text-base-content"
                     >
                       Edit
                     </motion.button>
@@ -182,7 +182,7 @@ const SocialsPage = ({
                       aria-label={`Delete ${entry.key}`}
                       whileTap={{ scale: 0.9 }}
                       transition={bouncy}
-                      className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-error/80 transition-colors hover:bg-error/12 disabled:opacity-50"
+                      className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-error/80 transition-colors hover:bg-error-soft disabled:opacity-50"
                     >
                       <FaTrash className="w-3 h-3" />
                     </motion.button>
@@ -197,7 +197,7 @@ const SocialsPage = ({
 
             <form
               onSubmit={saveKv}
-              className="grid items-end gap-3 rounded-[24px] bg-field/60 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]"
+              className="grid items-end gap-3 rounded-[24px] bg-field p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]"
             >
               <Field
                 label="Key"

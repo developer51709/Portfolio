@@ -118,7 +118,7 @@ const LanguageIcon = ({
   if (failed) {
     return (
       <div
-        className={`${size} rounded-lg bg-base-300/70 border border-base-content/10 flex items-center justify-center text-base-content/60`}
+        className={`${size} rounded-lg bg-base-300  flex items-center justify-center text-base-content/60`}
         title={language}
       >
         <MdOutlineExtension className="w-1/2 h-1/2" />
@@ -149,7 +149,7 @@ interface TechDetailPopupProps {
  * popups it grows out of the element it was opened from and shrinks back into
  * it (the shared `usePopupMorph` FLIP), with the same backdrop and content
  * cross-fade. Rendered in a portal on document.body so the fixed overlay is
- * positioned against the viewport — the Tech Stack card's backdrop-filter
+ * positioned against the viewport — the Tech Stack card's transform
  * would otherwise become its containing block.
  */
 const TechDetailPopup = ({ entry, origin, onClose }: TechDetailPopupProps) => {
@@ -163,7 +163,7 @@ const TechDetailPopup = ({ entry, origin, onClose }: TechDetailPopupProps) => {
   return createPortal(
     <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center sm:p-6">
       <div
-        className={`absolute inset-0 bg-base-300/45 backdrop-blur-md transition-opacity duration-300 ease-out ${
+        className={`absolute inset-0 scrim transition-opacity duration-300 ease-out ${
           visible ? 'opacity-100' : 'opacity-0'
         }`}
         onClick={requestClose}
@@ -203,7 +203,7 @@ const TechDetailPopup = ({ entry, origin, onClose }: TechDetailPopupProps) => {
               type="button"
               onClick={requestClose}
               aria-label="Close tech details"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-base-content/60 transition-colors hover:bg-base-content/10 hover:text-base-content focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-base-content/60 transition-colors hover:bg-tint-strong hover:text-base-content focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <MdClose className="h-4 w-4" />
             </button>

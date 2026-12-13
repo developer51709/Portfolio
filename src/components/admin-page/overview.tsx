@@ -200,10 +200,10 @@ const OverviewPage = ({ form, settings }: AdminPageProps) => {
         </dl>
 
         {!health && !healthError && (
-          <div className="mt-4 h-16 w-full animate-pulse rounded-[20px] bg-base-content/10" />
+          <div className="mt-4 h-16 w-full animate-pulse rounded-[20px] bg-tint-strong" />
         )}
         {health && health.cache.apiErrors > 0 && (
-          <p className="mt-4 flex items-start gap-2 rounded-[18px] bg-warning/10 px-3.5 py-2.5 text-xs leading-relaxed text-warning">
+          <p className="mt-4 flex items-start gap-2 rounded-[18px] bg-warning-soft px-3.5 py-2.5 text-xs leading-relaxed text-warning">
             <FaExclamationTriangle className="w-3 h-3 mt-0.5 flex-shrink-0" />
             Some upstream calls failed. The server log has the status and
             reason; the site keeps serving the last good copy.

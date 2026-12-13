@@ -56,9 +56,7 @@ const Tile = ({
     aria-pressed={active}
     onClick={onPick}
     className={`flex h-10 w-10 items-center justify-center rounded-xl transition-colors ${
-      active
-        ? 'bg-primary/20 ring-1 ring-primary'
-        : 'hover:bg-base-content/10 active:bg-base-content/15'
+      active ? 'bg-primary-soft' : 'hover:bg-tint-strong active:bg-tint-strong'
     }`}
   >
     <img src={iconUrl(icon.id)} alt="" className="h-5 w-5" />
@@ -131,7 +129,7 @@ export const IconPicker = ({
         type="button"
         aria-label={label}
         onClick={() => setOpen(true)}
-        className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl border border-base-content/10 bg-base-content/5 transition-colors hover:border-primary/40 active:bg-base-content/10"
+        className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl  bg-tint transition-colors hover:border-primary active:bg-tint-strong"
       >
         {value ? (
           <img src={iconUrl(value)} alt="" className="h-5 w-5" />
@@ -143,7 +141,7 @@ export const IconPicker = ({
       {open &&
         createPortal(
           <div
-            className="fixed inset-0 z-[95] flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center sm:p-4"
+            className="fixed inset-0 z-[95] flex items-end justify-center scrim sm:items-center sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-label="Choose icon"
@@ -153,7 +151,7 @@ export const IconPicker = ({
               className="flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-base-200 shadow-2xl sm:max-h-[70vh] sm:rounded-3xl"
               onClick={(event) => event.stopPropagation()}
             >
-              <div className="flex items-center justify-between gap-3 border-b border-base-content/10 px-4 py-3">
+              <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
                 <h3 className="text-sm font-semibold text-base-content">
                   Choose icon
                 </h3>
@@ -161,13 +159,13 @@ export const IconPicker = ({
                   type="button"
                   aria-label="Close"
                   onClick={() => setOpen(false)}
-                  className="rounded-full p-2 text-base-content/50 transition-colors hover:bg-base-content/10 hover:text-base-content"
+                  className="rounded-full p-2 text-base-content/50 transition-colors hover:bg-tint-strong hover:text-base-content"
                 >
                   <FaTimes className="h-3.5 w-3.5" />
                 </button>
               </div>
 
-              <div className="flex items-center gap-2 border-b border-base-content/10 px-4 py-2.5">
+              <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
                 <FaSearch className="h-3 w-3 flex-shrink-0 text-base-content/30" />
                 <input
                   ref={searchRef}
@@ -237,7 +235,7 @@ export const IconPicker = ({
                 )}
               </div>
 
-              <div className="border-t border-base-content/10 px-4 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-[11px] text-base-content/35">
+              <div className="border-t border-line px-4 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-[11px] text-base-content/35">
                 Tap an icon to use it on the card.
               </div>
             </div>

@@ -23,7 +23,7 @@ const when = (iso: string): string => {
 };
 
 const Avatar = ({ review }: { review: AdminReview }) => (
-  <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-primary/15">
+  <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-primary-soft">
     {review.avatar ? (
       <img src={review.avatar} alt="" className="h-full w-full object-cover" />
     ) : (
@@ -54,8 +54,8 @@ const PillButton = ({
       tone === 'filled'
         ? 'bg-primary text-primary-content'
         : tone === 'danger'
-          ? 'bg-error/12 text-error ring-1 ring-error/25 hover:bg-error/18'
-          : 'bg-base-content/8 text-base-content/75 hover:bg-base-content/12'
+          ? 'bg-error-soft text-error hover:bg-error-soft'
+          : 'bg-tint text-base-content/75 hover:bg-tint-strong'
     }`}
   >
     {children}
@@ -67,8 +67,8 @@ const StatusChip = ({ status }: { status: AdminReview['status'] }) =>
     <span
       className={`flex-shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.1em] ${
         status === 'approved'
-          ? 'bg-success/12 text-success'
-          : 'bg-error/12 text-error/80'
+          ? 'bg-success-soft text-success'
+          : 'bg-error-soft text-error/80'
       }`}
     >
       {status}
@@ -76,7 +76,7 @@ const StatusChip = ({ status }: { status: AdminReview['status'] }) =>
   );
 
 const Empty = ({ children }: { children: React.ReactNode }) => (
-  <div className="rounded-[22px] border border-dashed border-base-content/12 px-4 py-6 text-center text-xs leading-relaxed text-base-content/40">
+  <div className="rounded-[22px] border border-dashed border-line px-4 py-6 text-center text-xs leading-relaxed text-base-content/40">
     {children}
   </div>
 );
@@ -97,7 +97,7 @@ const ReviewItem = ({
     initial={{ opacity: 0, y: 8 }}
     animate={{ opacity: 1, y: 0 }}
     transition={spring}
-    className="rounded-[24px] bg-field p-4 ring-1 ring-base-content/6"
+    className="rounded-[24px] bg-field p-4 /6"
   >
     <div className="flex items-start gap-3">
       <Avatar review={review} />

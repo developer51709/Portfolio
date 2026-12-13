@@ -75,7 +75,7 @@ const EvolutionPage = () => {
           <motion.span
             animate={{ opacity: [0.4, 1, 0.4] }}
             transition={{ duration: 1.2, repeat: Infinity }}
-            className="rounded-full bg-base-content/10 px-4 py-2 text-xs text-base-content/70"
+            className="rounded-full bg-tint-strong px-4 py-2 text-xs text-base-content/70"
           >
             Loading {version.date}…
           </motion.span>
@@ -90,14 +90,14 @@ const EvolutionPage = () => {
             target="_blank"
             rel="noreferrer"
             aria-label="Open this version in a new tab"
-            className="grid h-9 w-9 place-items-center rounded-full bg-black/55 text-white/70 backdrop-blur transition-colors hover:text-white"
+            className="grid h-9 w-9 place-items-center rounded-full bg-base-300 text-white/70 transition-colors hover:text-white"
           >
             <FaExternalLinkAlt className="h-3 w-3" />
           </a>
           <a
             href={routeHref('')}
             aria-label="Back to the site"
-            className="grid h-9 w-9 place-items-center rounded-full bg-black/55 text-white/70 backdrop-blur transition-colors hover:text-white"
+            className="grid h-9 w-9 place-items-center rounded-full bg-base-300 text-white/70 transition-colors hover:text-white"
           >
             <FaTimes className="h-3.5 w-3.5" />
           </a>
@@ -109,14 +109,14 @@ const EvolutionPage = () => {
         initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-        className="flex-shrink-0 border-t border-base-content/10 bg-base-100/95 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur"
+        className="flex-shrink-0 border-t border-line bg-base-100 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"
       >
         <div className="flex items-center gap-2 px-3">
           <button
             type="button"
             onClick={() => go(index - 1)}
             aria-label="Previous version"
-            className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-full bg-base-content/10 text-base-content/70 transition-colors hover:text-base-content"
+            className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-full bg-tint-strong text-base-content/70 transition-colors hover:text-base-content"
           >
             <FaChevronLeft className="h-3 w-3" />
           </button>
@@ -137,7 +137,7 @@ const EvolutionPage = () => {
                   className={`relative flex-shrink-0 rounded-full px-3 py-1.5 text-left transition-colors ${
                     active
                       ? 'text-primary-content'
-                      : 'bg-base-content/5 text-base-content/60 hover:text-base-content'
+                      : 'bg-tint text-base-content/60 hover:text-base-content'
                   }`}
                 >
                   {active && (
@@ -166,7 +166,7 @@ const EvolutionPage = () => {
             type="button"
             onClick={() => go(index + 1)}
             aria-label="Next version"
-            className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-full bg-base-content/10 text-base-content/70 transition-colors hover:text-base-content"
+            className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-full bg-tint-strong text-base-content/70 transition-colors hover:text-base-content"
           >
             <FaChevronRight className="h-3 w-3" />
           </button>

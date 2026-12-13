@@ -141,7 +141,7 @@ const Tags = ({ project }: { project: GithubProject }) => {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {project.language && (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-base-content/5 px-2 py-0.5 text-[11px] text-base-content/60">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-tint px-2 py-0.5 text-[11px] text-base-content/60">
           <span
             className="h-1.5 w-1.5 shrink-0 rounded-full"
             style={{ backgroundColor: getLanguageColor(project.language) }}
@@ -153,7 +153,7 @@ const Tags = ({ project }: { project: GithubProject }) => {
       {topics.map((topic) => (
         <span
           key={topic}
-          className="rounded-full bg-base-content/5 px-2 py-0.5 text-[11px] text-base-content/50"
+          className="rounded-full bg-tint px-2 py-0.5 text-[11px] text-base-content/50"
         >
           {topic}
         </span>
@@ -163,7 +163,7 @@ const Tags = ({ project }: { project: GithubProject }) => {
 };
 
 const Metric = ({ label, value }: { label: string; value: string }) => (
-  <div className="rounded-xl bg-base-content/5 px-3 py-2.5">
+  <div className="rounded-xl bg-tint px-3 py-2.5">
     <dt className="text-[10px] font-medium uppercase tracking-wider text-base-content/40">
       {label}
     </dt>
@@ -227,7 +227,7 @@ const NikoCard = ({
   ].filter((value): value is string => value !== null);
 
   const statusColor = checking
-    ? 'bg-base-content/30'
+    ? 'bg-tint-strong'
     : online
       ? 'bg-success'
       : 'bg-error';
@@ -239,7 +239,7 @@ const NikoCard = ({
           <div className="flex min-w-0 flex-col">
             <div className="flex items-start gap-4">
               <div className="relative h-14 w-14 shrink-0">
-                <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-2xl bg-primary/10 text-primary ring-1 ring-white/10">
+                <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-2xl bg-primary-soft text-primary ring-1 ring-white/10">
                   {liveStatus?.avatarUrl ? (
                     <img
                       src={liveStatus.avatarUrl}
@@ -277,8 +277,8 @@ const NikoCard = ({
                     </a>
                   </h2>
                   {checking ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-base-content/5 px-2 py-0.5 text-[11px] font-medium text-base-content/45">
-                      <span className="h-1.5 w-1.5 rounded-full bg-base-content/30" />
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-tint px-2 py-0.5 text-[11px] font-medium text-base-content/45">
+                      <span className="h-1.5 w-1.5 rounded-full bg-tint-strong" />
                       Checking status
                     </span>
                   ) : (
@@ -286,8 +286,8 @@ const NikoCard = ({
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${
                           online
-                            ? 'bg-success/10 text-success'
-                            : 'bg-error/10 text-error'
+                            ? 'bg-success-soft text-success'
+                            : 'bg-error-soft text-error'
                         }`}
                       >
                         <span
@@ -359,7 +359,7 @@ const NikoCard = ({
               </dl>
             </div>
 
-            <div className="mt-3 border-t border-white/5 pt-3">
+            <div className="mt-3 border-t border-line pt-3">
               {session.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-base-content/45">
                   {session.map((item) => (
@@ -397,7 +397,7 @@ const ProjectCard = ({
     Boolean(project.language) || (project.topics?.length ?? 0) > 0;
 
   return (
-    <article className="card group h-full overflow-hidden transition duration-300 ease-out hover:-translate-y-0.5 hover:ring-1 hover:ring-primary/30">
+    <article className="card group h-full overflow-hidden">
       <a
         href={project.html_url}
         target="_blank"
@@ -407,7 +407,7 @@ const ProjectCard = ({
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-base-content/5 text-base-content/45 transition-colors group-hover:text-primary">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-tint text-base-content/45 transition-colors group-hover:text-primary">
               <AiOutlineGithub className="h-4 w-4" aria-hidden="true" />
             </span>
             <div className="min-w-0">
@@ -438,7 +438,7 @@ const ProjectCard = ({
           <div className="mt-3" aria-hidden="true" />
         )}
 
-        <div className="mt-auto flex items-center gap-3 border-t border-white/5 pt-3 text-[11px] tabular-nums text-base-content/40">
+        <div className="mt-auto flex items-center gap-3 border-t border-line pt-3 text-[11px] tabular-nums text-base-content/40">
           <span className="flex items-center gap-1" title="Stars">
             <AiOutlineStar className="h-3 w-3" aria-hidden="true" />
             {formatProjectCount(project.stargazers_count)}
@@ -505,10 +505,7 @@ const ProjectsSkeleton = ({ limit }: { limit: number }) => {
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {[0, 1, 2, 3].map((index) => (
-                  <div
-                    key={index}
-                    className="rounded-xl bg-base-content/5 px-3 py-2.5"
-                  >
+                  <div key={index} className="rounded-xl bg-tint px-3 py-2.5">
                     {skeleton({ widthCls: 'w-12', heightCls: 'h-2' })}
                     <div className="mt-2">
                       {skeleton({ widthCls: 'w-16', heightCls: 'h-5' })}
@@ -516,7 +513,7 @@ const ProjectsSkeleton = ({ limit }: { limit: number }) => {
                   </div>
                 ))}
               </div>
-              <div className="mt-3 border-t border-white/5 pt-3">
+              <div className="mt-3 border-t border-line pt-3">
                 {skeleton({ widthCls: 'w-32', heightCls: 'h-2.5' })}
               </div>
             </div>
@@ -550,7 +547,7 @@ const ProjectsSkeleton = ({ limit }: { limit: number }) => {
               <div className="mt-4">
                 {skeleton({ widthCls: 'w-16', heightCls: 'h-5' })}
               </div>
-              <div className="mt-4 flex items-center gap-3 border-t border-white/5 pt-3">
+              <div className="mt-4 flex items-center gap-3 border-t border-line pt-3">
                 {skeleton({ widthCls: 'w-8', heightCls: 'h-2.5' })}
                 {skeleton({ widthCls: 'w-8', heightCls: 'h-2.5' })}
                 <div className="ml-auto">

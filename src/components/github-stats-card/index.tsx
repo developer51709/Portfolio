@@ -104,7 +104,7 @@ const GithubStatsCard = ({
   ];
 
   return (
-    <div className="card shadow-lg card-sm bg-base-100">
+    <div className="card card-sm bg-card">
       <div className="card-body">
         {/* Header — the same uppercase micro label the other cards use. */}
         <div className="mb-4 flex items-start justify-between gap-3">
@@ -126,7 +126,7 @@ const GithubStatsCard = ({
         {error && (
           <div
             role="alert"
-            className="mb-4 flex flex-col gap-3 rounded-[10px] border border-warning/25 bg-warning/10 p-3 sm:flex-row sm:items-center"
+            className="mb-4 flex flex-col gap-3 rounded-[10px] border border-warning bg-warning-soft p-3 sm:flex-row sm:items-center"
           >
             <div className="flex min-w-0 items-start gap-2.5">
               <AiOutlineWarning
@@ -204,7 +204,7 @@ const GithubStatsCard = ({
                     {entry.language}
                   </span>
                   <span
-                    className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-white/10"
+                    className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-tint"
                     aria-hidden="true"
                   >
                     <span

@@ -1,5 +1,7 @@
 import type {
   AdminSettingsResponse,
+  AppearanceRadius,
+  AppearanceScheme,
   ReadmeBlock,
   ReadmeButtonItem,
   ReadmeCardItem,
@@ -54,12 +56,20 @@ export interface FormState {
   motion: boolean;
   showStats: boolean;
   theme: 'light' | 'dark';
+  /** The site's own palette, kept apart from the README card theme. */
+  appearanceSeed: string;
+  appearanceScheme: AppearanceScheme;
+  appearanceMode: 'light' | 'dark';
+  appearanceRadius: AppearanceRadius;
   social: Record<string, string>;
 }
 
 /** The slices a page may send; the server validates and merges them. */
 export type SettingsPatch = Partial<
-  Pick<SiteSettings, 'seo' | 'github' | 'lanyard' | 'profileCard' | 'social'>
+  Pick<
+    SiteSettings,
+    'seo' | 'github' | 'lanyard' | 'profileCard' | 'appearance' | 'social'
+  >
 >;
 
 export interface AdminPageProps {

@@ -6,6 +6,7 @@ import {
   loadSiteSettings,
   mergeSiteSettings,
 } from './utils/siteSettings.ts';
+import { applyAppearance } from './utils/appearance.ts';
 
 // NOTE: The old `isKnownPath` pathname gate here was the cause of the whole
 // site rendering the 404 page in production: it stripped trailing slashes
@@ -21,6 +22,9 @@ void (async () => {
   // the fetch is bounded, so a slow API just means the compiled config is used.
   const settings = await loadSiteSettings();
   applySeo(settings);
+  // The palette comes from the console; an empty or missing block keeps the
+  // site's built-in blue and dark surfaces.
+  applyAppearance(settings?.appearance);
 
   root.render(
     <React.StrictMode>

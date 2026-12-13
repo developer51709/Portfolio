@@ -15,6 +15,7 @@ import {
   FaFileInvoiceDollar,
   FaGithub,
   FaGlobe,
+  FaPalette,
   FaSearch,
   FaShareAlt,
   FaSignOutAlt,
@@ -29,6 +30,7 @@ import {
   SiteSettings,
 } from '../../interfaces/admin';
 import OverviewPage from './overview';
+import AppearancePage from './appearance';
 import ReadmePage, { README_BLOCKS } from './readme';
 import SeoPage from './seo';
 import SitePage from './site';
@@ -37,6 +39,7 @@ import InvoicesPage from './invoices';
 import ReviewsAdminPage from './reviews';
 import type { AdminPageProps, FormState, SettingsPatch } from './types';
 import { ApiError, Banner, PrimaryButton, api, message, spring } from './ui';
+import { applyAppearance } from '../../utils/appearance';
 
 interface PageDefinition {
   id: string;
@@ -66,6 +69,14 @@ const PAGES: PageDefinition[] = [
       'Style the GitHub profile card your README shows, then copy the embed.',
     icon: <FaGithub className="w-4 h-4" />,
     component: ReadmePage,
+  },
+  {
+    id: 'appearance',
+    label: 'Appearance',
+    blurb:
+      'The site palette: one seed colour, one Material 3 scheme and a corner style.',
+    icon: <FaPalette className="w-4 h-4" />,
+    component: AppearancePage,
   },
   {
     id: 'reviews',
@@ -161,6 +172,10 @@ const toForm = (settings: SiteSettings): FormState => ({
   motion: settings.profileCard.motion,
   showStats: settings.profileCard.showStats,
   theme: settings.profileCard.theme,
+  appearanceSeed: settings.appearance?.seed ?? '',
+  appearanceScheme: settings.appearance?.scheme ?? 'tonalSpot',
+  appearanceMode: settings.appearance?.mode ?? 'dark',
+  appearanceRadius: settings.appearance?.radius ?? 'round',
   social: { ...settings.social },
 });
 
@@ -177,8 +192,8 @@ const SignIn = ({ session }: { session: AdminSession | null }) => {
 
   return (
     <div className="mx-auto max-w-xl">
-      <div className="rounded-[32px] bg-panel p-6 text-center ring-1 ring-base-content/8 sm:p-8">
-        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-[20px] bg-primary/15 text-primary">
+      <div className="rounded-[32px] bg-panel p-6 text-center  sm:p-8">
+        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-[20px] bg-primary-soft text-primary">
           <FaDiscord className="w-7 h-7" />
         </div>
         <h1 className="text-2xl font-semibold tracking-tight text-base-content">
@@ -292,7 +307,7 @@ const Sidebar = ({
             } ${
               selected
                 ? 'font-medium text-primary-content'
-                : 'text-base-content/60 hover:bg-base-content/5 hover:text-base-content'
+                : 'text-base-content/60 hover:bg-tint hover:text-base-content'
             }`}
           >
             {selected && (
@@ -304,7 +319,7 @@ const Sidebar = ({
             )}
             <span
               className={`relative flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full ${
-                selected ? 'bg-primary-content/15' : 'bg-base-content/5'
+                selected ? 'bg-primary-soft' : 'bg-tint'
               }`}
             >
               {page.icon}
@@ -317,7 +332,7 @@ const Sidebar = ({
       })}
     </nav>
 
-    <div className="border-t border-base-content/10 p-2">
+    <div className="border-t border-line p-2">
       <div
         className={`flex rounded-xl px-2 py-2 transition-all duration-300 ${
           collapsed ? 'flex-col items-center gap-1' : 'items-center gap-2'
@@ -330,7 +345,7 @@ const Sidebar = ({
             className="w-7 h-7 rounded-full flex-shrink-0"
           />
         ) : (
-          <span className="w-7 h-7 rounded-full bg-primary/20 text-primary flex items-center justify-center flex-shrink-0">
+          <span className="w-7 h-7 rounded-full bg-primary-soft text-primary flex items-center justify-center flex-shrink-0">
             <FaDiscord className="w-3.5 h-3.5" />
           </span>
         )}
@@ -481,6 +496,8 @@ const AdminPage = () => {
             : current,
         );
         setForm(toForm(result.settings));
+        // A saved palette takes effect at once across the whole site.
+        applyAppearance(result.settings.appearance);
         setSavedAt(new Date().toLocaleTimeString());
       } catch (err) {
         if (!handleExpired(err)) setError(message(err));
@@ -516,7 +533,7 @@ const AdminPage = () => {
   if (loading) {
     return (
       <div className="max-w-xl mx-auto">
-        <div className="rounded-[32px] bg-panel p-8 ring-1 ring-base-content/8">
+        <div className="rounded-[32px] bg-panel p-8 ">
           <div className="h-24 w-full animate-pulse rounded-[20px] bg-field" />
         </div>
       </div>
@@ -527,7 +544,7 @@ const AdminPage = () => {
   if (!settings || !form) {
     return (
       <div className="max-w-6xl mx-auto">
-        <div className="animate-pulse rounded-2xl bg-base-content/10 h-48 w-full" />
+        <div className="animate-pulse rounded-2xl bg-tint-strong h-48 w-full" />
       </div>
     );
   }
@@ -539,7 +556,7 @@ const AdminPage = () => {
       <div className="lg:flex lg:gap-6 lg:items-start">
         {/* Desktop sidebar: an icon rail once collapsed. */}
         <aside
-          className={`sticky top-6 hidden overflow-hidden rounded-[28px] bg-panel ring-1 ring-base-content/8 transition-[width] duration-300 ease-in-out lg:block ${
+          className={`sticky top-6 hidden overflow-hidden rounded-[28px] bg-panel  transition-[width] duration-300 ease-in-out lg:block ${
             collapsed ? 'w-16' : 'w-56'
           }`}
         >
@@ -559,12 +576,12 @@ const AdminPage = () => {
               type="button"
               onClick={openMenu}
               aria-label="Open menu"
-              className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-base-content/5 text-base-content/70 lg:hidden"
+              className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-tint text-base-content/70 lg:hidden"
             >
               <FaBars className="w-4 h-4" />
             </button>
             <div className="min-w-0">
-              <p className="mb-1.5 inline-flex rounded-full bg-primary/15 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-primary">
+              <p className="mb-1.5 inline-flex rounded-full bg-primary-soft px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-primary">
                 Admin console
               </p>
               <h1 className="text-3xl font-semibold tracking-[-0.02em] text-base-content sm:text-4xl">
@@ -627,10 +644,10 @@ const AdminPage = () => {
             type="button"
             aria-label="Close menu"
             onClick={closeMenu}
-            className="absolute inset-0 bg-black/50"
+            className="absolute inset-0 scrim"
           />
           <div
-            className={`relative h-full w-64 bg-panel shadow-2xl ring-1 ring-base-content/10 transition-transform duration-300 ease-out ${
+            className={`relative h-full w-64 bg-panel shadow-2xl  transition-transform duration-300 ease-out ${
               menuShown ? 'translate-x-0' : '-translate-x-full'
             }`}
           >

@@ -75,7 +75,7 @@ const noticeFor = (reason: string): string => {
 };
 
 const Avatar = ({ src }: { src: string | null }) => (
-  <div className="w-10 h-10 flex-shrink-0 rounded-full overflow-hidden bg-base-content/10 flex items-center justify-center">
+  <div className="w-10 h-10 flex-shrink-0 rounded-full overflow-hidden bg-tint-strong flex items-center justify-center">
     {src ? (
       <img src={src} alt="" className="w-full h-full object-cover" />
     ) : (
@@ -85,12 +85,12 @@ const Avatar = ({ src }: { src: string | null }) => (
 );
 
 const ReviewCard = ({ review }: { review: PublicReview }) => (
-  <article className="card card-body shadow-xl p-5">
+  <article className="card card-body p-5">
     <FaQuoteLeft className="text-primary/40 w-4 h-4" />
     <p className="mt-3 text-sm leading-relaxed text-base-content/80 whitespace-pre-line break-words">
       {review.body}
     </p>
-    <div className="mt-4 flex items-center gap-3 border-t border-base-content/10 pt-4">
+    <div className="mt-4 flex items-center gap-3 border-t border-line pt-4">
       <Avatar src={review.avatar} />
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-base-content truncate">
@@ -161,7 +161,7 @@ const ReviewDialog = ({
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-6">
       <div
-        className={`absolute inset-0 bg-base-300/45 backdrop-blur-md transition-opacity duration-300 ease-out ${
+        className={`absolute inset-0 scrim transition-opacity duration-300 ease-out ${
           visible ? 'opacity-100' : 'opacity-0'
         }`}
         onClick={requestClose}
@@ -195,7 +195,7 @@ const ReviewDialog = ({
           </button>
 
           <div className="flex items-start gap-4 pr-8">
-            <div className="flex items-center justify-center w-12 h-12 flex-shrink-0 rounded-2xl bg-primary/10 ring-1 ring-primary/30">
+            <div className="flex items-center justify-center w-12 h-12 flex-shrink-0 rounded-2xl bg-primary-soft">
               <FaStar className="text-lg text-primary" />
             </div>
             <div>
@@ -215,7 +215,7 @@ const ReviewDialog = ({
             {sessionError ? (
               <div
                 role="alert"
-                className="rounded-2xl border border-error/40 bg-error/10 p-4"
+                className="rounded-2xl border border-error bg-error-soft p-4"
               >
                 <p className="text-sm leading-relaxed text-error">
                   {sessionError}
@@ -229,9 +229,9 @@ const ReviewDialog = ({
                 </button>
               </div>
             ) : !session ? (
-              <div className="animate-pulse rounded-xl bg-base-content/10 h-24 w-full" />
+              <div className="animate-pulse rounded-xl bg-tint-strong h-24 w-full" />
             ) : done ? (
-              <div className="rounded-2xl border border-success/40 bg-success/10 p-5 text-center">
+              <div className="rounded-2xl border border-success bg-success-soft p-5 text-center">
                 <FaCheck className="mx-auto text-success w-5 h-5" />
                 <p className="mt-2 text-sm font-medium text-base-content">
                   Thanks for the review!
@@ -268,7 +268,7 @@ const ReviewDialog = ({
               </div>
             ) : (
               <form onSubmit={submit}>
-                <div className="flex items-center gap-3 rounded-2xl border border-base-content/10 bg-base-300/30 p-3">
+                <div className="flex items-center gap-3 rounded-2xl  bg-base-300 p-3">
                   <Avatar src={session.user?.avatar ?? null} />
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-base-content truncate">
@@ -290,7 +290,7 @@ const ReviewDialog = ({
                     maxLength={MAX_BODY}
                     rows={5}
                     placeholder="What did you think of the work?"
-                    className="w-full rounded-xl bg-base-content/5 border border-base-content/10 px-3 py-2 text-sm text-base-content placeholder:text-base-content/30 focus:outline-none focus:border-primary/60 resize-y min-h-28"
+                    className="w-full rounded-xl bg-tint  px-3 py-2 text-sm text-base-content placeholder:text-base-content/30 focus:outline-none focus:border-primary resize-y min-h-28"
                   />
                 </label>
 
@@ -306,7 +306,7 @@ const ReviewDialog = ({
                 {error && (
                   <div
                     role="alert"
-                    className="mt-4 rounded-xl border border-error/40 bg-error/10 px-4 py-3 text-sm text-error"
+                    className="mt-4 rounded-xl border border-error bg-error-soft px-4 py-3 text-sm text-error"
                   >
                     {error}
                   </div>
@@ -435,14 +435,14 @@ const ReviewsPage = () => {
           type="button"
           onClick={() => setOpen(true)}
           data-review-trigger
-          className="btn btn-primary glass-btn rounded-full gap-2 self-start sm:self-auto"
+          className="btn btn-primary rounded-full gap-2 self-start sm:self-auto"
         >
           <FaQuoteLeft className="w-3.5 h-3.5" /> Leave a review
         </button>
       </header>
 
       {notice && (
-        <div className="mb-4 flex items-start gap-3 rounded-xl border border-base-content/10 bg-base-content/5 px-4 py-3 text-sm text-base-content/70">
+        <div className="mb-4 flex items-start gap-3 rounded-xl  bg-tint px-4 py-3 text-sm text-base-content/70">
           <span className="flex-1">{notice}</span>
           <button
             type="button"
@@ -458,15 +458,15 @@ const ReviewsPage = () => {
       {loading && reviews.length === 0 && (
         <div className="grid gap-4 sm:grid-cols-2">
           {[0, 1, 2, 3].map((index) => (
-            <div key={index} className="card card-body shadow-xl p-5">
-              <div className="animate-pulse rounded-lg bg-base-content/10 h-20 w-full" />
+            <div key={index} className="card card-body p-5">
+              <div className="animate-pulse rounded-lg bg-tint-strong h-20 w-full" />
             </div>
           ))}
         </div>
       )}
 
       {error && !loading && (
-        <div className="card card-body shadow-xl p-6">
+        <div className="card card-body p-6">
           <p className="text-sm text-error">{error}</p>
           <button
             type="button"
@@ -479,7 +479,7 @@ const ReviewsPage = () => {
       )}
 
       {!loading && !error && reviews.length === 0 && (
-        <div className="card card-body shadow-xl p-6 sm:p-8 text-center">
+        <div className="card card-body p-6 sm:p-8 text-center">
           <FaStar className="mx-auto text-primary/40 w-6 h-6" />
           <p className="mt-3 text-sm font-medium text-base-content">
             No reviews yet

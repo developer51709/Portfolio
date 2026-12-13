@@ -33,7 +33,7 @@ const SocialPopup = ({ link, origin, onClose }: SocialPopupProps) => {
   return createPortal(
     <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center sm:p-6">
       <div
-        className={`absolute inset-0 bg-base-300/45 backdrop-blur-md transition-opacity duration-300 ease-out ${
+        className={`absolute inset-0 scrim transition-opacity duration-300 ease-out ${
           visible ? 'opacity-100' : 'opacity-0'
         }`}
         onClick={requestClose}

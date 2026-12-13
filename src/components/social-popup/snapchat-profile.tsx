@@ -37,7 +37,7 @@ const SnapchatProfile = ({ handle, href, profile }: SnapchatProfileProps) => {
             alt={`Snapchat snapcode for @${username}`}
             width={810}
             height={1212}
-            className="w-full rounded-[12px] shadow-sm ring-1 ring-base-content/10"
+            className="w-full rounded-[12px] shadow-sm "
             onError={() => setSnapcodeBroken(true)}
           />
         </a>

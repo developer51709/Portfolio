@@ -18,7 +18,7 @@ import DetailsCard from './details-card';
 import { GithubProject } from '../interfaces/github-project';
 import ProjectsPage from './projects-page';
 import SponsorCard from './sponsor-card';
-import ThreeBackground from './three-background';
+import SiteBackground from './site-background';
 import PageLayout, { PageRoute, SponsorButton } from './page-layout';
 import { usePathRoute } from '../hooks/usePathRoute';
 import { useGithubStats } from '../hooks/useGithubStats';
@@ -243,7 +243,7 @@ const GitProfile = ({ config }: { config: Config }) => {
 
   return (
     <div className="fade-in min-h-screen">
-      <ThreeBackground />
+      <SiteBackground />
       {error ? (
         <ErrorPage
           status={error.status}

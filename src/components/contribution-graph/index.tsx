@@ -13,10 +13,10 @@ const CELL_RADIUS = '2px';
 
 /** GitHub's five buckets, recoloured to the site's primary blue. */
 const LEVEL_CLASSES = [
-  'bg-white/[0.06]',
-  'bg-primary/30',
-  'bg-primary/50',
-  'bg-primary/75',
+  'bg-tint',
+  'bg-primary-soft',
+  'bg-primary',
+  'bg-primary',
   'bg-primary',
 ];
 
@@ -74,7 +74,7 @@ const ContributionDetail = ({
   return createPortal(
     <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center sm:p-6">
       <div
-        className={`absolute inset-0 bg-base-300/45 backdrop-blur-md transition-opacity duration-300 ease-out ${
+        className={`absolute inset-0 scrim transition-opacity duration-300 ease-out ${
           visible ? 'opacity-100' : 'opacity-0'
         }`}
         onClick={requestClose}
@@ -139,7 +139,7 @@ const ContributionDetail = ({
 
           <p className="mt-1 text-xs text-base-content/40">{rankLine}</p>
 
-          <div className="mt-4 border-t border-base-content/10 pt-3 text-[11px] text-base-content/40">
+          <div className="mt-4 border-t border-line pt-3 text-[11px] text-base-content/40">
             {total.toLocaleString()} contributions in the last year
           </div>
         </div>
