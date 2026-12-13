@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { FaGripVertical } from 'react-icons/fa';
 import { Reorder, useDragControls, useReducedMotion } from 'motion/react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
@@ -78,6 +78,7 @@ const SortRow = <T,>({
 }) => {
   const controls = useDragControls();
   const reduceMotion = useReducedMotion();
+  const [dragging, setDragging] = useState(false);
 
   return (
     <Reorder.Item
@@ -88,17 +89,15 @@ const SortRow = <T,>({
       dragElastic={0.03}
       dragMomentum={false}
       transition={reduceMotion ? { duration: 0 } : SPRING}
-      whileDrag={{
-        scale: 1.03,
-        zIndex: 20,
-        boxShadow: '0 18px 40px rgba(0, 0, 0, 0.35)',
-      }}
-      className="relative"
+      whileDrag={{ scale: 1.03, zIndex: 20 }}
+      className={`relative ${dragging ? 'rounded-[20px] bg-base-200' : ''}`}
       onDragStart={() => {
         document.body.style.userSelect = 'none';
+        setDragging(true);
       }}
       onDragEnd={() => {
         document.body.style.userSelect = '';
+        setDragging(false);
       }}
     >
       {children(item, index, {
