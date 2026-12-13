@@ -6,6 +6,7 @@ import {
   GENERIC_ERROR,
   INVALID_CONFIG_ERROR,
   INVALID_GITHUB_USERNAME_ERROR,
+  NOT_FOUND_ERROR,
   setTooManyRequestError,
 } from '../constants/errors';
 import '../assets/index.css';
@@ -44,6 +45,7 @@ import LegalPage, { PRIVACY_DOC, TERMS_DOC } from './legal-page';
  *   privacy      -> Commission privacy policy
  *   admin        -> Owner-only console (Discord sign-in required)
  *   evolve       -> Hidden design history page, not listed in the nav
+ *   anything else -> The site's 404 error page
  */
 const KNOWN_ROUTES: PageRoute[] = [
   '',
@@ -208,10 +210,11 @@ const GitProfile = ({ config }: { config: Config }) => {
     ? route.slice('invoice/'.length)
     : '';
 
-  // Unknown paths (e.g. old /articles links) fall back to the home page.
-  const validRoute: PageRoute = KNOWN_ROUTES.includes(route as PageRoute)
-    ? (route as PageRoute)
-    : '';
+  // Unknown paths (e.g. old /articles links) get the site's 404 page, which
+  // reuses the error screen and offers a way back home.
+  const known = KNOWN_ROUTES.includes(route as PageRoute);
+  const validRoute: PageRoute = known ? (route as PageRoute) : '';
+  const shownError: CustomError | null = known ? error : NOT_FOUND_ERROR;
 
   // The popup is UI state, not a route: opening it must not disturb the page
   // behind it (no unmount, no scroll reset). /sponsor is still honoured as a
@@ -244,11 +247,11 @@ const GitProfile = ({ config }: { config: Config }) => {
   return (
     <div className="fade-in min-h-screen">
       <SiteBackground />
-      {error ? (
+      {shownError ? (
         <ErrorPage
-          status={error.status}
-          title={error.title}
-          subTitle={error.subTitle}
+          status={shownError.status}
+          title={shownError.title}
+          subTitle={shownError.subTitle}
         />
       ) : (
         <>

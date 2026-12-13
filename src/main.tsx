@@ -13,8 +13,8 @@ import { applyAppearance } from './utils/appearance.ts';
 // (turning the root path '/' into '') and then compared against the base,
 // so — with base '/' — isKnownPath was false for every URL, including the
 // homepage. The path router (`/projects`, `/invoice/<id>`, ...) handles all
-// navigation client-side, so every path renders the app; unknown paths fall
-// back to the home page inside GitProfile.
+// navigation client-side, so every path renders the app; unknown paths show
+// the 404 error page inside GitProfile.
 const root = ReactDOM.createRoot(document.getElementById('root')!);
 
 void (async () => {
