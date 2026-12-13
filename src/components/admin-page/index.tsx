@@ -42,6 +42,7 @@ import type { AdminPageProps, FormState, SettingsPatch } from './types';
 import {
   ApiError,
   Banner,
+  Portal,
   PrimaryButton,
   Toasts,
   api,
@@ -678,35 +679,37 @@ const AdminPage = () => {
 
       <Toasts items={toasts} onDismiss={dismissToast} />
 
-      {/* Mobile drawer: the same navigation, over the content. */}
+      {/* Mobile drawer: the same navigation, over the content and the nav. */}
       {menuMounted && (
-        <div
-          className={`fixed inset-0 z-40 lg:hidden transition-opacity duration-300 ${
-            menuShown ? 'opacity-100' : 'opacity-0 pointer-events-none'
-          }`}
-        >
-          <button
-            type="button"
-            aria-label="Close menu"
-            onClick={closeMenu}
-            className="absolute inset-0 scrim"
-          />
+        <Portal>
           <div
-            className={`relative h-full w-64 bg-panel shadow-2xl  transition-transform duration-300 ease-out ${
-              menuShown ? 'translate-x-0' : '-translate-x-full'
+            className={`fixed inset-0 z-[60] lg:hidden transition-opacity duration-300 ${
+              menuShown ? 'opacity-100' : 'opacity-0 pointer-events-none'
             }`}
           >
-            <Sidebar
-              active={page.id}
-              collapsed={false}
-              onNavigate={navigate}
-              onToggle={toggleSidebar}
-              onClose={closeMenu}
-              session={session}
-              onSignOut={() => void signOut()}
+            <button
+              type="button"
+              aria-label="Close menu"
+              onClick={closeMenu}
+              className="absolute inset-0 scrim"
             />
+            <div
+              className={`relative h-full w-64 bg-panel shadow-2xl  transition-transform duration-300 ease-out ${
+                menuShown ? 'translate-x-0' : '-translate-x-full'
+              }`}
+            >
+              <Sidebar
+                active={page.id}
+                collapsed={false}
+                onNavigate={navigate}
+                onToggle={toggleSidebar}
+                onClose={closeMenu}
+                session={session}
+                onSignOut={() => void signOut()}
+              />
+            </div>
           </div>
-        </div>
+        </Portal>
       )}
     </div>
   );

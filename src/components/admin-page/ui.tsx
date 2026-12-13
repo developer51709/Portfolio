@@ -1,4 +1,5 @@
 import { ReactNode, useCallback, useEffect, useId, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { FaCheck, FaTimes } from 'react-icons/fa';
 import { radiiPath, shapeRadii, type ShapeName } from '../../utils/shapes';
@@ -14,6 +15,15 @@ export const bouncy = {
   type: 'spring' as const,
   stiffness: 380,
   damping: 18,
+};
+
+/**
+ * Draw an overlay at the end of `body`. The page nav sits above the admin
+ * content, so overlays inside it need their own layer to cover the nav.
+ */
+export const Portal = ({ children }: { children: ReactNode }) => {
+  if (typeof document === 'undefined') return null;
+  return createPortal(children, document.body);
 };
 
 export const inputClass =
@@ -563,7 +573,7 @@ export const Sheet = ({
       ? { duration: 0.18 }
       : spring;
 
-  return (
+  const sheet = (
     <div className="fixed inset-0 z-[70] flex items-end justify-center pt-2 sm:items-center sm:p-4">
       <motion.button
         type="button"
@@ -601,4 +611,6 @@ export const Sheet = ({
       </motion.div>
     </div>
   );
+
+  return <Portal>{sheet}</Portal>;
 };
