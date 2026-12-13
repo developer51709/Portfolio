@@ -222,7 +222,8 @@ const TECH_ICONS: Record<string, string> = {
   dart: 'brand:dart',
 };
 
-function techIcon(label: string): string {
+/** The icon the stack and project cards draw for a technology name. */
+export function techIcon(label: string): string {
   return TECH_ICONS[label.trim().toLowerCase()] ?? 'code';
 }
 

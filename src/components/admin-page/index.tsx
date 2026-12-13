@@ -124,7 +124,7 @@ const toForm = (settings: SiteSettings): FormState => ({
   about: settings.profileCard.about ?? [],
   stackGroups: (settings.profileCard.stackGroups ?? []).map((group) => ({
     title: group.title,
-    items: group.items.join(', '),
+    items: group.items,
   })),
   links: settings.profileCard.links ?? [],
   buttons: settings.profileCard.buttons ?? [],

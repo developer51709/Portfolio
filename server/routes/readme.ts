@@ -30,6 +30,7 @@ import {
   stackBlock,
   statsBlock,
   streakBlock,
+  techIcon,
   waveBlock,
   wrapDrawing,
   type Drawing,
@@ -118,7 +119,12 @@ export function createReadme(config: Config): RouteHandler {
 
       // Tiny icon images for the admin pickers, drawn with the card paths.
       if (block === 'icon') {
-        const name = (context.url.searchParams.get('i') ?? '').slice(0, 60);
+        // `label` asks for the icon the stack card draws for that technology.
+        const label = context.url.searchParams.get('label');
+        const name =
+          label === null
+            ? (context.url.searchParams.get('i') ?? '').slice(0, 60)
+            : techIcon(label);
         if (!PICKER_ICONS.includes(name)) {
           return json({ error: 'Unknown icon' }, { status: 404 });
         }

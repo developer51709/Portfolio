@@ -11,7 +11,15 @@ import {
   hexFromArgb,
   sourceColorFromImage,
 } from '@material/material-color-utilities';
-import { FaGithub, FaPen, FaTimes } from 'react-icons/fa';
+import {
+  FaChevronDown,
+  FaChevronUp,
+  FaGithub,
+  FaPen,
+  FaPlus,
+  FaTimes,
+  FaTrash,
+} from 'react-icons/fa';
 import type {
   ReadmeBlock,
   ReadmeButtonItem,
@@ -362,6 +370,146 @@ const IconPicker = ({
   );
 };
 
+/** The icon the stack card draws for a technology, shown in its editor row. */
+const stackIconUrl = (label: string): string =>
+  `/api/readme/icon?label=${encodeURIComponent(label.trim() || 'code')}`;
+
+/**
+ * Stack groups, in the style of the reference editor: one card per group, a row
+ * per technology with the icon the card draws, and plain add buttons.
+ */
+const StackGroups = ({
+  groups,
+  onChange,
+}: {
+  groups: Array<{ title: string; items: string[] }>;
+  onChange: (groups: Array<{ title: string; items: string[] }>) => void;
+}) => {
+  const patch = (
+    index: number,
+    value: Partial<{ title: string; items: string[] }>,
+  ) =>
+    onChange(
+      groups.map((group, i) => (i === index ? { ...group, ...value } : group)),
+    );
+
+  const move = (group: number, from: number, to: number) => {
+    const row = groups[group];
+    if (!row || to < 0 || to >= row.items.length) return;
+    const items = [...row.items];
+    const [item] = items.splice(from, 1);
+    if (item === undefined) return;
+    items.splice(to, 0, item);
+    patch(group, { items });
+  };
+
+  return (
+    <div className="grid gap-3">
+      {groups.map((group, gi) => (
+        <div
+          key={gi}
+          className="grid gap-2.5 rounded-3xl bg-base-content/5 p-3"
+        >
+          <div className="flex items-center gap-2">
+            <input
+              className={inputClass}
+              value={group.title}
+              maxLength={24}
+              placeholder="Languages"
+              onChange={(event) => patch(gi, { title: event.target.value })}
+            />
+            <button
+              type="button"
+              aria-label="Remove group"
+              onClick={() => onChange(groups.filter((_, i) => i !== gi))}
+              className="rounded-full p-2 text-base-content/40 transition-colors hover:text-base-content"
+            >
+              <FaTrash className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="grid gap-1.5">
+            {group.items.map((item, ii) => (
+              <div
+                key={ii}
+                className="flex items-center gap-1 rounded-[20px] bg-base-content/[0.07] p-1 pl-2"
+              >
+                <img
+                  src={stackIconUrl(item)}
+                  alt=""
+                  className="h-4 w-4 flex-shrink-0"
+                />
+                <input
+                  value={item}
+                  maxLength={40}
+                  placeholder="TypeScript"
+                  onChange={(event) =>
+                    patch(gi, {
+                      items: group.items.map((row, i) =>
+                        i === ii ? event.target.value : row,
+                      ),
+                    })
+                  }
+                  className="min-w-0 flex-1 rounded-xl bg-transparent px-2 py-1.5 text-sm text-base-content placeholder:text-base-content/30 focus:outline-none"
+                />
+                <div className="flex flex-col">
+                  <button
+                    type="button"
+                    aria-label="Move up"
+                    disabled={ii === 0}
+                    onClick={() => move(gi, ii, ii - 1)}
+                    className="rounded p-0.5 text-base-content/40 transition-colors hover:text-base-content disabled:opacity-20"
+                  >
+                    <FaChevronUp className="h-2.5 w-2.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Move down"
+                    disabled={ii === group.items.length - 1}
+                    onClick={() => move(gi, ii, ii + 1)}
+                    className="rounded p-0.5 text-base-content/40 transition-colors hover:text-base-content disabled:opacity-20"
+                  >
+                    <FaChevronDown className="h-2.5 w-2.5" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Remove technology"
+                  onClick={() =>
+                    patch(gi, { items: group.items.filter((_, i) => i !== ii) })
+                  }
+                  className="rounded-full p-2 text-base-content/40 transition-colors hover:text-base-content"
+                >
+                  <FaTimes className="h-3 w-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+          {group.items.length < 14 && (
+            <button
+              type="button"
+              onClick={() => patch(gi, { items: [...group.items, ''] })}
+              className="inline-flex items-center gap-1.5 justify-self-start rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content"
+            >
+              <FaPlus className="h-2.5 w-2.5" />
+              Add tech
+            </button>
+          )}
+        </div>
+      ))}
+      {groups.length < 5 && (
+        <button
+          type="button"
+          onClick={() => onChange([...groups, { title: '', items: [] }])}
+          className="inline-flex items-center gap-1.5 justify-self-start rounded-full border border-base-content/15 px-3 py-1.5 text-xs text-base-content/70 transition-colors hover:border-base-content/30 hover:text-base-content"
+        >
+          <FaPlus className="h-2.5 w-2.5" />
+          Add group
+        </button>
+      )}
+    </div>
+  );
+};
+
 /** Rows of icon and text, with add and remove. */
 const ItemRows = ({
   items,
@@ -706,8 +854,12 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
       );
     }
     for (const group of form.stackGroups) {
-      if (group.title.trim() || group.items.trim()) {
-        params.append('sg', `${group.title.trim()}~${group.items.trim()}`);
+      const items = group.items
+        .map((item) => item.trim())
+        .filter(Boolean)
+        .join(',');
+      if (group.title.trim() || items) {
+        params.append('sg', `${group.title.trim()}~${items}`);
       }
     }
     if (form.stack.trim()) {
@@ -818,9 +970,9 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
         stackGroups: form.stackGroups.map((group) => ({
           title: group.title.trim(),
           items: group.items
-            .split(/[\n,]/)
             .map((item) => item.trim())
-            .filter(Boolean),
+            .filter(Boolean)
+            .slice(0, 14),
         })),
         links: form.links
           .map((link) => ({
@@ -1398,88 +1550,24 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
           </label>
           <div>
             <span className={labelClass}>Groups</span>
-            <div className="grid gap-3">
-              {form.stackGroups.map((group, index) => (
-                <div
-                  key={index}
-                  className="rounded-xl border border-base-content/10 bg-base-content/5 p-3"
-                >
-                  <div className="flex items-center gap-2">
-                    <input
-                      className={inputClass}
-                      value={group.title}
-                      maxLength={24}
-                      placeholder="Languages"
-                      onChange={(event) =>
-                        set({
-                          stackGroups: form.stackGroups.map((row, i) =>
-                            i === index
-                              ? { ...row, title: event.target.value }
-                              : row,
-                          ),
-                        })
-                      }
-                    />
-                    <button
-                      type="button"
-                      aria-label="Remove group"
-                      onClick={() =>
-                        set({
-                          stackGroups: form.stackGroups.filter(
-                            (_, i) => i !== index,
-                          ),
-                        })
-                      }
-                      className="rounded-full p-2 text-base-content/40 transition-colors hover:text-base-content"
-                    >
-                      <FaTimes className="h-3 w-3" />
-                    </button>
-                  </div>
-                  <textarea
-                    className={`${inputClass} mt-2 min-h-[4rem] resize-y`}
-                    value={group.items}
-                    placeholder="TypeScript, Python"
-                    onChange={(event) =>
-                      set({
-                        stackGroups: form.stackGroups.map((row, i) =>
-                          i === index
-                            ? { ...row, items: event.target.value }
-                            : row,
-                        ),
-                      })
-                    }
-                  />
-                </div>
-              ))}
-              {form.stackGroups.length < 5 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    set({
-                      stackGroups: [
-                        ...form.stackGroups,
-                        { title: '', items: '' },
-                      ],
-                    })
-                  }
-                  className="justify-self-start rounded-full bg-base-content/5 px-3 py-1.5 text-xs text-base-content/60 transition-colors hover:text-base-content"
-                >
-                  + Add group
-                </button>
-              )}
-            </div>
-          </div>
-          <label className="block">
-            <span className={labelClass}>
-              Plain list (used when there are no groups)
-            </span>
-            <textarea
-              className={`${inputClass} min-h-[6rem] resize-y`}
-              value={form.stack}
-              placeholder="TypeScript, React, Node.js, Python"
-              onChange={(event) => set({ stack: event.target.value })}
+            <StackGroups
+              groups={form.stackGroups}
+              onChange={(stackGroups) => set({ stackGroups })}
             />
-          </label>
+          </div>
+          {!form.stackGroups.length && (
+            <label className="block">
+              <span className={labelClass}>
+                Plain list (used when there are no groups)
+              </span>
+              <textarea
+                className={`${inputClass} min-h-[6rem] resize-y`}
+                value={form.stack}
+                placeholder="TypeScript, React, Node.js, Python"
+                onChange={(event) => set({ stack: event.target.value })}
+              />
+            </label>
+          )}
         </Popup>
       )}
 

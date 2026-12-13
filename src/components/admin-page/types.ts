@@ -24,8 +24,8 @@ export interface FormState {
   /** Hero chips and About rows, each with its own icon. */
   chips: ReadmeCardItem[];
   about: ReadmeCardItem[];
-  /** Stack groups; the items of each group are comma separated. */
-  stackGroups: Array<{ title: string; items: string }>;
+  /** Stack groups, one row per technology. */
+  stackGroups: Array<{ title: string; items: string[] }>;
   /** The links card entries, set here instead of on the Socials page. */
   links: ReadmeLinkItem[];
   /** The buttons card entries; empty falls back to the Socials website. */
