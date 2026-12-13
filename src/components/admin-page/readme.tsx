@@ -14,6 +14,7 @@ import {
 import { FaGithub, FaPen, FaPlus, FaTimes, FaTrash } from 'react-icons/fa';
 import type { ReadmeBlock, ReadmeLinkItem } from '../../interfaces/admin';
 import type { AdminPageProps } from './types';
+import { ColorPicker } from './color-picker';
 import { IconPicker } from './icon-picker';
 import { ButtonRows, ItemRows, LinkRows } from './rows';
 import { DragGrip, SortableRows } from './sortable';
@@ -992,35 +993,12 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             <div>
               <span className={labelClass}>Seed colour</span>
               <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="color"
-                  aria-label="Seed colour"
+                <ColorPicker
                   value={HEX.test(form.seed) ? form.seed : DEFAULTS.seed}
-                  onChange={(event) => set({ seed: event.target.value })}
-                  className="h-9 w-11 flex-shrink-0 rounded-lg border border-base-content/10 bg-transparent p-0.5"
+                  onChange={(seed) => set({ seed })}
+                  label="seed colour"
+                  swatches={SEEDS}
                 />
-                <input
-                  className={`${inputClass} max-w-[9rem]`}
-                  value={form.seed}
-                  placeholder={DEFAULTS.seed}
-                  maxLength={7}
-                  spellCheck={false}
-                  onChange={(event) => set({ seed: event.target.value })}
-                />
-                {SEEDS.map((seed) => (
-                  <button
-                    key={seed}
-                    type="button"
-                    aria-label={`Use ${seed}`}
-                    onClick={() => set({ seed })}
-                    style={{ background: seed }}
-                    className={`h-6 w-6 rounded-full border ${
-                      form.seed.toLowerCase() === seed
-                        ? 'border-base-content/70'
-                        : 'border-base-content/15'
-                    }`}
-                  />
-                ))}
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <button
