@@ -1058,12 +1058,6 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                 checked={form.iconFill}
                 onChange={(iconFill) => set({ iconFill })}
               />
-              <Toggle
-                label="Stats section"
-                hint="Stars, contributions, a 21-day calendar and the language bar."
-                checked={form.showStats}
-                onChange={(showStats) => set({ showStats })}
-              />
             </div>
 
             <SaveRow

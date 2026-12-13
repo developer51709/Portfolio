@@ -1,11 +1,7 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type PointerEvent as ReactPointerEvent,
-  type ReactNode,
-} from 'react';
+import { useRef } from 'react';
 import { FaGripVertical } from 'react-icons/fa';
+import { Reorder, useDragControls, useReducedMotion } from 'motion/react';
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 
 export interface DragHandleProps {
   onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
@@ -17,25 +13,20 @@ export interface DragHandleProps {
 const HANDLE_CLASS =
   'flex h-10 w-8 flex-shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-base-content/30 transition-colors hover:bg-base-content/5 hover:text-base-content/70 active:cursor-grabbing active:text-base-content';
 
-/** The scroll box a drag should push, e.g. the body of the open popup. */
-function scrollParent(node: HTMLElement | null): HTMLElement | null {
-  let current = node?.parentElement ?? null;
-  while (current) {
-    const style = getComputedStyle(current);
-    const scrolls = /(auto|scroll)/.test(style.overflowY);
-    if (scrolls && current.scrollHeight > current.clientHeight + 1) {
-      return current;
-    }
-    current = current.parentElement;
-  }
-  return null;
-}
+/** The spring the Expressive Profile editor uses for its reorder list. */
+const SPRING = {
+  type: 'spring' as const,
+  stiffness: 520,
+  damping: 32,
+  mass: 0.9,
+};
 
 /**
- * A list you can reorder by dragging the grip. Pointer events cover mouse,
- * touch and pen. The row under the finger swaps with the next one only when
- * the finger passes its middle, so a drag moves one row at a time, and the
- * popup scrolls by itself near the top or bottom edge.
+ * A list you can reorder by dragging the grip, built on motion's Reorder.
+ *
+ * The list animates like the Expressive Profile editor: the row you drag lifts
+ * and follows the pointer, and the rows around it spring into their new places
+ * while you move, so the order swaps smoothly instead of jumping.
  */
 export const SortableRows = <T,>({
   items,
@@ -48,131 +39,75 @@ export const SortableRows = <T,>({
   children: (item: T, index: number, handle: DragHandleProps) => ReactNode;
   className?: string;
 }) => {
-  const listRef = useRef<HTMLDivElement>(null);
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
-  const stopRef = useRef<(() => void) | null>(null);
-  const [dragging, setDragging] = useState<number | null>(null);
-
-  useEffect(() => () => stopRef.current?.(), []);
-
-  const move = (from: number, to: number) => {
-    const next = [...itemsRef.current];
-    const [item] = next.splice(from, 1);
-    if (item === undefined) return;
-    next.splice(to, 0, item);
-    itemsRef.current = next;
-    onChange(next);
+  // Stable keys per row, so layout animation follows a row across moves.
+  const keys = useRef(new WeakMap<object, string>());
+  const keyFor = (item: T, index: number) => {
+    if (typeof item !== 'object' || item === null) return String(item);
+    const known = keys.current.get(item);
+    if (known) return known;
+    const next = `${index}-${Math.random().toString(36).slice(2)}`;
+    keys.current.set(item, next);
+    return next;
   };
-
-  const start = (index: number) => (event: ReactPointerEvent<HTMLElement>) => {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    event.preventDefault();
-    stopRef.current?.();
-    // Keep receiving the pointer even when it leaves the handle.
-    try {
-      event.currentTarget.setPointerCapture(event.pointerId);
-    } catch {
-      // A pointer from an older gesture is already gone; the window listeners
-      // still end the drag.
-    }
-
-    let current = index;
-    let pointerY = event.clientY;
-    let frame = 0;
-    const list = listRef.current;
-    const scroller = scrollParent(list);
-    const previousSelect = document.body.style.userSelect;
-    document.body.style.userSelect = 'none';
-    setDragging(current);
-
-    const rows = () =>
-      Array.from(list?.querySelectorAll<HTMLElement>('[data-sort-row]') ?? []);
-
-    const step = () => {
-      frame = 0;
-      const all = rows();
-      const row = all[current];
-      if (row) {
-        const rect = row.getBoundingClientRect();
-        if (pointerY > rect.bottom) {
-          const next = all[current + 1];
-          const box = next?.getBoundingClientRect();
-          if (box && pointerY > box.top + box.height / 2) {
-            move(current, current + 1);
-            current += 1;
-            setDragging(current);
-          }
-        } else if (pointerY < rect.top) {
-          const previous = all[current - 1];
-          const box = previous?.getBoundingClientRect();
-          if (box && pointerY < box.top + box.height / 2) {
-            move(current, current - 1);
-            current -= 1;
-            setDragging(current);
-          }
-        }
-      }
-
-      // Near an edge, scroll the popup a little every frame.
-      if (scroller) {
-        const box = scroller.getBoundingClientRect();
-        if (pointerY < box.top + 56) scroller.scrollTop -= 10;
-        else if (pointerY > box.bottom - 56) scroller.scrollTop += 10;
-      }
-
-      frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-
-    const onMove = (moveEvent: PointerEvent) => {
-      pointerY = moveEvent.clientY;
-    };
-
-    const onEnd = () => {
-      cancelAnimationFrame(frame);
-      document.body.style.userSelect = previousSelect;
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onEnd);
-      window.removeEventListener('pointercancel', onEnd);
-      window.removeEventListener('blur', onEnd);
-      setDragging(null);
-      stopRef.current = null;
-    };
-
-    stopRef.current = onEnd;
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onEnd);
-    window.addEventListener('pointercancel', onEnd);
-    // A drag must not survive the tab losing focus.
-    window.addEventListener('blur', onEnd);
-  };
-
-  const handle = (index: number): DragHandleProps => ({
-    onPointerDown: start(index),
-    className: HANDLE_CLASS,
-    title: 'Drag to reorder',
-    'aria-label': 'Drag to reorder',
-  });
 
   return (
-    <div ref={listRef} className={className}>
+    <Reorder.Group
+      as="div"
+      axis="y"
+      values={items}
+      onReorder={onChange}
+      className={className}
+    >
       {items.map((item, index) => (
-        <div
-          key={index}
-          data-sort-row
-          className={`transition-transform duration-150 ease-out ${
-            dragging === index
-              ? 'relative z-10 scale-[1.02] drop-shadow-xl'
-              : dragging === null
-                ? ''
-                : 'opacity-80'
-          }`}
-        >
-          {children(item, index, handle(index))}
-        </div>
+        <SortRow key={keyFor(item, index)} item={item} index={index}>
+          {children}
+        </SortRow>
       ))}
-    </div>
+    </Reorder.Group>
+  );
+};
+
+const SortRow = <T,>({
+  item,
+  index,
+  children,
+}: {
+  item: T;
+  index: number;
+  children: (item: T, index: number, handle: DragHandleProps) => ReactNode;
+}) => {
+  const controls = useDragControls();
+  const reduceMotion = useReducedMotion();
+
+  return (
+    <Reorder.Item
+      as="div"
+      value={item}
+      dragListener={false}
+      dragControls={controls}
+      dragElastic={0.03}
+      dragMomentum={false}
+      transition={reduceMotion ? { duration: 0 } : SPRING}
+      whileDrag={{
+        scale: 1.03,
+        zIndex: 20,
+        boxShadow: '0 18px 40px rgba(0, 0, 0, 0.35)',
+      }}
+      className="relative"
+      onDragStart={() => {
+        document.body.style.userSelect = 'none';
+      }}
+      onDragEnd={() => {
+        document.body.style.userSelect = '';
+      }}
+    >
+      {children(item, index, {
+        onPointerDown: (event) => controls.start(event),
+        className: HANDLE_CLASS,
+        title: 'Drag to reorder',
+        'aria-label': 'Drag to reorder',
+      })}
+    </Reorder.Item>
   );
 };
 
