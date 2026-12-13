@@ -89,11 +89,11 @@ export function mix(a: string, b: string, t: number): string {
 }
 
 // Shapes
-const SHAPE_PARAMS: Record<ShapeName, [number, number, number]> = {
+const SHAPE_PARAMS: Record<ShapeName, [number, number, number, number?]> = {
   cookie: [9, 0.07, 1],
   cookie12: [12, 0.05, 1],
   clover: [4, 0.2, 1],
-  sunny: [8, 0.1, 2.2],
+  sunny: [8, 0.1, 2.2, 0.12],
   flower: [8, 0.16, 1],
   pill: [2, 0, 1],
   soft: [4, 0.05, 0.6],
@@ -103,24 +103,63 @@ const SHAPE_PARAMS: Record<ShapeName, [number, number, number]> = {
 export const SHAPE_NAMES = Object.keys(SHAPE_PARAMS) as ShapeName[];
 const STEPS = 180;
 
+/**
+ * A signed power curve, `sign(c) * |c| ** (1 / sharp)`.
+ *
+ * The plain form turns vertical at `c = 0`, which leaves a pinched notch where
+ * the lobes meet. A small floor (`round`) on the base keeps the slope finite,
+ * so the notch stays curved and the outline reads as smooth. Only shapes that
+ * pass a `round` value change; the rest keep the sharp form.
+ */
+function wave(c: number, sharp: number, round = 0): number {
+  if (sharp <= 1 || round === 0) {
+    return Math.sign(c) * Math.abs(c) ** (1 / sharp);
+  }
+  const scaled = c * (Math.abs(c) + round) ** (1 / sharp - 1);
+  return scaled / (1 + round) ** (1 / sharp - 1);
+}
+
 function radii(kind: ShapeName): number[] {
-  const [n, a, sharp] = SHAPE_PARAMS[kind] ?? SHAPE_PARAMS.cookie;
+  const [n, a, sharp, round] = SHAPE_PARAMS[kind] ?? SHAPE_PARAMS.cookie;
   const out: number[] = [];
   for (let i = 0; i < STEPS; i += 1) {
     const t = (2 * Math.PI * i) / STEPS;
-    const c = Math.cos(n * t);
-    const wave = Math.sign(c) * Math.abs(c) ** (1 / sharp);
-    out.push(1 - a + a * wave);
+    out.push(1 - a + a * wave(Math.cos(n * t), sharp, round));
   }
   return out;
+}
+
+/** A closed path through every point, with a smooth curve on each edge. */
+function smoothPath(points: readonly (readonly [number, number])[]): string {
+  const n = points.length;
+  const at = (i: number) => points[(i + n) % n]!;
+  const [firstX, firstY] = at(0);
+  const parts = [`M${firstX.toFixed(1)} ${firstY.toFixed(1)}`];
+
+  for (let i = 0; i < n; i += 1) {
+    const [x0, y0] = at(i - 1);
+    const [x1, y1] = at(i);
+    const [x2, y2] = at(i + 1);
+    const [x3, y3] = at(i + 2);
+    const c1x = x1 + (x2 - x0) / 6;
+    const c1y = y1 + (y2 - y0) / 6;
+    const c2x = x2 - (x3 - x1) / 6;
+    const c2y = y2 - (y3 - y1) / 6;
+    parts.push(
+      `C${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+    );
+  }
+
+  parts.push('Z');
+  return parts.join(' ');
 }
 
 function radiiPath(rs: number[], cx: number, cy: number, r: number): string {
   const points = rs.map((k, i) => {
     const t = (2 * Math.PI * i) / rs.length - Math.PI / 2;
-    return `${(cx + r * k * Math.cos(t)).toFixed(1)} ${(cy + r * k * Math.sin(t)).toFixed(1)}`;
+    return [cx + r * k * Math.cos(t), cy + r * k * Math.sin(t)] as const;
   });
-  return `M${points.join(' L')} Z`;
+  return smoothPath(points);
 }
 
 export function shape(
