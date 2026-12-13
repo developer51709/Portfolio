@@ -11,6 +11,10 @@
   --color-base-300: #060609;
   --color-base-content: #e7e7ec;
 
+  /* Opaque surfaces for the editor's reorder cards and rows. */
+  --color-card: #131318;
+  --color-row: #1d1d23;
+
   --color-primary: #4f7cff;
   --color-primary-content: #ffffff;
   --color-secondary: #22c55e;

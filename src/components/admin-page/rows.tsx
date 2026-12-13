@@ -27,7 +27,7 @@ const Row = ({
   onRemove: () => void;
   removeLabel: string;
 }) => (
-  <div className="flex items-start gap-1 rounded-[20px] bg-base-content/[0.06] p-1">
+  <div className="flex items-start gap-1 rounded-[20px] bg-row p-1">
     <button type="button" {...handle}>
       <DragGrip />
     </button>

@@ -327,10 +327,7 @@ const StackGroups = ({
   return (
     <div className="grid gap-3">
       {groups.map((group, gi) => (
-        <div
-          key={gi}
-          className="grid gap-2.5 rounded-3xl bg-base-content/5 p-3"
-        >
+        <div key={gi} className="grid gap-2.5 rounded-3xl bg-card p-3">
           <div className="flex items-center gap-2">
             <input
               className={inputClass}
@@ -354,7 +351,7 @@ const StackGroups = ({
             className="grid gap-1.5"
           >
             {(item, ii, handle) => (
-              <div className="flex items-center gap-1 rounded-[20px] bg-base-content/[0.06] p-1">
+              <div className="flex items-center gap-1 rounded-[20px] bg-row p-1">
                 <button type="button" {...handle}>
                   <DragGrip />
                 </button>

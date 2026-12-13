@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { FaGripVertical } from 'react-icons/fa';
 import { Reorder, useDragControls, useReducedMotion } from 'motion/react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
@@ -8,29 +8,6 @@ export interface DragHandleProps {
   className: string;
   title: string;
   'aria-label': string;
-}
-
-/**
- * The backgrounds behind a row, nearest first, as stacked gradient layers.
- * A row sits on the popup, or on a group card, or deeper, and each of those
- * paints its own colour. Copying every layer keeps the dragged row the exact
- * shade it had at rest instead of guessing one surface colour.
- */
-function backdropLayers(node: HTMLElement | null): string {
-  const layers: string[] = [];
-  let current = node?.parentElement ?? null;
-  while (current && current !== document.body) {
-    const paint = getComputedStyle(current).backgroundColor;
-    if (
-      paint &&
-      paint !== 'transparent' &&
-      !/rgba?\([^)]*,\s*0\)$/.test(paint)
-    ) {
-      layers.push(`linear-gradient(${paint}, ${paint})`);
-    }
-    current = current.parentElement;
-  }
-  return layers.join(', ');
 }
 
 const HANDLE_CLASS =
@@ -101,13 +78,9 @@ const SortRow = <T,>({
 }) => {
   const controls = useDragControls();
   const reduceMotion = useReducedMotion();
-  const itemRef = useRef<HTMLDivElement>(null);
-  const [dragging, setDragging] = useState(false);
-  const [backdrop, setBackdrop] = useState('');
 
   return (
     <Reorder.Item
-      ref={itemRef}
       as="div"
       value={item}
       dragListener={false}
@@ -116,16 +89,12 @@ const SortRow = <T,>({
       dragMomentum={false}
       transition={reduceMotion ? { duration: 0 } : SPRING}
       whileDrag={{ scale: 1.03, zIndex: 20 }}
-      className={`relative ${dragging ? 'rounded-[20px]' : ''}`}
-      style={dragging ? { backgroundImage: backdrop } : undefined}
+      className="relative"
       onDragStart={() => {
         document.body.style.userSelect = 'none';
-        setBackdrop(backdropLayers(itemRef.current));
-        setDragging(true);
       }}
       onDragEnd={() => {
         document.body.style.userSelect = '';
-        setDragging(false);
       }}
     >
       {children(item, index, {
