@@ -13,9 +13,11 @@ import { ButtonRows, ItemRows, LinkRows } from './rows';
 import { DragGrip, SortableRows } from './sortable';
 import {
   Field,
+  Group,
   SaveRow,
   Section,
   Segmented,
+  ShapePicker,
   Sheet,
   Toggle,
   bouncy,
@@ -73,17 +75,6 @@ const SCHEMES = [
   { id: 'expressive', label: 'Expressive' },
   { id: 'fidelity', label: 'Fidelity' },
   { id: 'monochrome', label: 'Mono' },
-] as const;
-
-const SHAPES = [
-  { id: 'cookie', label: 'Cookie' },
-  { id: 'cookie12', label: 'Cookie 12' },
-  { id: 'clover', label: 'Clover' },
-  { id: 'sunny', label: 'Sunny' },
-  { id: 'flower', label: 'Flower' },
-  { id: 'pill', label: 'Pill' },
-  { id: 'soft', label: 'Soft' },
-  { id: 'gem', label: 'Gem' },
 ] as const;
 
 /** Readable names for the project icons the server accepts. */
@@ -198,16 +189,14 @@ const EditableCard = ({
 /** Modal panel: one card's settings at a time. */
 const Popup = ({
   title,
-  description,
   onClose,
   children,
 }: {
   title: string;
-  description: string;
   onClose: () => void;
   children: ReactNode;
 }) => (
-  <Sheet title={title} description={description} onClose={onClose}>
+  <Sheet title={title} onClose={onClose}>
     {children}
   </Sheet>
 );
@@ -981,11 +970,7 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
       </form>
 
       {editing?.kind === 'hero' && (
-        <Popup
-          title="Hero card"
-          description="The greeting, subtitle, chips and avatar shape of the first card."
-          onClose={() => setEditing(null)}
-        >
+        <Popup title="Hero card" onClose={() => setEditing(null)}>
           <Field
             label="Greeting"
             value={form.greeting}
@@ -1004,127 +989,95 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             label="Subtitle"
             value={form.subtitle}
             maxLength={140}
+            multiline
             placeholder="I build interfaces and small useful tools."
             onChange={(subtitle) => set({ subtitle })}
           />
           <Toggle
-            label="Typing subtitle"
-            hint="Types the subtitle out, then blinks. Needs animations on."
+            label="Typing animation"
             checked={form.typing}
             onChange={(typing) => set({ typing })}
           />
-          <div>
-            <span className={labelClass}>Chips</span>
+          <Group title="Avatar shape">
+            <ShapePicker
+              value={form.avatarShape}
+              onChange={(avatarShape) =>
+                set({
+                  avatarShape:
+                    avatarShape as AdminPageProps['form']['avatarShape'],
+                })
+              }
+            />
+          </Group>
+          <Group title="Chips">
             <ItemRows
               items={form.chips}
               max={3}
               placeholder="Earth"
               onChange={(chips) => set({ chips })}
             />
-          </div>
-          <div>
-            <span className={labelClass}>Avatar shape</span>
-            <div className="flex flex-wrap gap-1.5">
-              {SHAPES.map((shape) => (
-                <Pill
-                  key={shape.id}
-                  active={form.avatarShape === shape.id}
-                  onClick={() => set({ avatarShape: shape.id })}
-                >
-                  {shape.label}
-                </Pill>
-              ))}
-            </div>
-          </div>
+          </Group>
         </Popup>
       )}
 
       {editing?.kind === 'about' && (
-        <Popup
-          title="About card"
-          description="The title and the rows of the about card."
-          onClose={() => setEditing(null)}
-        >
-          <label className="block">
-            <span className={labelClass}>Title</span>
-            <input
-              className={inputClass}
-              value={form.aboutTitle}
-              maxLength={40}
-              placeholder="About me"
-              onChange={(event) => set({ aboutTitle: event.target.value })}
-            />
-          </label>
-          <div>
-            <span className={labelClass}>Rows</span>
+        <Popup title="About card" onClose={() => setEditing(null)}>
+          <Field
+            label="Title"
+            value={form.aboutTitle}
+            maxLength={40}
+            placeholder="About me"
+            onChange={(aboutTitle) => set({ aboutTitle })}
+          />
+          <Group title="Rows">
             <ItemRows
               items={form.about}
               max={8}
               placeholder="Full-stack developer"
               onChange={(about) => set({ about })}
             />
-          </div>
+          </Group>
         </Popup>
       )}
 
       {editing?.kind === 'stack' && (
-        <Popup
-          title="Stack card"
-          description="The title and the chips of the stack card."
-          onClose={() => setEditing(null)}
-        >
-          <label className="block">
-            <span className={labelClass}>Title</span>
-            <input
-              className={inputClass}
-              value={form.stackTitle}
-              maxLength={40}
-              placeholder="Tech stack"
-              onChange={(event) => set({ stackTitle: event.target.value })}
-            />
-          </label>
-          <div>
-            <span className={labelClass}>Groups</span>
+        <Popup title="Stack card" onClose={() => setEditing(null)}>
+          <Field
+            label="Title"
+            value={form.stackTitle}
+            maxLength={40}
+            placeholder="Tech stack"
+            onChange={(stackTitle) => set({ stackTitle })}
+          />
+          <Group title="Groups">
             <StackGroups
               groups={form.stackGroups}
               onChange={(stackGroups) => set({ stackGroups })}
             />
-          </div>
+          </Group>
           {!form.stackGroups.length && (
-            <label className="block">
-              <span className={labelClass}>
-                Plain list (used when there are no groups)
-              </span>
-              <textarea
-                className={`${inputClass} min-h-[6rem] resize-y`}
-                value={form.stack}
-                placeholder="TypeScript, React, Node.js, Python"
-                onChange={(event) => set({ stack: event.target.value })}
-              />
-            </label>
+            <Field
+              label="Plain list (used when there are no groups)"
+              value={form.stack}
+              multiline
+              placeholder="TypeScript, React, Node.js, Python"
+              onChange={(stack) => set({ stack })}
+            />
           )}
         </Popup>
       )}
 
       {editing?.kind === 'stats' && (
-        <Popup
-          title="Activity card"
-          description="The title, the four tile labels and the language bar."
-          onClose={() => setEditing(null)}
-        >
-          <label className="block">
-            <span className={labelClass}>Title</span>
-            <input
-              className={inputClass}
-              value={form.statsTitle}
-              maxLength={40}
-              placeholder="GitHub activity"
-              onChange={(event) => set({ statsTitle: event.target.value })}
-            />
-          </label>
-          <div>
-            <span className={labelClass}>Tile labels</span>
-            <div className="grid gap-2 sm:grid-cols-2">
+        <Popup title="Activity card" onClose={() => setEditing(null)}>
+          <Field
+            label="Title"
+            value={form.statsTitle}
+            maxLength={40}
+            placeholder="GitHub activity"
+            onChange={(statsTitle) => set({ statsTitle })}
+          />
+          <Group title="Tile labels">
+            <div className="grid grid-cols-2 gap-2">
               {(
                 [
                   ['statsStars', 'Stars earned'],
@@ -1139,14 +1092,14 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                   value={form[key]}
                   maxLength={24}
                   placeholder={placeholder}
+                  aria-label={placeholder}
                   onChange={(event) => set({ [key]: event.target.value })}
                 />
               ))}
             </div>
-          </div>
+          </Group>
           <Toggle
             label="Language bar"
-            hint="Show the share of each language across your repositories."
             checked={form.showLanguages}
             onChange={(showLanguages) => set({ showLanguages })}
           />
@@ -1154,71 +1107,46 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
       )}
 
       {editing?.kind === 'streak' && (
-        <Popup
-          title="Streak card"
-          description="The title and the two tile labels."
-          onClose={() => setEditing(null)}
-        >
-          <label className="block">
-            <span className={labelClass}>Title</span>
-            <input
-              className={inputClass}
-              value={form.streakTitle}
-              maxLength={40}
-              placeholder="Streak"
-              onChange={(event) => set({ streakTitle: event.target.value })}
+        <Popup title="Streak card" onClose={() => setEditing(null)}>
+          <Field
+            label="Title"
+            value={form.streakTitle}
+            maxLength={40}
+            placeholder="Streak"
+            onChange={(streakTitle) => set({ streakTitle })}
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <Field
+              label="Current"
+              value={form.streakCurrent}
+              maxLength={24}
+              placeholder="Current streak"
+              onChange={(streakCurrent) => set({ streakCurrent })}
             />
-          </label>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <label className="block">
-              <span className={labelClass}>Current</span>
-              <input
-                className={inputClass}
-                value={form.streakCurrent}
-                maxLength={24}
-                placeholder="Current streak"
-                onChange={(event) => set({ streakCurrent: event.target.value })}
-              />
-            </label>
-            <label className="block">
-              <span className={labelClass}>Longest</span>
-              <input
-                className={inputClass}
-                value={form.streakLongest}
-                maxLength={24}
-                placeholder="Longest this year"
-                onChange={(event) => set({ streakLongest: event.target.value })}
-              />
-            </label>
+            <Field
+              label="Longest"
+              value={form.streakLongest}
+              maxLength={24}
+              placeholder="Longest this year"
+              onChange={(streakLongest) => set({ streakLongest })}
+            />
           </div>
         </Popup>
       )}
 
       {editing?.kind === 'socials' && (
-        <Popup
-          title="Links card"
-          description="The card under the hero. Add each link here; the Socials page fills the card only when this list is empty."
-          onClose={() => setEditing(null)}
-        >
-          <div>
-            <span className={labelClass}>Look</span>
-            <div className="flex flex-wrap gap-1.5">
-              <Pill
-                active={form.socialsVariant === 'chip'}
-                onClick={() => set({ socialsVariant: 'chip' })}
-              >
-                Icon and name
-              </Pill>
-              <Pill
-                active={form.socialsVariant === 'icon'}
-                onClick={() => set({ socialsVariant: 'icon' })}
-              >
-                Icon only
-              </Pill>
-            </div>
-          </div>
-          <div>
-            <span className={labelClass}>Fill</span>
+        <Popup title="Links card" onClose={() => setEditing(null)}>
+          <Group title="Look">
+            <Segmented
+              value={form.socialsVariant}
+              onChange={(socialsVariant) => set({ socialsVariant })}
+              options={[
+                { value: 'chip', label: 'Icon and name' },
+                { value: 'icon', label: 'Icon only' },
+              ]}
+            />
+          </Group>
+          <Group title="Fill">
             <div className="flex flex-wrap gap-1.5">
               {(
                 [
@@ -1237,23 +1165,14 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                 </Pill>
               ))}
             </div>
-          </div>
-          <div>
-            <span className={labelClass}>Shape (icon only)</span>
-            <div className="flex flex-wrap gap-1.5">
-              {SHAPES.map((shape) => (
-                <Pill
-                  key={shape.id}
-                  active={form.socialsShape === shape.id}
-                  onClick={() => set({ socialsShape: shape.id })}
-                >
-                  {shape.label}
-                </Pill>
-              ))}
-            </div>
-          </div>
-          <div>
-            <span className={labelClass}>Links</span>
+          </Group>
+          <Group title="Shape (icon only)">
+            <ShapePicker
+              value={form.socialsShape}
+              onChange={(socialsShape) => set({ socialsShape })}
+            />
+          </Group>
+          <Group title="Links">
             <LinkRows
               items={form.links}
               max={8}
@@ -1263,15 +1182,14 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
               <button
                 type="button"
                 onClick={() => set({ links: [...meta.socialLinks] })}
-                className="mt-2 h-9 rounded-full bg-field px-3.5 text-xs text-base-content/70 transition-colors hover:text-base-content"
+                className="h-9 justify-self-start rounded-full bg-field px-3.5 text-xs text-base-content/70 transition-colors hover:text-base-content"
               >
                 Import {meta.socialLinks.length} links from Socials
               </button>
             )}
-          </div>
+          </Group>
           <Toggle
             label="Card background"
-            hint="Draw the links inside one card. Off gives loose chips."
             checked={form.socialsCard}
             onChange={(socialsCard) => set({ socialsCard })}
           />
@@ -1279,19 +1197,14 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
       )}
 
       {editing?.kind === 'buttons' && (
-        <Popup
-          title="Buttons card"
-          description="Each button has an icon, a label, a URL and a filled or tonal style. In the README every button keeps its own link."
-          onClose={() => setEditing(null)}
-        >
-          <div>
-            <span className={labelClass}>Buttons</span>
+        <Popup title="Buttons card" onClose={() => setEditing(null)}>
+          <Group title="Buttons">
             <ButtonRows
               items={form.buttons}
               max={4}
               onChange={(buttons) => set({ buttons })}
             />
-          </div>
+          </Group>
           {!form.buttons.length && (
             <div className="grid gap-2">
               <p className="text-[11px] leading-relaxed text-base-content/40">
@@ -1322,7 +1235,6 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
           )}
           <Toggle
             label="Card background"
-            hint="Draw the buttons inside one card. Off gives free buttons."
             checked={form.buttonsCard}
             onChange={(buttonsCard) => set({ buttonsCard })}
           />
@@ -1332,11 +1244,12 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
       {editing?.kind === 'project' && activeProject && (
         <Popup
           title={`Project card ${editing.index + 1}`}
-          description="Pick the repository, the icon and the shape behind the icon."
           onClose={() => setEditing(null)}
         >
-          <label className="block">
-            <span className={labelClass}>Repository</span>
+          <label className="grid gap-1.5">
+            <span className="px-1 text-[13px] font-semibold text-base-content/65">
+              Repository
+            </span>
             <select
               className={inputClass}
               value={activeProject.repo}
@@ -1356,8 +1269,7 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
               ) : null}
             </select>
           </label>
-          <div>
-            <span className={labelClass}>Icon</span>
+          <Group title="Icon">
             <div className="flex items-center gap-2">
               <IconPicker
                 value={activeProject.icon}
@@ -1370,27 +1282,14 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                   : 'Auto (from the language)'}
               </span>
             </div>
-          </div>
-          <div>
-            <span className={labelClass}>Shape behind the icon</span>
-            <div className="flex flex-wrap gap-1.5">
-              <Pill
-                active={!activeProject.shape}
-                onClick={() => setProject(editing.index, { shape: '' })}
-              >
-                Auto
-              </Pill>
-              {SHAPES.map((shape) => (
-                <Pill
-                  key={shape.id}
-                  active={activeProject.shape === shape.id}
-                  onClick={() => setProject(editing.index, { shape: shape.id })}
-                >
-                  {shape.label}
-                </Pill>
-              ))}
-            </div>
-          </div>
+          </Group>
+          <Group title="Shape behind the icon">
+            <ShapePicker
+              value={activeProject.shape}
+              allowAuto
+              onChange={(shape) => setProject(editing.index, { shape })}
+            />
+          </Group>
         </Popup>
       )}
     </div>

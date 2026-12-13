@@ -1,6 +1,7 @@
 import { ReactNode, useCallback, useEffect, useId, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { FaTimes } from 'react-icons/fa';
+import { FaCheck, FaTimes } from 'react-icons/fa';
+import { radiiPath, shapeRadii, type ShapeName } from '../../utils/shapes';
 
 /** The spring the Expressive Profile editor uses for its motion. */
 export const spring = {
@@ -16,7 +17,7 @@ export const bouncy = {
 };
 
 export const inputClass =
-  'w-full rounded-[18px] border-0 bg-field px-4 py-3 text-sm text-base-content placeholder:text-base-content/30 transition-[border-radius,box-shadow] duration-200 focus:rounded-[22px] focus:outline-none focus:ring-2 focus:ring-primary/70';
+  'w-full rounded-[14px] border-0 bg-field px-3.5 py-3 text-[15px] text-base-content placeholder:text-base-content/30 transition-[border-radius,box-shadow] duration-200 focus:rounded-[18px] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary';
 
 export const labelClass =
   'block px-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-base-content/40 mb-1.5';
@@ -249,6 +250,7 @@ export const Field = ({
   maxLength,
   inputMode,
   counter,
+  multiline,
 }: {
   label: string;
   hint?: string;
@@ -258,10 +260,11 @@ export const Field = ({
   maxLength?: number;
   inputMode?: 'text' | 'numeric';
   counter?: boolean;
+  multiline?: boolean;
 }) => (
-  <label className="block">
-    <span className="mb-1.5 flex items-baseline justify-between gap-2 px-1">
-      <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
+  <label className="grid gap-1.5">
+    <span className="flex items-baseline justify-between gap-2 px-1">
+      <span className="text-[13px] font-semibold text-base-content/65">
         {label}
       </span>
       {counter && maxLength ? (
@@ -270,20 +273,128 @@ export const Field = ({
         </span>
       ) : null}
     </span>
-    <input
-      className={inputClass}
-      value={value}
-      placeholder={placeholder}
-      maxLength={maxLength}
-      inputMode={inputMode}
-      onChange={(event) => onChange(event.target.value)}
-    />
+    {multiline ? (
+      <textarea
+        className={`${inputClass} min-h-[4.5rem] resize-none`}
+        rows={2}
+        value={value}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    ) : (
+      <input
+        className={inputClass}
+        value={value}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        inputMode={inputMode}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    )}
     {hint ? (
       <span className="mt-1.5 block px-1 text-[11px] text-base-content/35">
         {hint}
       </span>
     ) : null}
   </label>
+);
+
+/** A group inside a settings sheet: a small heading over its controls. */
+export const Group = ({
+  title,
+  children,
+}: {
+  title?: string;
+  children: ReactNode;
+}) => (
+  <section className="grid gap-3">
+    {title ? (
+      <h3 className="px-1 text-[12px] font-semibold uppercase tracking-[0.08em] text-base-content/45">
+        {title}
+      </h3>
+    ) : null}
+    {children}
+  </section>
+);
+
+/** The avatar shapes, in the order the reference editor shows them. */
+export const SHAPE_OPTIONS: Array<{ id: ShapeName; label: string }> = [
+  { id: 'cookie', label: 'Cookie' },
+  { id: 'cookie12', label: 'Cookie 12' },
+  { id: 'clover', label: 'Clover' },
+  { id: 'sunny', label: 'Sunny' },
+  { id: 'flower', label: 'Flower' },
+  { id: 'pill', label: 'Pill' },
+  { id: 'soft', label: 'Soft' },
+  { id: 'gem', label: 'Gem' },
+];
+
+/** The shape paths never change, so build each one once. */
+const shapePaths = new Map<string, string>();
+const shapePath = (id: string): string => {
+  const known = shapePaths.get(id);
+  if (known) return known;
+  const path = radiiPath(shapeRadii(id as ShapeName));
+  shapePaths.set(id, path);
+  return path;
+};
+
+/** A row of shape tiles that draw the shape itself, not its name. */
+export const ShapePicker = ({
+  value,
+  onChange,
+  allowAuto,
+  autoLabel = 'Auto',
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  allowAuto?: boolean;
+  autoLabel?: string;
+}) => (
+  <div className="flex flex-wrap gap-2">
+    {allowAuto ? (
+      <motion.button
+        type="button"
+        aria-pressed={!value}
+        onClick={() => onChange('')}
+        whileTap={{ scale: 0.94 }}
+        transition={bouncy}
+        className={`h-11 rounded-[14px] px-3.5 text-[13px] font-medium transition-colors ${
+          value
+            ? 'bg-field text-base-content/55 hover:text-base-content'
+            : 'bg-primary-soft text-primary'
+        }`}
+      >
+        {autoLabel}
+      </motion.button>
+    ) : null}
+    {SHAPE_OPTIONS.map((shape) => {
+      const selected = value === shape.id;
+      return (
+        <motion.button
+          key={shape.id}
+          type="button"
+          title={shape.label}
+          aria-label={shape.label}
+          aria-pressed={selected}
+          onClick={() => onChange(shape.id)}
+          whileTap={{ scale: 0.85 }}
+          whileHover={{ scale: 1.06 }}
+          transition={bouncy}
+          className={`grid h-11 w-11 place-items-center rounded-[14px] transition-colors ${
+            selected
+              ? 'bg-primary-soft text-primary'
+              : 'bg-field text-base-content/45 hover:text-base-content/80'
+          }`}
+        >
+          <svg viewBox="0 0 1000 1000" className="h-7 w-7" aria-hidden="true">
+            <path d={shapePath(shape.id)} fill="currentColor" />
+          </svg>
+        </motion.button>
+      );
+    })}
+  </div>
 );
 
 /** An expressive switch row: the whole row is the control. */
@@ -294,7 +405,7 @@ export const Toggle = ({
   onChange,
 }: {
   label: string;
-  hint: string;
+  hint?: string;
   checked: boolean;
   onChange: (value: boolean) => void;
 }) => (
@@ -306,26 +417,36 @@ export const Toggle = ({
     onClick={() => onChange(!checked)}
     whileTap={{ scale: 0.985 }}
     transition={bouncy}
-    className="flex w-full items-start justify-between gap-4 rounded-[20px] bg-field px-4 py-3.5 text-left"
+    className="flex min-h-12 w-full items-center justify-between gap-4 px-1 py-2 text-left"
   >
     <span className="min-w-0">
-      <span className="block text-sm text-base-content/85">{label}</span>
-      <span className="mt-0.5 block text-[11px] leading-relaxed text-base-content/40">
-        {hint}
+      <span className="block text-[15px] font-medium text-base-content">
+        {label}
       </span>
+      {hint ? (
+        <span className="mt-0.5 block text-[11px] leading-relaxed text-base-content/40">
+          {hint}
+        </span>
+      ) : null}
     </span>
     <span
-      className={`relative mt-0.5 h-7 w-12 flex-shrink-0 rounded-full transition-colors duration-200 ${
-        checked ? 'bg-primary' : 'bg-tint-strong'
+      className={`flex h-8 w-[52px] flex-shrink-0 items-center rounded-full px-1 transition-colors duration-200 ${
+        checked
+          ? 'justify-end bg-primary'
+          : 'justify-start bg-field ring-2 ring-inset ring-line'
       }`}
     >
       <motion.span
         layout
         transition={bouncy}
-        className={`absolute top-1 h-5 w-5 rounded-full ${
-          checked ? 'right-1 bg-primary-content' : 'left-1 bg-base-content'
+        className={`grid place-items-center rounded-full ${
+          checked
+            ? 'h-6 w-6 bg-primary-content text-primary'
+            : 'ml-1 h-4 w-4 bg-base-content/35'
         }`}
-      />
+      >
+        {checked ? <FaCheck className="h-3 w-3" /> : null}
+      </motion.span>
     </span>
   </motion.button>
 );
@@ -407,16 +528,12 @@ export const SaveRow = ({
  */
 export const Sheet = ({
   title,
-  description,
   onClose,
   children,
-  doneLabel = 'Done',
 }: {
   title: string;
-  description: string;
   onClose: () => void;
   children: ReactNode;
-  doneLabel?: string;
 }) => {
   const reduce = useReducedMotion();
   const [leaving, setLeaving] = useState(false);
@@ -470,24 +587,16 @@ export const Sheet = ({
         transition={animation}
         className="relative z-10 flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] bg-panel shadow-[0_32px_80px_-32px_rgba(0,0,0,0.7)]  sm:max-h-[85vh] sm:rounded-[28px]"
       >
-        <div className="flex items-start justify-between gap-4 px-5 pb-3 pt-5">
-          <div className="min-w-0">
-            <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.01em] text-base-content">
-              {title}
-            </h2>
-            <p className="mt-1 text-xs leading-relaxed text-base-content/50">
-              {description}
-            </p>
-          </div>
+        <div className="flex items-center justify-between gap-4 py-3.5 pl-6 pr-3">
+          <h2 className="text-2xl font-semibold leading-tight tracking-[-0.01em] text-base-content">
+            {title}
+          </h2>
           <IconButton label="Close" onClick={close}>
             <FaTimes className="h-4 w-4" />
           </IconButton>
         </div>
-        <div className="grid min-h-0 flex-1 gap-5 overflow-y-auto overscroll-contain px-5 pb-5 pt-1">
+        <div className="flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto overscroll-contain px-5 pb-7 pt-2">
           {children}
-        </div>
-        <div className="flex justify-end border-t border-line px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <PrimaryButton onClick={close}>{doneLabel}</PrimaryButton>
         </div>
       </motion.div>
     </div>

@@ -70,7 +70,7 @@ const AddRow = ({
 );
 
 const fieldClass =
-  'w-full min-w-0 rounded-[16px] bg-transparent px-2.5 py-2 text-sm text-base-content placeholder:text-base-content/30 focus:outline-none focus:bg-field';
+  'w-full min-w-0 rounded-[14px] bg-field px-3 py-2 text-sm text-base-content placeholder:text-base-content/30 transition-[border-radius,box-shadow] duration-200 focus:rounded-[18px] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary';
 
 /** Rows of icon and text, with drag, add and remove. */
 export const ItemRows = ({
