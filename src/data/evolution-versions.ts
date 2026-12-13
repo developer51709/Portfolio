@@ -30,18 +30,10 @@ export const EVOLUTION_VERSIONS: EvolutionVersion[] = [
   {
     id: '2026-01',
     date: '6 Jan 2026',
-    label: 'GitProfile',
+    label: 'First profile card',
     commit: '8b010ec · Create index.html, style.css, script.js',
-    note: 'The first build: a plain profile card, one stylesheet and one script.',
+    note: 'The first build: hand-written HTML, one stylesheet and one script.',
     path: 'evolution/2026-01/index.html',
-  },
-  {
-    id: '2026-02',
-    date: '25 Feb 2026',
-    label: 'VOTOX landing',
-    commit: '490f575 · Add a landing page for the VOTOX security bot',
-    note: 'The first dark theme, built for the VOTOX bot page.',
-    path: 'evolution/2026-02/index.html',
   },
   {
     id: '2026-06',
