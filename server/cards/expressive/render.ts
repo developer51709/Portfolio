@@ -947,6 +947,119 @@ export function socialBlock(
   return { body, width: w, height: h };
 }
 
+/** The look of one link on the links card. */
+export interface LinkLook {
+  variant: 'icon' | 'chip';
+  fill: 'tonal' | 'filled' | 'outlined' | 'brand';
+  shape: ShapeName;
+  iconFill?: boolean;
+}
+
+/** Padding, gap and tile size of the card that holds the links. */
+export const LINK_ROW = { pad: 24, gap: 10, height: 56 } as const;
+
+/** Width of one link tile; the card row uses the same number. */
+export function linkWidth(
+  item: SocialLink,
+  variant: LinkLook['variant'],
+): number {
+  return variant === 'icon'
+    ? LINK_ROW.height
+    : 18 + 24 + 10 + textWidth(item.label, 16, 600) + 20;
+}
+
+/** One link at 0,0: a chip with its name, or only the icon. */
+export function linkTile(
+  item: SocialLink,
+  p: Palette,
+  look: LinkLook,
+): Drawing {
+  const h = LINK_ROW.height;
+  const brand = item.icon.startsWith('brand:') ? item.icon.slice(6) : '';
+  const w = linkWidth(item, look.variant);
+  const [bg, fg] =
+    look.fill === 'filled'
+      ? [p.primary, p.onPrimary]
+      : look.fill === 'outlined'
+        ? ['none', p.onSurface]
+        : [p.secondaryContainer, p.onSecondaryContainer];
+  const stroke =
+    look.fill === 'outlined'
+      ? ` stroke="${p.outlineVariant}" stroke-width="1.5"`
+      : '';
+  const body =
+    look.variant === 'icon'
+      ? `<path d="${shape(look.shape, w / 2, h / 2, w / 2)}" fill="${look.fill === 'brand' && brand ? '#ffffff' : bg}"${stroke}/>` +
+        icon(item.icon, w / 2 - 12, h / 2 - 12, 24, fg, look.iconFill)
+      : `<rect width="${w.toFixed(1)}" height="${h}" rx="${h / 2}" fill="${bg}"${stroke}/>` +
+        icon(item.icon, 18, 16, 24, fg, look.iconFill) +
+        txt(52, 35, item.label, 16, fg, { weight: 600 });
+  return { body, width: w, height: h };
+}
+
+export interface LinkRowLayout {
+  /** True when the links and both end caps fit on one 840px line. */
+  fits: boolean;
+  height: number;
+  cap: number;
+  /** Tile width plus the gap after it, for each link. */
+  widths: number[];
+}
+
+/**
+ * Split the links into one card: a left cap, one image per link and a right
+ * cap. Each link image can then sit inside its own link in the README.
+ */
+export function linkRowLayout(
+  items: SocialLink[],
+  variant: LinkLook['variant'],
+): LinkRowLayout {
+  const widths = items.map((item) => linkWidth(item, variant) + LINK_ROW.gap);
+  const total = widths.reduce((sum, width) => sum + width, 0);
+  // Both end caps need at least 28px so the card still reads as rounded.
+  const fits = items.length > 0 && total + 56 <= W;
+  return {
+    fits,
+    height: LINK_ROW.height + LINK_ROW.pad * 2,
+    cap: fits ? (W - total) / 2 : 0,
+    widths,
+  };
+}
+
+/** A rounded end of the links card, drawn behind the first or last link. */
+export function linkCapBlock(
+  side: 'left' | 'right',
+  p: Palette,
+  items: SocialLink[],
+  look: LinkLook,
+): Drawing | null {
+  const layout = linkRowLayout(items, look.variant);
+  if (!layout.fits) return null;
+  const body =
+    side === 'left'
+      ? `<rect width="${(layout.cap + 40).toFixed(1)}" height="${layout.height}" rx="32" fill="${p.surfaceContainerLow}"/>`
+      : `<rect x="-40" width="${(layout.cap + 40).toFixed(1)}" height="${layout.height}" rx="32" fill="${p.surfaceContainerLow}"/>`;
+  return { body, width: layout.cap, height: layout.height };
+}
+
+/** One link image inside the card row: card background, gap, then the tile. */
+export function linkPieceBlock(
+  items: SocialLink[],
+  index: number,
+  p: Palette,
+  look: LinkLook,
+): Drawing | null {
+  const layout = linkRowLayout(items, look.variant);
+  const item = items[index];
+  const width = layout.widths[index];
+  if (!layout.fits || !item || width === undefined) return null;
+  const tile = linkTile(item, p, look);
+  const body =
+    `<rect width="${(width + 1).toFixed(1)}" height="${layout.height}" fill="${p.surfaceContainerLow}"/>` +
+    `<g transform="translate(${LINK_ROW.gap / 2} ${LINK_ROW.pad})">${tile.body}</g>`;
+  return { body, width, height: layout.height };
+}
+
 /**
  * The links card under the hero: every social link in one image.
  *
@@ -955,62 +1068,59 @@ export function socialBlock(
 export function socialsCardBlock(
   items: SocialLink[],
   p: Palette,
-  opts: {
-    variant: 'icon' | 'chip';
-    fill: 'tonal' | 'filled' | 'outlined' | 'brand';
-    shape: ShapeName;
-    iconFill?: boolean;
-  },
+  look: LinkLook,
 ): Drawing {
-  const pad = 24;
-  const size = 56;
-  const gap = 10;
+  const pad = LINK_ROW.pad;
+  const size = LINK_ROW.height;
+  const gap = LINK_ROW.gap;
   const body: string[] = [];
   let x = pad;
   let y = pad;
   let rows = 1;
   items.forEach((item, index) => {
-    const brand = item.icon.startsWith('brand:') ? item.icon.slice(6) : '';
-    // Match the drawn pill: 18 pad + 24 icon + 10 gap + text + 20 pad.
-    const labelWidth = 18 + 24 + 10 + textWidth(item.label, 16, 600) + 20;
-    const width = opts.variant === 'icon' ? size : labelWidth;
+    const width = linkWidth(item, look.variant);
     if (x + width > W - pad) {
       x = pad;
       y += size + gap;
       rows += 1;
     }
-    const [bg, fg] =
-      opts.fill === 'filled'
-        ? [p.primary, p.onPrimary]
-        : opts.fill === 'outlined'
-          ? ['none', p.onSurface]
-          : [p.secondaryContainer, p.onSecondaryContainer];
-    const stroke =
-      opts.fill === 'outlined'
-        ? ` stroke="${p.outlineVariant}" stroke-width="1.5"`
-        : '';
-    if (opts.variant === 'icon') {
-      body.push(
-        `<g class="pop" style="animation-delay:${(0.06 * index).toFixed(2)}s">` +
-          `<path d="${shape(opts.shape, x + size / 2, y + size / 2, size / 2)}" fill="${opts.fill === 'brand' && brand ? '#ffffff' : bg}"${stroke}/>` +
-          icon(item.icon, x + 16, y + 16, 24, fg, opts.iconFill) +
-          `</g>`,
-      );
-    } else {
-      body.push(
-        pop(
-          `<rect x="${x}" y="${y}" width="${width.toFixed(1)}" height="${size}" rx="${size / 2}" fill="${bg}"${stroke}/>` +
-            icon(item.icon, x + 18, y + 16, 24, fg, opts.iconFill) +
-            txt(x + 52, y + 35, item.label, 16, fg, { weight: 600 }),
-          0.06 * index,
-        ),
-      );
-    }
+    body.push(
+      `<g transform="translate(${x.toFixed(1)} ${y})">${pop(
+        linkTile(item, p, look).body,
+        0.06 * index,
+      )}</g>`,
+    );
     x += width + gap;
   });
   const h = pad * 2 + rows * size + (rows - 1) * gap;
   const card = `<rect width="${W}" height="${h}" rx="32" fill="${p.surfaceContainerLow}"/>`;
   return { body: card + body.join(''), width: W, height: h };
+}
+
+/**
+ * The links card as one row, matching the pieces the README links separately.
+ * Falls back to the wrapped card when too many links fit only in rows.
+ */
+export function linksRowBlock(
+  items: SocialLink[],
+  p: Palette,
+  look: LinkLook,
+): Drawing {
+  const layout = linkRowLayout(items, look.variant);
+  if (!layout.fits) return socialsCardBlock(items, p, look);
+  const card = `<rect width="${W}" height="${layout.height}" rx="32" fill="${p.surfaceContainerLow}"/>`;
+  let x = layout.cap + LINK_ROW.gap / 2;
+  const body = items
+    .map((item, index) => {
+      const markup = `<g transform="translate(${x.toFixed(1)} ${LINK_ROW.pad})">${pop(
+        linkTile(item, p, look).body,
+        0.06 * index,
+      )}</g>`;
+      x += layout.widths[index] ?? 0;
+      return markup;
+    })
+    .join('');
+  return { body: card + body, width: W, height: layout.height };
 }
 
 /** The buttons card: every link button in one image. */

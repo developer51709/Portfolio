@@ -20,11 +20,13 @@ import {
   buttonPieceBlock,
   buttonsCardBlock,
   heroBlock,
+  linkCapBlock,
+  linkPieceBlock,
+  linksRowBlock,
   projectBlock,
   PICKER_ICONS,
   PROJECT_ICONS,
   socialBlock,
-  socialsCardBlock,
   stackBlock,
   statsBlock,
   streakBlock,
@@ -75,6 +77,7 @@ export function createReadme(config: Config): RouteHandler {
       'icon',
       'avatar',
       'button-cap',
+      'link-cap',
     ];
     if (!isBlock(block) && !known.includes(block)) {
       return json({ error: 'Unknown README block' }, { status: 404 });
@@ -164,9 +167,11 @@ export function createReadme(config: Config): RouteHandler {
       } else if (block === 'socials' || block === 'buttons') {
         const items = block === 'socials' ? c.links : c.buttons;
         if (!items.length) return json({ error: 'No links' }, { status: 404 });
+        // The links card is drawn as the one row its README pieces make, so
+        // the preview matches GitHub. Too many links wrap like before.
         drawing =
           block === 'socials'
-            ? socialsCardBlock(items, p, { ...c.socials, iconFill: c.iconFill })
+            ? linksRowBlock(items, p, { ...c.socials, iconFill: c.iconFill })
             : buttonsCardBlock(items as never, p, c.iconFill);
         title = block === 'socials' ? 'Links' : 'Buttons';
       } else if (block === 'social' || block === 'button') {
@@ -175,13 +180,21 @@ export function createReadme(config: Config): RouteHandler {
         if (index < 0) return json({ error: 'Unknown item' }, { status: 404 });
         const item = items[index];
         if (!item) return json({ error: 'Unknown item' }, { status: 404 });
-        if (
-          block === 'button' &&
-          context.url.searchParams.get('card') === '1'
-        ) {
-          // The button as it sits inside the card row: one linkable image.
-          const piece = buttonPieceBlock(c.buttons, index, p, c.iconFill);
-          if (!piece) return json({ error: 'No such button' }, { status: 404 });
+        if (context.url.searchParams.get('card') === '1') {
+          // The item as it sits inside the card row: one linkable image.
+          const piece =
+            block === 'button'
+              ? buttonPieceBlock(c.buttons, index, p, c.iconFill)
+              : linkPieceBlock(c.links, index, p, {
+                  ...c.socials,
+                  iconFill: c.iconFill,
+                });
+          if (!piece) {
+            return json(
+              { error: block === 'button' ? 'No such button' : 'No such link' },
+              { status: 404 },
+            );
+          }
           drawing = piece;
         } else {
           drawing =
@@ -199,6 +212,18 @@ export function createReadme(config: Config): RouteHandler {
             { error: 'Buttons do not fit one card' },
             { status: 404 },
           );
+        }
+        drawing = cap;
+        title = '';
+      } else if (block === 'link-cap') {
+        const side =
+          context.url.searchParams.get('side') === 'r' ? 'right' : 'left';
+        const cap = linkCapBlock(side, p, c.links, {
+          ...c.socials,
+          iconFill: c.iconFill,
+        });
+        if (!cap) {
+          return json({ error: 'Links do not fit one card' }, { status: 404 });
         }
         drawing = cap;
         title = '';

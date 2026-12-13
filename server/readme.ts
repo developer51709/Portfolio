@@ -11,7 +11,11 @@ import {
   resolveProjects,
   type ReadmeData,
 } from './cards/expressive/data.ts';
-import { W, buttonRowLayout } from './cards/expressive/render.ts';
+import {
+  W,
+  buttonRowLayout,
+  linkRowLayout,
+} from './cards/expressive/render.ts';
 import type { SiteSettings } from './settings.ts';
 
 export const START = '<!-- nyxen:readme:start -->';
@@ -49,6 +53,11 @@ export function buildReadme(
   ): string =>
     `<picture><source media="(prefers-color-scheme: dark)" srcset="${cardUrl(block, 'dark', params)}"><img src="${cardUrl(block, 'light', params)}" width="${width}" alt="${esc(alt)}"></picture>`;
 
+  // Image widths as a percentage of the 840px card, floored like the buttons so
+  // a row of pieces never spills past 100%.
+  const pct = (width: number): string =>
+    `${(Math.floor((width / W) * 100000) / 1000).toFixed(3)}%`;
+
   const parts: string[] = [];
   // The saved order is the README order; duplicates are dropped.
   for (const id of [...new Set(c.blocks)]) {
@@ -64,16 +73,30 @@ export function buildReadme(
     if (id === 'socials') {
       const items = c.links;
       if (items.length) {
-        parts.push(
-          c.socials.card
-            ? picture('socials', 'Links')
-            : items
-                .map(
-                  (item, index) =>
-                    `<a href="${esc(item.url)}">${picture('social', item.label, 'auto', { i: String(index) })}</a>`,
-                )
-                .join('&nbsp;'),
-        );
+        const layout = linkRowLayout(items, c.socials.variant);
+        if (c.socials.card && layout.fits) {
+          // Split like the buttons card: a left cap, one image per link in its
+          // own anchor, then a right cap. Each link is clickable.
+          const row: string[] = [
+            picture('link-cap', '', pct(layout.cap), { side: 'l' }),
+          ];
+          items.forEach((item, index) => {
+            row.push(
+              `<a href="${esc(item.url)}">${picture('social', item.label, pct(layout.widths[index] ?? 0), { i: String(index), card: '1' })}</a>`,
+            );
+          });
+          row.push(picture('link-cap', '', pct(layout.cap), { side: 'r' }));
+          parts.push(row.join(''));
+        } else {
+          parts.push(
+            items
+              .map(
+                (item, index) =>
+                  `<a href="${esc(item.url)}">${picture('social', item.label, 'auto', { i: String(index) })}</a>`,
+              )
+              .join('&nbsp;'),
+          );
+        }
       }
     }
     if (id === 'about') parts.push(picture('about', 'About me'));
@@ -106,8 +129,6 @@ export function buildReadme(
         } else {
           // The card is split so each button keeps its own link: a left cap,
           // one image per button and a right cap, all on one line.
-          const pct = (width: number): string =>
-            `${(Math.floor((width / W) * 100000) / 1000).toFixed(3)}%`;
           const row: string[] = [
             picture('button-cap', '', pct(layout.cap), { side: 'l' }),
           ];
