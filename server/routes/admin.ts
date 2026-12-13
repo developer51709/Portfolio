@@ -261,9 +261,15 @@ export function createAdminRoutes(config: Config): AdminRoutes {
       requireSession(context);
       requireMutation(context);
       const settings = await updateSettings(config.dataDir, context.body);
-      // Saving also rewrites the profile README with the same token the cards
-      // use. A failure here must not undo the save, so it comes back as data.
-      const readme = await publishReadme(requestOrigin(context), settings);
+      // Only the pages that feed the profile README rewrite it: its card
+      // settings, or the socials its links fall back to. A palette or SEO save
+      // must leave the README alone, so the page saves stay independent.
+      const patch = (context.body ?? {}) as Record<string, unknown>;
+      const touchesReadme = 'profileCard' in patch || 'social' in patch;
+      // A failure here must not undo the save, so it comes back as data.
+      const readme = touchesReadme
+        ? await publishReadme(requestOrigin(context), settings)
+        : null;
       return noStore({ settings, readme });
     },
 

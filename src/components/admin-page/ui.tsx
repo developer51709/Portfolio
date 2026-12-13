@@ -1,5 +1,5 @@
 import { ReactNode, useCallback, useEffect, useId, useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { FaTimes } from 'react-icons/fa';
 
 /** The spring the Expressive Profile editor uses for its motion. */
@@ -73,6 +73,53 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const message = (error: unknown): string =>
   error instanceof Error ? error.message : 'Something went wrong';
+
+export interface ToastItem {
+  id: number;
+  tone: 'success' | 'error';
+  text: string;
+}
+
+/** Save feedback that follows the eye: a stack at the bottom of the screen. */
+export const Toasts = ({
+  items,
+  onDismiss,
+}: {
+  items: ToastItem[];
+  onDismiss: (id: number) => void;
+}) => (
+  <div className="pointer-events-none fixed inset-x-4 bottom-4 z-[80] flex flex-col items-center gap-2 sm:inset-x-auto sm:bottom-6 sm:right-6 sm:items-end">
+    <AnimatePresence>
+      {items.map((item) => (
+        <motion.div
+          key={item.id}
+          role="status"
+          initial={{ opacity: 0, y: 14, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 8, scale: 0.96 }}
+          transition={spring}
+          className="pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-full bg-panel py-2.5 pl-4 pr-2.5 text-sm shadow-2xl"
+        >
+          <span
+            aria-hidden="true"
+            className={`h-2 w-2 shrink-0 rounded-full ${
+              item.tone === 'error' ? 'bg-error' : 'bg-success'
+            }`}
+          />
+          <span className="flex-1 text-base-content">{item.text}</span>
+          <button
+            type="button"
+            onClick={() => onDismiss(item.id)}
+            aria-label="Dismiss message"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-base-content/45 transition-colors hover:bg-tint hover:text-base-content"
+          >
+            <FaTimes className="h-3 w-3" />
+          </button>
+        </motion.div>
+      ))}
+    </AnimatePresence>
+  </div>
+);
 
 export const Banner = ({
   tone,

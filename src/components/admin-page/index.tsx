@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -38,7 +39,16 @@ import SocialsPage from './socials';
 import InvoicesPage from './invoices';
 import ReviewsAdminPage from './reviews';
 import type { AdminPageProps, FormState, SettingsPatch } from './types';
-import { ApiError, Banner, PrimaryButton, api, message, spring } from './ui';
+import {
+  ApiError,
+  Banner,
+  PrimaryButton,
+  Toasts,
+  api,
+  message,
+  spring,
+} from './ui';
+import type { ToastItem } from './ui';
 import { applyAppearance } from '../../utils/appearance';
 
 interface PageDefinition {
@@ -454,6 +464,38 @@ const AdminPage = () => {
     });
   }, []);
 
+  // Save feedback appears where the eye already is, not at the top of the page.
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const toastId = useRef(0);
+  const toastTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+
+  const dismissToast = useCallback((id: number) => {
+    const timer = toastTimers.current.get(id);
+    if (timer) clearTimeout(timer);
+    toastTimers.current.delete(id);
+    setToasts((current) => current.filter((toast) => toast.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (tone: ToastItem['tone'], text: string) => {
+      const id = (toastId.current += 1);
+      setToasts((current) => [...current, { id, tone, text }]);
+      toastTimers.current.set(
+        id,
+        setTimeout(() => dismissToast(id), 4000),
+      );
+    },
+    [dismissToast],
+  );
+
+  useEffect(() => {
+    const timers = toastTimers.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
+
   const handleExpired = useCallback((err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
       setSession((current) =>
@@ -499,13 +541,14 @@ const AdminPage = () => {
         // A saved palette takes effect at once across the whole site.
         applyAppearance(result.settings.appearance);
         setSavedAt(new Date().toLocaleTimeString());
+        pushToast('success', 'Settings saved');
       } catch (err) {
-        if (!handleExpired(err)) setError(message(err));
+        if (!handleExpired(err)) pushToast('error', message(err));
       } finally {
         setSaving(false);
       }
     },
-    [handleExpired],
+    [handleExpired, pushToast],
   );
 
   const signOut = async () => {
@@ -632,6 +675,8 @@ const AdminPage = () => {
           </motion.div>
         </div>
       </div>
+
+      <Toasts items={toasts} onDismiss={dismissToast} />
 
       {/* Mobile drawer: the same navigation, over the content. */}
       {menuMounted && (
