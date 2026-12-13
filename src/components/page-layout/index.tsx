@@ -11,7 +11,9 @@ export type PageRoute =
   | 'sponsor'
   | 'terms'
   | 'privacy'
-  | 'admin';
+  | 'admin'
+  /** Hidden page: not in NAV_ITEMS, reached only by its URL. */
+  | 'evolve';
 
 export const NAV_ITEMS: { label: string; route: PageRoute; icon: ReactNode }[] =
   [

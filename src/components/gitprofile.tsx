@@ -29,6 +29,7 @@ import InvoicePage from './invoice-page';
 import ListeningPage from './listening-page';
 import ReviewsPage from './reviews-page';
 import AdminPage from './admin-page';
+import EvolutionPage from './evolution-page';
 import LegalPage, { PRIVACY_DOC, TERMS_DOC } from './legal-page';
 
 /**
@@ -42,6 +43,7 @@ import LegalPage, { PRIVACY_DOC, TERMS_DOC } from './legal-page';
  *   terms        -> Commission terms of service
  *   privacy      -> Commission privacy policy
  *   admin        -> Owner-only console (Discord sign-in required)
+ *   evolve       -> Hidden design history page, not listed in the nav
  */
 const KNOWN_ROUTES: PageRoute[] = [
   '',
@@ -52,6 +54,7 @@ const KNOWN_ROUTES: PageRoute[] = [
   'terms',
   'privacy',
   'admin',
+  'evolve',
 ];
 
 const GitProfile = ({ config }: { config: Config }) => {
@@ -235,6 +238,8 @@ const GitProfile = ({ config }: { config: Config }) => {
   }, [sponsorOpen]);
 
   if (invoiceId) return <InvoicePage invoiceId={invoiceId} />;
+  // The design history fills the window and keeps the site chrome out of it.
+  if (pageRoute === 'evolve') return <EvolutionPage />;
 
   return (
     <div className="fade-in min-h-screen">

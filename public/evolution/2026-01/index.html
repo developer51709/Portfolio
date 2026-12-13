@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- open graph tags -->
+  <meta property="og:title" content="Developer51709">
+  <meta property="og:description" content="Developer51709's portfolio website">
+  
+  <title>Premium Glass UI</title>
+  <link rel="stylesheet" href="style.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <!-- Top Pill Glass Navbar -->
+  <nav class="navbar glass">
+    <div class="logo">Developer51709</div>
+
+    <button id="hamburgerBtn" class="hamburger">☰</button>
+
+    <button id="themeToggle" class="theme-btn">🌙</button>
+  </nav>
+
+  <!-- Mobile Dropdown Menu -->
+  <ul id="navLinks" class="mobile-menu">
+    <li><a href="#home">Home</a></li>
+    <li><a href="#projects">Projects</a></li>
+    <li><a href="#about">About</a></li>
+    <li><a href="#contact">Contact</a></li>
+  </ul>
+
+  <!-- Bottom Glass Navigation -->
+  <nav class="bottom-nav glass">
+    <button class="bottom-item" data-target="#home">Home</button>
+    <button class="bottom-item" data-target="#projects">Projects</button>
+    <button class="bottom-item" data-target="#about">About</button>
+    <button class="bottom-item" data-target="#contact">Contact</button>
+  </nav>
+
+  <!-- HERO -->
+  <section id="home" class="hero parallax-panel">
+    <div class="hero-inner tilt glass">
+      <h1>Hello, I’m <span>Nyxen</span></h1>
+      <p>I build advanced programs with a focus on user experience and performance.</p>
+
+      <div class="hero-actions">
+        <button class="glass-btn" onclick="scrollToSection('#projects')">View Projects</button>
+        <button class="glass-btn secondary" onclick="scrollToSection('#contact')">Contact Me</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- PROJECTS -->
+  <section id="projects" class="section parallax-panel">
+    <h2 class="section-title">Projects</h2>
+
+    <div class="grid">
+      <div class="card glass tilt scroll-reactive">
+        <h3>Niko</h3>
+        <p>Niko is an advanced discord bot that is built around a local AI model and has over 30 different commands.</p>
+        <button class="glass-btn" onclick="window.location.href='https://github.com/developer51709/Niko'">GitHub</button>
+      </div>
+
+      <div class="card glass tilt scroll-reactive">
+        <h3>Astra AI</h3>
+        <p>Astra AI is an advanced AI interface that supports both local and cloud models and includes a built in CLI interface and API endpoints.</p>
+        <button class="glass-btn" onclick="window.location.href='https://github.com/developer51709/Astra-AI'">GitHub</button>
+      </div>
+
+      <div class="card glass tilt scroll-reactive">
+        <h3>HelixDB</h3>
+        <p>HelixDB is a simple and easy to use local database package that is built using GO and is designed to be used in both node and python projects with built in recovery and automated backups.</p>
+        <br>
+        <p><small><strong>Note:</strong> This project is still in early beta development and may not be fully functional yet.</small></p>
+        <button class="glass-btn" onclick="window.location.href='https://github.com/developer51709/HelixDB'">GitHub</button>
+      </div>
+
+      <div class="card glass tilt scroll-reactive">
+        <h3>DevChat</h3>
+        <p>DevChat is a simple easy to use chat app that is built using typescript and vite.</p>
+        <button class="glass-btn" onclick="window.location.href='https://github.com/developer51709/DevChat'">GitHub</button>
+      </div>
+
+      <div class="card glass tilt scroll-reactive">
+        <h3>Omecord</h3>
+        <p>Omecord is an advanced discord bot that is built using discord.js that is designed to bring an Omegle experience to discord VCs.</p>
+        <button class="glass-btn" onclick="window.location.href='https://github.com/developer51709/Omecord'">GitHub</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ABOUT -->
+  <section id="about" class="section parallax-panel">
+    <h2 class="section-title">About</h2>
+
+    <div class="about-card glass tilt scroll-reactive">
+      <p>
+        I'm a passionate developer with experience in building web applications, discord bots, and more.
+        I love to challenge myself and learn new things and I'm always looking for new projects to work on.
+      </p>
+    </div>
+  </section>
+
+  <!-- GITHUB -->
+  <section id="github" class="section parallax-panel">
+    <h2 class="section-title">GitHub</h2>
+    <div class="card glass tilt scroll-reactive">
+      <p>Check out my GitHub for more of my projects and contributions.</p>
+      <button class="glass-btn" onclick="window.location.href='https://github.com/developer51709'">🔗 GitHub</button>
+    </div>
+  </section>
+
+  <!-- CONTACT -->
+  <section id="contact" class="section parallax-panel">
+    <h2 class="section-title">Contact</h2>
+
+    <div class="contact-card glass tilt scroll-reactive">
+      <p>Discord: @.n.y.x.e.n.</p>
+      <p>Email: <a href="mailto:developer51709@proton.me">developer51709@proton.me</a></p>
+      <button class="glass-btn" onclick="window.location.href='mailto:developer51709@proton.me'">
+        Send Email
+      </button>
+    </div>
+  </section>
+
+  <footer>
+    © 2025 Developer51709 — All rights reserved.
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
