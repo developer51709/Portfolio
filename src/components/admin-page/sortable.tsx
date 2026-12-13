@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -14,11 +15,27 @@ export interface DragHandleProps {
 }
 
 const HANDLE_CLASS =
-  'flex h-10 w-8 flex-shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-base-content/30 transition-colors hover:text-base-content/70 active:cursor-grabbing active:text-base-content';
+  'flex h-10 w-8 flex-shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-base-content/30 transition-colors hover:bg-base-content/5 hover:text-base-content/70 active:cursor-grabbing active:text-base-content';
+
+/** The scroll box a drag should push, e.g. the body of the open popup. */
+function scrollParent(node: HTMLElement | null): HTMLElement | null {
+  let current = node?.parentElement ?? null;
+  while (current) {
+    const style = getComputedStyle(current);
+    const scrolls = /(auto|scroll)/.test(style.overflowY);
+    if (scrolls && current.scrollHeight > current.clientHeight + 1) {
+      return current;
+    }
+    current = current.parentElement;
+  }
+  return null;
+}
 
 /**
  * A list you can reorder by dragging the grip. Pointer events cover mouse,
- * touch and pen, so a phone can drag rows as well as move them with a finger.
+ * touch and pen. The row under the finger swaps with the next one only when
+ * the finger passes its middle, so a drag moves one row at a time, and the
+ * popup scrolls by itself near the top or bottom edge.
  */
 export const SortableRows = <T,>({
   items,
@@ -34,7 +51,10 @@ export const SortableRows = <T,>({
   const listRef = useRef<HTMLDivElement>(null);
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  const stopRef = useRef<(() => void) | null>(null);
   const [dragging, setDragging] = useState<number | null>(null);
+
+  useEffect(() => () => stopRef.current?.(), []);
 
   const move = (from: number, to: number) => {
     const next = [...itemsRef.current];
@@ -48,39 +68,84 @@ export const SortableRows = <T,>({
   const start = (index: number) => (event: ReactPointerEvent<HTMLElement>) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     event.preventDefault();
+    stopRef.current?.();
+    // Keep receiving the pointer even when it leaves the handle.
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // A pointer from an older gesture is already gone; the window listeners
+      // still end the drag.
+    }
+
     let current = index;
+    let pointerY = event.clientY;
+    let frame = 0;
+    const list = listRef.current;
+    const scroller = scrollParent(list);
+    const previousSelect = document.body.style.userSelect;
+    document.body.style.userSelect = 'none';
     setDragging(current);
 
     const rows = () =>
-      Array.from(
-        listRef.current?.querySelectorAll<HTMLElement>('[data-sort-row]') ?? [],
-      );
+      Array.from(list?.querySelectorAll<HTMLElement>('[data-sort-row]') ?? []);
+
+    const step = () => {
+      frame = 0;
+      const all = rows();
+      const row = all[current];
+      if (row) {
+        const rect = row.getBoundingClientRect();
+        if (pointerY > rect.bottom) {
+          const next = all[current + 1];
+          const box = next?.getBoundingClientRect();
+          if (box && pointerY > box.top + box.height / 2) {
+            move(current, current + 1);
+            current += 1;
+            setDragging(current);
+          }
+        } else if (pointerY < rect.top) {
+          const previous = all[current - 1];
+          const box = previous?.getBoundingClientRect();
+          if (box && pointerY < box.top + box.height / 2) {
+            move(current, current - 1);
+            current -= 1;
+            setDragging(current);
+          }
+        }
+      }
+
+      // Near an edge, scroll the popup a little every frame.
+      if (scroller) {
+        const box = scroller.getBoundingClientRect();
+        if (pointerY < box.top + 56) scroller.scrollTop -= 10;
+        else if (pointerY > box.bottom - 56) scroller.scrollTop += 10;
+      }
+
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
 
     const onMove = (moveEvent: PointerEvent) => {
-      let target = current;
-      rows().forEach((row, rowIndex) => {
-        const rect = row.getBoundingClientRect();
-        if (moveEvent.clientY >= rect.top && moveEvent.clientY <= rect.bottom) {
-          target = rowIndex;
-        }
-      });
-      if (target !== current) {
-        move(current, target);
-        current = target;
-        setDragging(current);
-      }
+      pointerY = moveEvent.clientY;
     };
 
     const onEnd = () => {
-      setDragging(null);
+      cancelAnimationFrame(frame);
+      document.body.style.userSelect = previousSelect;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onEnd);
       window.removeEventListener('pointercancel', onEnd);
+      window.removeEventListener('blur', onEnd);
+      setDragging(null);
+      stopRef.current = null;
     };
 
+    stopRef.current = onEnd;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onEnd);
     window.addEventListener('pointercancel', onEnd);
+    // A drag must not survive the tab losing focus.
+    window.addEventListener('blur', onEnd);
   };
 
   const handle = (index: number): DragHandleProps => ({
@@ -96,7 +161,13 @@ export const SortableRows = <T,>({
         <div
           key={index}
           data-sort-row
-          className={dragging === index ? 'opacity-60' : undefined}
+          className={`transition-transform duration-150 ease-out ${
+            dragging === index
+              ? 'relative z-10 scale-[1.02] drop-shadow-xl'
+              : dragging === null
+                ? ''
+                : 'opacity-80'
+          }`}
         >
           {children(item, index, handle(index))}
         </div>
