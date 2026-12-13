@@ -40,15 +40,22 @@ export const SortableRows = <T,>({
   className?: string;
 }) => {
   // Stable keys per row, so layout animation follows a row across moves.
+  // An edit makes a new object at the same index; that row keeps the key of
+  // the object it replaces, so its input stays mounted and keeps the focus and
+  // the keyboard on phones.
   const keys = useRef(new WeakMap<object, string>());
+  const order = useRef<string[]>([]);
   const keyFor = (item: T, index: number) => {
     if (typeof item !== 'object' || item === null) return String(item);
     const known = keys.current.get(item);
     if (known) return known;
-    const next = `${index}-${Math.random().toString(36).slice(2)}`;
+    const next =
+      order.current[index] ?? `${index}-${Math.random().toString(36).slice(2)}`;
     keys.current.set(item, next);
     return next;
   };
+  const rowKeys = items.map((item, index) => keyFor(item, index));
+  order.current = rowKeys;
 
   return (
     <Reorder.Group
@@ -59,7 +66,7 @@ export const SortableRows = <T,>({
       className={className}
     >
       {items.map((item, index) => (
-        <SortRow key={keyFor(item, index)} item={item} index={index}>
+        <SortRow key={rowKeys[index]} item={item} index={index}>
           {children}
         </SortRow>
       ))}
