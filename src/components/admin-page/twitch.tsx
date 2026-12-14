@@ -385,9 +385,9 @@ const TwitchPage = ({
               onChange={(event) =>
                 set({ twitchExtensionAbout: event.target.value })
               }
-              rows={3}
-              maxLength={400}
-              placeholder="Who you are and what the stream is about"
+              rows={5}
+              maxLength={1000}
+              placeholder="Who you are and what the stream is about. Markdown works: **bold**, links, lists, quotes."
               className={`${inputClass} min-h-20 resize-y`}
             />
           </label>

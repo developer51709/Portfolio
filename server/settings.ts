@@ -721,7 +721,7 @@ export async function updateSettings(
         if (fields.about !== undefined) {
           next.twitch.extension.about = trim(
             fields.about,
-            400,
+            1000,
             'twitch.extension.about',
           );
         }

@@ -5,6 +5,7 @@ import {
   FaLink,
   FaUser,
 } from 'react-icons/fa';
+import DiscordMarkdown from '../discord-markdown';
 
 /**
  * The Twitch panel extension.
@@ -16,6 +17,10 @@ import {
  * The content is public. When Twitch hands the panel a token, the page sends
  * it to the server to check the channel; a failure only hides nothing, since
  * the panel shows the same public data either way.
+ *
+ * The About text goes through the site's own markdown renderer, so the same
+ * bold, links, lists and quotes the streamer writes in the admin page show up
+ * in the panel.
  */
 
 interface PanelContent {
@@ -108,9 +113,9 @@ const ExtensionPanelPage = () => {
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
               {content?.channel ? `twitch.tv/${content.channel}` : 'Stream'}
             </p>
-            <p className="text-xs leading-relaxed text-base-content/70">
-              {content?.about || 'Nothing here yet.'}
-            </p>
+            <div className="text-xs leading-relaxed text-base-content/70">
+              <DiscordMarkdown text={content?.about || 'Nothing here yet.'} />
+            </div>
           </div>
         ) : null}
 
