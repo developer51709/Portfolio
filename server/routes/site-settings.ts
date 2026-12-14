@@ -11,13 +11,20 @@ import { readSettings } from '../settings.ts';
 export function siteSettings(config: Config) {
   return async (): Promise<Response> => {
     const settings = await readSettings(config.dataDir);
-    return json({
-      seo: settings.seo,
-      github: settings.github,
-      lanyard: settings.lanyard,
-      appearance: settings.appearance,
-      social: settings.social,
-      updatedAt: settings.updatedAt,
-    });
+    return json(
+      {
+        seo: settings.seo,
+        github: settings.github,
+        lanyard: settings.lanyard,
+        appearance: settings.appearance,
+        social: settings.social,
+        updatedAt: settings.updatedAt,
+      },
+      {
+        // A saved palette must show on the very next page load. A cached copy
+        // (in the browser or on disk) would paint the old colours instead.
+        headers: { 'cache-control': 'no-store' },
+      },
+    );
   };
 }

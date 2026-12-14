@@ -78,8 +78,9 @@ export function createApp(config: Config): App {
   api.get('/api/invoices/:id', invoices(config), { ttlSeconds: 0 });
   api.post('/api/create-invoice', createInvoice, { ttlSeconds: 0 });
 
-  // Public settings the app merges over gitprofile.config.ts at boot.
-  api.get('/api/site-settings', siteSettings(config), { ttlSeconds: 60 });
+  // Public settings the app merges over gitprofile.config.ts at boot. Never
+  // cached: a console save must reach the next page load, colours included.
+  api.get('/api/site-settings', siteSettings(config), { ttlSeconds: 0 });
 
   // Visitor reviews: the approved list is public, the rest is owner-only.
   const reviews = createReviewRoutes(config.dataDir);
