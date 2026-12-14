@@ -14,6 +14,11 @@ export interface RouteContext {
   params: Readonly<Record<string, string>>;
   /** Decoded request body: parsed JSON for JSON requests, text otherwise. */
   body: unknown;
+  /**
+   * The body exactly as it arrived. Twitch signs the raw bytes of its webhook
+   * calls, so the signature check needs them before any parsing.
+   */
+  raw?: string;
 }
 
 export type RouteHandler = (

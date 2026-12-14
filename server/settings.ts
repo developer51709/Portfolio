@@ -112,6 +112,33 @@ export interface AppearanceSettings {
 }
 
 /**
+ * The owner's Twitch channel, the donation goal an overlay shows and the
+ * subathon clock it counts down.
+ */
+export interface TwitchSettings {
+  /** Twitch login name, without the address. */
+  channel: string;
+  goal: {
+    enabled: boolean;
+    title: string;
+    /** Dollars; 0 hides the bar. */
+    target: number;
+  };
+  subathon: {
+    enabled: boolean;
+    /** ISO time the stream was meant to end; empty means not scheduled. */
+    endsAt: string;
+    /** Seconds added to the clock for every dollar donated. */
+    bonusSecondsPerDollar: number;
+  };
+  /** Shared secret Twitch signs its EventSub webhooks with. */
+  eventSubSecret: string;
+  /** The Twitch application the owner connects with. */
+  clientId: string;
+  clientSecret: string;
+}
+
+/**
  * Styling for the SVG card the GitHub profile README embeds.
  *
  * Empty text means "use the card's built-in look", so clearing a field in the
@@ -171,6 +198,7 @@ export interface SiteSettings {
   seo: { title: string; description: string };
   github: { username: string };
   lanyard: { userId: string };
+  twitch: TwitchSettings;
   profileCard: ProfileCardSettings;
   appearance: AppearanceSettings;
   social: Record<SocialKey, string>;
@@ -240,10 +268,20 @@ const emptyAppearance = (): AppearanceSettings => ({
   radius: 'round',
 });
 
+const emptyTwitch = (): TwitchSettings => ({
+  channel: '',
+  goal: { enabled: true, title: 'Stream goal', target: 250 },
+  subathon: { enabled: false, endsAt: '', bonusSecondsPerDollar: 60 },
+  eventSubSecret: '',
+  clientId: '',
+  clientSecret: '',
+});
+
 const defaults = (): SiteSettings => ({
   seo: { title: '', description: '' },
   github: { username: '' },
   lanyard: { userId: '' },
+  twitch: emptyTwitch(),
   profileCard: emptyProfileCard(),
   appearance: emptyAppearance(),
   social: emptySocial(),
@@ -390,6 +428,12 @@ export async function readSettings(dataDir: string): Promise<SiteSettings> {
           }))
         : [],
     },
+    twitch: {
+      ...emptyTwitch(),
+      ...stored.twitch,
+      goal: { ...emptyTwitch().goal, ...stored.twitch?.goal },
+      subathon: { ...emptyTwitch().subathon, ...stored.twitch?.subathon },
+    },
     appearance: { ...emptyAppearance(), ...stored.appearance },
     social: { ...emptySocial(), ...stored.social },
   };
@@ -414,6 +458,7 @@ export async function updateSettings(
     'seo',
     'github',
     'lanyard',
+    'twitch',
     'profileCard',
     'appearance',
     'social',
@@ -429,6 +474,11 @@ export async function updateSettings(
       seo: { ...current.seo },
       github: { ...current.github },
       lanyard: { ...current.lanyard },
+      twitch: {
+        ...current.twitch,
+        goal: { ...current.twitch.goal },
+        subathon: { ...current.twitch.subathon },
+      },
       profileCard: { ...current.profileCard },
       appearance: { ...current.appearance },
       social: { ...current.social },
@@ -465,6 +515,111 @@ export async function updateSettings(
         throw new HttpError(400, 'lanyard.userId must be a Discord snowflake');
       }
       next.lanyard.userId = value;
+    }
+
+    const twitch = input.twitch;
+    if (twitch !== undefined) {
+      if (!twitch || typeof twitch !== 'object' || Array.isArray(twitch)) {
+        throw new HttpError(400, 'twitch must be an object');
+      }
+      const stream = twitch as Record<string, unknown>;
+
+      if (stream.channel !== undefined) {
+        const channel = trim(stream.channel, 40, 'twitch.channel');
+        if (channel && !/^[a-zA-Z0-9_]{1,40}$/.test(channel)) {
+          throw new HttpError(400, 'twitch.channel is not a channel name');
+        }
+        next.twitch.channel = channel;
+      }
+
+      const goal = stream.goal;
+      if (goal !== undefined) {
+        if (!goal || typeof goal !== 'object' || Array.isArray(goal)) {
+          throw new HttpError(400, 'twitch.goal must be an object');
+        }
+        const amount = goal as Record<string, unknown>;
+        if (amount.enabled !== undefined) {
+          if (typeof amount.enabled !== 'boolean') {
+            throw new HttpError(
+              400,
+              'twitch.goal.enabled must be true or false',
+            );
+          }
+          next.twitch.goal.enabled = amount.enabled;
+        }
+        if (amount.title !== undefined) {
+          next.twitch.goal.title = trim(amount.title, 60, 'twitch.goal.title');
+        }
+        if (amount.target !== undefined) {
+          const target = Number(amount.target);
+          if (!Number.isFinite(target) || target < 0 || target > 1_000_000) {
+            throw new HttpError(400, 'twitch.goal.target is not an amount');
+          }
+          next.twitch.goal.target = Math.round(target * 100) / 100;
+        }
+      }
+
+      const subathon = stream.subathon;
+      if (subathon !== undefined) {
+        if (
+          !subathon ||
+          typeof subathon !== 'object' ||
+          Array.isArray(subathon)
+        ) {
+          throw new HttpError(400, 'twitch.subathon must be an object');
+        }
+        const clock = subathon as Record<string, unknown>;
+        if (clock.enabled !== undefined) {
+          if (typeof clock.enabled !== 'boolean') {
+            throw new HttpError(
+              400,
+              'twitch.subathon.enabled must be true or false',
+            );
+          }
+          next.twitch.subathon.enabled = clock.enabled;
+        }
+        if (clock.endsAt !== undefined) {
+          const endsAt = trim(clock.endsAt, 40, 'twitch.subathon.endsAt');
+          if (endsAt && Number.isNaN(new Date(endsAt).getTime())) {
+            throw new HttpError(
+              400,
+              'twitch.subathon.endsAt must be a date and time',
+            );
+          }
+          next.twitch.subathon.endsAt = endsAt
+            ? new Date(endsAt).toISOString()
+            : '';
+        }
+        if (clock.bonusSecondsPerDollar !== undefined) {
+          const bonus = Number(clock.bonusSecondsPerDollar);
+          if (!Number.isFinite(bonus) || bonus < 0 || bonus > 86_400) {
+            throw new HttpError(
+              400,
+              'twitch.subathon.bonusSecondsPerDollar is not a number of seconds',
+            );
+          }
+          next.twitch.subathon.bonusSecondsPerDollar = Math.round(bonus);
+        }
+      }
+
+      if (stream.eventSubSecret !== undefined) {
+        next.twitch.eventSubSecret = trim(
+          stream.eventSubSecret,
+          200,
+          'twitch.eventSubSecret',
+        );
+      }
+
+      if (stream.clientId !== undefined) {
+        next.twitch.clientId = trim(stream.clientId, 64, 'twitch.clientId');
+      }
+      if (stream.clientSecret !== undefined) {
+        next.twitch.clientSecret = trim(
+          stream.clientSecret,
+          200,
+          'twitch.clientSecret',
+        );
+      }
     }
 
     const profileCard = input.profileCard;

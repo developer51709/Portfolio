@@ -146,10 +146,35 @@ export interface AppearanceSettings {
   radius: AppearanceRadius;
 }
 
+/**
+ * The owner's Twitch channel, the donation goal an overlay shows and the
+ * subathon clock it counts down.
+ */
+export interface TwitchSettings {
+  /** Twitch login name, without the address. */
+  channel: string;
+  goal: {
+    enabled: boolean;
+    title: string;
+    /** Dollars. */
+    target: number;
+  };
+  subathon: {
+    enabled: boolean;
+    /** ISO time the stream was meant to end; empty means not scheduled. */
+    endsAt: string;
+    /** Seconds added to the clock for every dollar donated. */
+    bonusSecondsPerDollar: number;
+  };
+  /** Shared secret Twitch signs its EventSub webhooks with. */
+  eventSubSecret: string;
+}
+
 export interface SiteSettings {
   seo: { title: string; description: string };
   github: { username: string };
   lanyard: { userId: string };
+  twitch: TwitchSettings;
   profileCard: ProfileCardSettings;
   /** Colours and corners of the site itself. */
   appearance: AppearanceSettings;

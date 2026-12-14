@@ -830,6 +830,16 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Stream overlays are OBS browser sources, so the page behind the widgets must
+   be see-through. The overlay page adds this class to the root and the body
+   while it is mounted; `color-scheme: normal` stops the dark canvas fill that
+   the site's own scheme would otherwise paint behind the widgets. */
+html.overlay-page,
+body.overlay-page {
+  background-color: transparent;
+  color-scheme: normal;
+}
+
 /* ---------------------------------------------------------------------------
  * Site background
  *

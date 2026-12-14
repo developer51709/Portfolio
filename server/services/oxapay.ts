@@ -15,6 +15,8 @@ export interface OxaPayment {
   currency?: string;
   email?: string;
   description: string;
+  /** Where the gateway posts the payment status, when the caller has one. */
+  callbackUrl?: string;
 }
 
 export type OxaPaymentResult =
@@ -39,6 +41,7 @@ export async function createOxaPayment(
         ...(payment.currency ? { currency: payment.currency } : {}),
         ...(payment.email ? { email: payment.email } : {}),
         description: payment.description,
+        ...(payment.callbackUrl ? { callback_url: payment.callbackUrl } : {}),
         sandbox: process.env.OXAPAY_SANDBOX === 'true',
       }),
     });

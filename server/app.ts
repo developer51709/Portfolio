@@ -24,6 +24,14 @@ import { createReviewRoutes } from './routes/reviews.ts';
 import { siteSettings } from './routes/site-settings.ts';
 import { readSettings } from './settings.ts';
 import socialProfile from './routes/social-profile.ts';
+import {
+  twitchAuthCallback,
+  twitchCallback,
+  twitchDonate,
+  twitchEventSub,
+  twitchLive,
+  twitchState,
+} from './routes/twitch.ts';
 import spotifyUser from './routes/spotify-user.ts';
 import { invoices } from './routes/invoices.ts';
 import { StaticFiles } from './static.ts';
@@ -81,6 +89,17 @@ export function createApp(config: Config): App {
   const lanyardRoute = lanyard();
   api.get('/api/lanyard', lanyardRoute, { ttlSeconds: 0 });
   api.get('/api/spotify-user', spotifyUser, { ttlSeconds: 30 * 60 });
+
+  // The Twitch stream: overlays poll the state, the donation page starts a
+  // checkout, and Twitch's own webhooks feed subs and cheers. Never cached.
+  api.get('/api/twitch/state', twitchState(config), { ttlSeconds: 0 });
+  api.get('/api/twitch/live', twitchLive(config), { ttlSeconds: 0 });
+  api.get('/api/twitch/callback', twitchAuthCallback(config), {
+    ttlSeconds: 0,
+  });
+  api.post('/api/twitch/donate', twitchDonate(config), { ttlSeconds: 0 });
+  api.post('/api/twitch/oxapay', twitchCallback(config), { ttlSeconds: 0 });
+  api.post('/api/twitch/eventsub', twitchEventSub(config), { ttlSeconds: 0 });
   api.get('/api/invoices/:id', invoices(config), { ttlSeconds: 0 });
   api.post('/api/create-invoice', createInvoice, { ttlSeconds: 0 });
 
@@ -135,6 +154,13 @@ export function createApp(config: Config): App {
   api.post('/api/admin/invoices/:id/checkout', admin.invoiceCheckout, {
     ttlSeconds: 0,
   });
+  api.get('/api/admin/twitch/login', admin.twitchLogin, { ttlSeconds: 0 });
+  api.post('/api/admin/twitch/disconnect', admin.twitchDisconnect, {
+    ttlSeconds: 0,
+  });
+  api.get('/api/admin/twitch/state', admin.twitchState, { ttlSeconds: 0 });
+  api.post('/api/admin/twitch/alert', admin.twitchAlert, { ttlSeconds: 0 });
+  api.post('/api/admin/twitch/reset', admin.twitchReset, { ttlSeconds: 0 });
   api.get('/api/admin/reviews', admin.reviewsList, { ttlSeconds: 0 });
   api.put('/api/admin/reviews/:id', admin.reviewDecide, { ttlSeconds: 0 });
   api.delete('/api/admin/reviews/:id', admin.reviewDelete, { ttlSeconds: 0 });
@@ -186,24 +212,28 @@ export function createApp(config: Config): App {
 
   async function readBody(
     request: Request,
-  ): Promise<{ body: unknown; tooLarge: boolean }> {
+  ): Promise<{ body: unknown; raw: string; tooLarge: boolean }> {
     if (request.method === 'GET' || request.method === 'HEAD') {
-      return { body: undefined, tooLarge: false };
+      return { body: undefined, raw: '', tooLarge: false };
     }
     const raw = await request.arrayBuffer();
     if (raw.byteLength > config.maxBodyBytes) {
-      return { body: undefined, tooLarge: true };
+      return { body: undefined, raw: '', tooLarge: true };
     }
     const text = Buffer.from(raw).toString('utf8');
     const type = request.headers.get('content-type') ?? '';
     if (type.includes('application/json')) {
       try {
-        return { body: text ? JSON.parse(text) : {}, tooLarge: false };
+        return {
+          body: text ? JSON.parse(text) : {},
+          raw: text,
+          tooLarge: false,
+        };
       } catch {
-        return { body: text, tooLarge: false };
+        return { body: text, raw: text, tooLarge: false };
       }
     }
-    return { body: text, tooLarge: false };
+    return { body: text, raw: text, tooLarge: false };
   }
 
   // stats.fm answers two paced calls, so the first visitor would otherwise wait
@@ -305,7 +335,7 @@ export function createApp(config: Config): App {
           );
         }
 
-        const { body, tooLarge } = await readBody(request);
+        const { body, raw, tooLarge } = await readBody(request);
         if (tooLarge) {
           return withCors(
             request,
@@ -318,6 +348,7 @@ export function createApp(config: Config): App {
           url,
           params: match.params,
           body,
+          raw,
         };
         const key = `${url.pathname}${url.search}`;
         const cacheable =

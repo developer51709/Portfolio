@@ -32,6 +32,8 @@ import ReviewsPage from './reviews-page';
 import AdminPage from './admin-page';
 import EvolutionPage from './evolution-page';
 import LegalPage, { PRIVACY_DOC, TERMS_DOC } from './legal-page';
+import OverlayPage from './overlay-page';
+import TwitchPage from './twitch-page';
 
 /**
  * Multi-page GitProfile shell. Routes:
@@ -44,6 +46,8 @@ import LegalPage, { PRIVACY_DOC, TERMS_DOC } from './legal-page';
  *   terms        -> Commission terms of service
  *   privacy      -> Commission privacy policy
  *   admin        -> Owner-only console (Discord sign-in required)
+ *   twitch       -> Stream donations, also served at the root of a `twitch.` host
+ *   overlay/<kind> -> OBS browser sources: alerts, goal and subathon clock
  *   evolve       -> Hidden design history page, not listed in the nav
  *   anything else -> The site's 404 error page
  */
@@ -56,6 +60,7 @@ const KNOWN_ROUTES: PageRoute[] = [
   'terms',
   'privacy',
   'admin',
+  'twitch',
   'evolve',
 ];
 
@@ -67,7 +72,13 @@ const GitProfile = ({ config }: { config: Config }) => {
   const [loading, setLoading] = useState<boolean>(false);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [githubProjects, setGithubProjects] = useState<GithubProject[]>([]);
-  const [route, navigate] = usePathRoute();
+  const [rawRoute, navigate] = usePathRoute();
+  // A `twitch.` subdomain serves the donation page at its root, so the stream
+  // can link to it without a path. Everything else keeps its normal route.
+  const twitchHost =
+    typeof window !== 'undefined' &&
+    window.location.hostname.startsWith('twitch.');
+  const route = twitchHost && rawRoute === '' ? 'twitch' : rawRoute;
   const [sponsorOpenState, setSponsorOpenState] = useState<boolean>(false);
   const {
     data: statsData,
@@ -240,6 +251,19 @@ const GitProfile = ({ config }: { config: Config }) => {
     return () => window.removeEventListener('popstate', dismiss);
   }, [sponsorOpen]);
 
+  // Overlays are OBS browser sources: no site chrome, no background, and no
+  // mouse. An unknown overlay name falls through to the 404 page.
+  const overlayKind = route.startsWith('overlay/')
+    ? route.slice('overlay/'.length)
+    : '';
+  if (
+    overlayKind === 'alerts' ||
+    overlayKind === 'goal' ||
+    overlayKind === 'subathon'
+  ) {
+    return <OverlayPage kind={overlayKind} />;
+  }
+
   if (invoiceId) return <InvoicePage invoiceId={invoiceId} />;
   // The design history fills the window and keeps the site chrome out of it.
   if (pageRoute === 'evolve') return <EvolutionPage />;
@@ -334,6 +358,8 @@ const GitProfile = ({ config }: { config: Config }) => {
             )}
 
             {pageRoute === 'admin' && <AdminPage />}
+
+            {pageRoute === 'twitch' && <TwitchPage />}
           </PageLayout>
 
           {/* The popup overlays whatever page is mounted, which keeps it — and

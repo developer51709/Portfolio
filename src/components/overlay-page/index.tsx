@@ -1,0 +1,323 @@
+import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { softSpring, spring } from '../../utils/motion';
+
+/**
+ * The stream overlays: the alert box, the donation goal and the subathon clock.
+ *
+ * They are ordinary pages with the site's palette, added to OBS as a browser
+ * source. The page is transparent (the `overlay-page` class on `body` removes
+ * the site background), the widgets are opaque panels, and nothing takes the
+ * mouse. The server holds the numbers, so every overlay shows the same state;
+ * a poll every two seconds is quick enough for an alert to appear while the
+ * streamer is still reading the donation.
+ */
+
+type OverlayKind = 'alerts' | 'goal' | 'subathon';
+
+type EventKind = 'donation' | 'sub' | 'follow' | 'cheer' | 'test';
+
+interface TwitchEvent {
+  id: number;
+  kind: EventKind;
+  name: string;
+  amount: number;
+  message: string;
+  seconds: number;
+  at: string;
+}
+
+interface TwitchState {
+  channel: string;
+  goal: {
+    enabled: boolean;
+    title: string;
+    target: number;
+    raised: number;
+    percent: number;
+  };
+  subathon: {
+    enabled: boolean;
+    endsAt: string;
+    remainingMs: number;
+    bonusSeconds: number;
+  };
+  events: TwitchEvent[];
+  now: string;
+}
+
+const POLL_MS = 2_000;
+/** How long one alert stays on screen before the next one. */
+const ALERT_MS = 6_000;
+
+const money = (value: number): string =>
+  `$${value.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+
+/** `+5 min`, `+1 h 5 min`, `+30 s`; the time an event added to the clock. */
+const addedTime = (seconds: number): string => {
+  if (seconds <= 0) return '';
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = seconds % 60;
+  if (hours > 0) return `+${hours} h ${minutes} min`;
+  if (minutes > 0) return `+${minutes} min`;
+  return `+${rest} s`;
+};
+
+/** `H:MM:SS`, or `MM:SS` under an hour. */
+const clock = (ms: number): string => {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return hours > 0
+    ? `${hours}:${pad(minutes)}:${pad(seconds)}`
+    : `${pad(minutes)}:${pad(seconds)}`;
+};
+
+/** The newest snapshot, kept through a failed poll. */
+function useTwitchState(): TwitchState | null {
+  const [state, setState] = useState<TwitchState | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+
+    const load = async (): Promise<void> => {
+      try {
+        const response = await fetch('/api/twitch/state', {
+          cache: 'no-store',
+        });
+        if (!response.ok) return;
+        const data = (await response.json()) as TwitchState;
+        if (alive) setState(data);
+      } catch {
+        // Keep the last snapshot: a dropped poll must not blank the overlay.
+      }
+    };
+
+    void load();
+    const timer = window.setInterval(load, POLL_MS);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  return state;
+}
+
+/** The line under the name, per kind of event. */
+const alertDetail = (event: TwitchEvent): string => {
+  switch (event.kind) {
+    case 'donation':
+      return money(event.amount);
+    case 'sub':
+      return addedTime(event.seconds) || 'New sub';
+    case 'follow':
+      return 'New follower';
+    case 'cheer':
+      return addedTime(event.seconds) || 'Cheer';
+    default:
+      return 'Test alert';
+  }
+};
+
+const alertKicker = (event: TwitchEvent): string => {
+  switch (event.kind) {
+    case 'donation':
+      return 'Donation';
+    case 'sub':
+      return 'Sub';
+    case 'follow':
+      return 'Follow';
+    case 'cheer':
+      return 'Cheer';
+    default:
+      return 'Overlay';
+  }
+};
+
+const AlertBox = ({ state }: { state: TwitchState | null }) => {
+  const reduce = useReducedMotion();
+  /** The newest id already on screen; set on the first load, so nothing replays. */
+  const seen = useRef<number | null>(null);
+  const [queue, setQueue] = useState<TwitchEvent[]>([]);
+  const [current, setCurrent] = useState<TwitchEvent | null>(null);
+
+  useEffect(() => {
+    if (!state) return;
+    const newest = state.events.reduce(
+      (max, event) => Math.max(max, event.id),
+      0,
+    );
+
+    if (seen.current === null) {
+      seen.current = newest;
+      return;
+    }
+    if (newest <= seen.current) return;
+
+    const fresh = state.events
+      .filter((event) => event.id > (seen.current ?? 0))
+      .sort((a, b) => a.id - b.id);
+    seen.current = newest;
+    setQueue((pending) => [...pending, ...fresh]);
+  }, [state]);
+
+  // One alert at a time, so two donations in a row both get read.
+  useEffect(() => {
+    if (current || queue.length === 0) return;
+    const [next, ...rest] = queue;
+    setQueue(rest);
+    setCurrent(next ?? null);
+  }, [queue, current]);
+
+  useEffect(() => {
+    if (!current) return;
+    const timer = window.setTimeout(() => setCurrent(null), ALERT_MS);
+    return () => window.clearTimeout(timer);
+  }, [current]);
+
+  return (
+    <div aria-live="polite" className="grid place-items-center">
+      <AnimatePresence mode="wait">
+        {current && (
+          <motion.div
+            key={current.id}
+            initial={
+              reduce ? { opacity: 0 } : { opacity: 0, y: 28, scale: 0.96 }
+            }
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -18, scale: 0.98 }}
+            transition={reduce ? { duration: 0 } : spring}
+            className="w-[min(560px,90vw)] rounded-[var(--radius-box)] bg-panel p-7 text-center"
+          >
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
+              {alertKicker(current)}
+            </p>
+
+            <p className="mt-2 text-lg font-medium text-base-content/70">
+              {current.name || 'Anonymous'}
+            </p>
+
+            <p className="mt-1 text-3xl font-bold tabular-nums text-base-content">
+              {alertDetail(current)}
+            </p>
+
+            {current.message ? (
+              <p className="mt-3 text-lg leading-relaxed text-base-content/70">
+                {current.message}
+              </p>
+            ) : null}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+const GoalBar = ({ state }: { state: TwitchState | null }) => {
+  const reduce = useReducedMotion();
+  const goal = state?.goal;
+  if (!state || !goal || !goal.enabled || goal.target <= 0) return null;
+
+  const percent = Math.min(100, Math.max(0, (goal.raised / goal.target) * 100));
+
+  return (
+    <div className="w-[min(640px,90vw)] rounded-[var(--radius-box)] bg-panel p-6">
+      <div className="flex items-baseline justify-between gap-4">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-base-content/45">
+          Donation goal
+        </span>
+        <span className="text-sm tabular-nums text-base-content/50">
+          {Math.round(percent)}%
+        </span>
+      </div>
+
+      <p className="mt-2 text-2xl font-semibold leading-tight text-base-content">
+        {goal.title || 'Stream goal'}
+      </p>
+
+      <div className="mt-4 h-4 overflow-hidden rounded-full bg-field">
+        <motion.div
+          className="h-full rounded-full bg-primary"
+          initial={false}
+          animate={{ width: `${percent}%` }}
+          transition={reduce ? { duration: 0 } : softSpring}
+        />
+      </div>
+
+      <div className="mt-3 flex items-baseline justify-between gap-4 text-sm tabular-nums">
+        <span className="font-medium text-base-content">
+          {money(goal.raised)}
+        </span>
+        <span className="text-base-content/50">of {money(goal.target)}</span>
+      </div>
+    </div>
+  );
+};
+
+const SubathonClock = ({ state }: { state: TwitchState | null }) => {
+  const [remaining, setRemaining] = useState(0);
+
+  // The server is the clock; the local tick keeps the seconds moving between
+  // polls without asking for the state every second.
+  useEffect(() => {
+    if (!state) return;
+    setRemaining(state.subathon.remainingMs);
+  }, [state]);
+
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => setRemaining((value) => Math.max(0, value - 1_000)),
+      1_000,
+    );
+    return () => window.clearInterval(timer);
+  }, []);
+
+  if (!state || !state.subathon.enabled) return null;
+
+  return (
+    <div className="w-[min(520px,90vw)] rounded-[var(--radius-box)] bg-panel p-7 text-center">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-base-content/45">
+        Subathon
+      </p>
+      <p className="mt-2 text-6xl font-bold tabular-nums leading-none text-base-content">
+        {remaining > 0 ? clock(remaining) : "Time's up"}
+      </p>
+      <p className="mt-3 text-sm text-base-content/50">
+        {state.channel ? `twitch.tv/${state.channel}` : 'Stream clock'}
+      </p>
+    </div>
+  );
+};
+
+const OverlayPage = ({ kind }: { kind: OverlayKind }) => {
+  const state = useTwitchState();
+
+  // The page must be see-through for OBS. The class removes the site fill on
+  // both elements: the canvas takes its colour from the root element, so the
+  // body alone would still paint a dark page behind the widgets.
+  useEffect(() => {
+    document.documentElement.classList.add('overlay-page');
+    document.body.classList.add('overlay-page');
+    return () => {
+      document.documentElement.classList.remove('overlay-page');
+      document.body.classList.remove('overlay-page');
+    };
+  }, []);
+
+  return (
+    <div className="pointer-events-none fixed inset-0 grid place-items-center p-8">
+      {kind === 'alerts' && <AlertBox state={state} />}
+      {kind === 'goal' && <GoalBar state={state} />}
+      {kind === 'subathon' && <SubathonClock state={state} />}
+    </div>
+  );
+};
+
+export default OverlayPage;

@@ -39,6 +39,21 @@ import {
   updateInvoice,
 } from '../invoices.ts';
 import { decideReview, deleteReview, listReviews } from '../reviews.ts';
+import {
+  readTwitchState,
+  recordEvent,
+  resetTwitch,
+  TWITCH_EVENT_KINDS,
+  type TwitchEventKind,
+} from '../twitch.ts';
+import {
+  clearTwitchAuth,
+  createTwitchState,
+  readTwitchAuth,
+  TWITCH_STATE_COOKIE,
+  twitchAuthorizeUrl,
+  twitchRedirectUri,
+} from '../twitch-auth.ts';
 import { publishReadme } from '../readme.ts';
 import { createOxaPayment } from '../services/oxapay.ts';
 import {
@@ -116,6 +131,11 @@ export interface AdminRoutes {
   reviewsList(context: RouteContext): Promise<Response>;
   reviewDecide(context: RouteContext): Promise<Response>;
   reviewDelete(context: RouteContext): Promise<Response>;
+  twitchState(context: RouteContext): Promise<Response>;
+  twitchAlert(context: RouteContext): Promise<Response>;
+  twitchReset(context: RouteContext): Promise<Response>;
+  twitchLogin(context: RouteContext): Promise<Response>;
+  twitchDisconnect(context: RouteContext): Promise<Response>;
 }
 
 export function createAdminRoutes(config: Config): AdminRoutes {
@@ -245,12 +265,17 @@ export function createAdminRoutes(config: Config): AdminRoutes {
     async getSettings(context) {
       const user = requireSession(context);
       const settings = await readSettings(config.dataDir);
+      const twitchAuth = await readTwitchAuth(config.dataDir);
       return noStore({
         settings,
         integrations: {
           lanyard: {
             keyConfigured: Boolean(lanyardKey()),
             userId: lanyardTarget(settings, user.id),
+          },
+          twitch: {
+            connected: Boolean(twitchAuth),
+            login: twitchAuth?.login ?? '',
           },
         },
         invoiceOrigin: config.invoiceOrigin,
@@ -434,6 +459,84 @@ export function createAdminRoutes(config: Config): AdminRoutes {
       requireSession(context);
       requireMutation(context);
       await deleteReview(config.dataDir, (context.params.id ?? '').trim());
+      return noStore({ ok: true });
+    },
+
+    /** Send the owner to Twitch to approve the app, then back to the callback. */
+    async twitchLogin(context) {
+      requireSession(context);
+      const settings = await readSettings(config.dataDir);
+      const { clientId, clientSecret } = settings.twitch;
+      if (!clientId || !clientSecret) {
+        throw new HttpError(
+          503,
+          'Add the Twitch client id and client secret first',
+        );
+      }
+
+      const state = createTwitchState();
+      return redirect(
+        twitchAuthorizeUrl(
+          clientId,
+          twitchRedirectUri(requestOrigin(context)),
+          state,
+        ),
+        [
+          buildCookie(TWITCH_STATE_COOKIE, state, {
+            maxAgeSeconds: 600,
+            secure: isSecureRequest(context),
+          }),
+        ],
+      );
+    },
+
+    /** Forget the tokens; the overlays keep working, the live badge stops. */
+    async twitchDisconnect(context) {
+      requireSession(context);
+      requireMutation(context);
+      await clearTwitchAuth(config.dataDir);
+      return noStore({ ok: true });
+    },
+
+    /** The console's own view of the stream: goal, clock and the alert feed. */
+    async twitchState(context) {
+      requireSession(context);
+      const settings = await readSettings(config.dataDir);
+      return noStore(await readTwitchState(config.dataDir, settings.twitch));
+    },
+
+    /** Fire a test alert, and optionally credit it like a real event. */
+    async twitchAlert(context) {
+      requireSession(context);
+      requireMutation(context);
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const kind = String(body.kind ?? 'test') as TwitchEventKind;
+      if (!TWITCH_EVENT_KINDS.includes(kind)) {
+        throw new HttpError(400, 'kind is not a Twitch event');
+      }
+      const amount = Number(body.amount ?? 0);
+      if (!Number.isFinite(amount) || amount < 0 || amount > 5_000) {
+        throw new HttpError(400, 'amount is not a donation');
+      }
+      const settings = await readSettings(config.dataDir);
+      const event = await recordEvent(config.dataDir, settings.twitch, {
+        kind,
+        name: String(body.name ?? 'Test alert').slice(0, 40),
+        amount,
+        message: String(body.message ?? '').slice(0, 140),
+      });
+      return noStore({ event });
+    },
+
+    /** Clear the goal, the subathon clock, or both, for a fresh run. */
+    async twitchReset(context) {
+      requireSession(context);
+      requireMutation(context);
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      await resetTwitch(config.dataDir, {
+        goal: body.goal === true,
+        subathon: body.subathon === true,
+      });
       return noStore({ ok: true });
     },
 

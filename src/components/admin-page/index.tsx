@@ -22,6 +22,7 @@ import {
   FaSignOutAlt,
   FaStar,
   FaTimes,
+  FaTwitch,
 } from 'react-icons/fa';
 import { motion } from 'motion/react';
 import {
@@ -38,6 +39,7 @@ import SitePage from './site';
 import SocialsPage from './socials';
 import InvoicesPage from './invoices';
 import ReviewsAdminPage from './reviews';
+import TwitchPage from './twitch';
 import type { AdminPageProps, FormState, SettingsPatch } from './types';
 import {
   ApiError,
@@ -90,6 +92,13 @@ const PAGES: PageDefinition[] = [
     component: AppearancePage,
   },
   {
+    id: 'twitch',
+    label: 'Twitch',
+    blurb: 'The stream goal, the subathon clock and the overlays OBS shows.',
+    icon: <FaTwitch className="w-4 h-4" />,
+    component: TwitchPage,
+  },
+  {
     id: 'reviews',
     label: 'Reviews',
     blurb: 'Approve or deny reviews that visitors left on the public page.',
@@ -131,11 +140,32 @@ const SIDEBAR_KEY = 'nyxen.console.sidebar';
 /** Matches the drawer's transform transition so it unmounts once it is off-screen. */
 const DRAWER_MS = 300;
 
+/** ISO time to the value a `datetime-local` input expects, in local time. */
+const toLocalInput = (iso: string): string => {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
+    date.getDate(),
+  )}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+
 const toForm = (settings: SiteSettings): FormState => ({
   title: settings.seo.title,
   description: settings.seo.description,
   username: settings.github.username,
   userId: settings.lanyard.userId,
+  twitchChannel: settings.twitch?.channel ?? '',
+  twitchGoalEnabled: settings.twitch?.goal?.enabled ?? true,
+  twitchGoalTitle: settings.twitch?.goal?.title ?? '',
+  twitchGoalTarget: String(settings.twitch?.goal?.target ?? 0),
+  twitchSubathonEnabled: settings.twitch?.subathon?.enabled ?? false,
+  twitchSubathonEndsAt: toLocalInput(settings.twitch?.subathon?.endsAt ?? ''),
+  twitchBonusSeconds: String(
+    settings.twitch?.subathon?.bonusSecondsPerDollar ?? 0,
+  ),
+  twitchEventSubSecret: settings.twitch?.eventSubSecret ?? '',
   seed: settings.profileCard.seed,
   scheme: settings.profileCard.scheme,
   avatarShape: settings.profileCard.avatarShape,

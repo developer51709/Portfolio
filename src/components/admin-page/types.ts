@@ -16,6 +16,17 @@ export interface FormState {
   description: string;
   username: string;
   userId: string;
+  /** The Twitch stream: channel, goal and subathon clock. */
+  twitchChannel: string;
+  twitchGoalEnabled: boolean;
+  twitchGoalTitle: string;
+  /** Kept as text so the field can be cleared while typing. */
+  twitchGoalTarget: string;
+  twitchSubathonEnabled: boolean;
+  /** `datetime-local` value, empty when no end is set. */
+  twitchSubathonEndsAt: string;
+  twitchBonusSeconds: string;
+  twitchEventSubSecret: string;
   seed: string;
   scheme: SiteSettings['profileCard']['scheme'];
   avatarShape: SiteSettings['profileCard']['avatarShape'];
@@ -68,7 +79,13 @@ export interface FormState {
 export type SettingsPatch = Partial<
   Pick<
     SiteSettings,
-    'seo' | 'github' | 'lanyard' | 'profileCard' | 'appearance' | 'social'
+    | 'seo'
+    | 'github'
+    | 'lanyard'
+    | 'twitch'
+    | 'profileCard'
+    | 'appearance'
+    | 'social'
   >
 >;
 
