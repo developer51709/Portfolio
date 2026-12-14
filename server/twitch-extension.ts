@@ -8,7 +8,7 @@
  * the schedule and the socials the owner set in the console.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import type { SiteSettings, SocialKey } from './settings.ts';
+import type { ScheduleEntry, SiteSettings, SocialKey } from './settings.ts';
 
 /** The extension application, kept in the server's environment. */
 export const extensionCredentials = (): {
@@ -111,17 +111,69 @@ const socialUrl = (key: SocialKey, value: string): string => {
   return `https://${text.replace(/^@/, '')}`;
 };
 
-/** One line of the schedule: `Day | time | title`. */
-const scheduleLine = (line: string) => {
-  const [day = '', time = '', ...rest] = line.split('|');
-  return {
-    day: day.trim(),
-    time: time.trim(),
-    title: rest.join('|').trim(),
-  };
+const WEEKDAY_NAMES = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+];
+
+/** `2026-12-24` to `Thu, Dec 24`. */
+const formatDate = (date: string): string => {
+  const [year, month, day] = date.split('-').map(Number);
+  if (!year || !month || !day) return date;
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
 };
 
-/** What the panel shows. Public data only, so the iframe needs no sign-in. */
+/** `20:00` to `8:00 PM`. */
+const formatTime = (time: string): string => {
+  const [hourText, minuteText] = time.split(':');
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return time;
+  const suffix = hour < 12 ? 'AM' : 'PM';
+  return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${suffix}`;
+};
+
+/** One schedule row as the panel shows it. */
+const scheduleCard = (entry: ScheduleEntry) => ({
+  id: entry.id,
+  kind: entry.kind,
+  day:
+    entry.kind === 'weekly'
+      ? `Every ${WEEKDAY_NAMES[entry.weekday ?? 0]}`
+      : formatDate(entry.date),
+  time: entry.time ? formatTime(entry.time) : '',
+  title: entry.title,
+  note: entry.note,
+});
+
+/** Weekly streams first by day, then dated entries by date. */
+const panelSchedule = (entries: ScheduleEntry[]) =>
+  [...entries]
+    .sort((a, b) => {
+      const rankA = a.kind === 'weekly' ? 0 : 1;
+      const rankB = b.kind === 'weekly' ? 0 : 1;
+      if (rankA !== rankB) return rankA - rankB;
+      if (rankA === 0) return (a.weekday ?? 0) - (b.weekday ?? 0);
+      return a.date.localeCompare(b.date);
+    })
+    .map(scheduleCard);
+
+/**
+ * What the panel shows. Public data only, so the iframe needs no sign-in.
+ *
+ * The palette rides along with the text, so the panel looks like the site even
+ * though Twitch serves it from another origin.
+ */
 export function panelContent(settings: SiteSettings) {
   const socials = SOCIAL_ORDER.map((key) => ({
     label: SOCIAL_LABELS[key] ?? key,
@@ -131,7 +183,8 @@ export function panelContent(settings: SiteSettings) {
   return {
     channel: settings.twitch.channel,
     about: settings.twitch.extension.about,
-    schedule: settings.twitch.extension.schedule.map(scheduleLine),
+    schedule: panelSchedule(settings.twitch.extension.schedule),
     socials,
+    appearance: settings.appearance,
   };
 }

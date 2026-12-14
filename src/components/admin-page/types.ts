@@ -7,7 +7,9 @@ import type {
   ReadmeCardItem,
   ReadmeLinkItem,
   ReadmeProjectSettings,
+  ScheduleEntry,
   SiteSettings,
+  TwitchSettings,
 } from '../../interfaces/admin';
 
 /** Everything the console can edit, held once so edits survive page switches. */
@@ -34,8 +36,8 @@ export interface FormState {
   twitchBrbMessage: string;
   /** The About tab of the panel extension. */
   twitchExtensionAbout: string;
-  /** One stream per line: `Day | time | title`. */
-  twitchExtensionSchedule: string;
+  /** Weekly streams, events, holidays and cancelled days. */
+  twitchExtensionSchedule: ScheduleEntry[];
   seed: string;
   scheme: SiteSettings['profileCard']['scheme'];
   avatarShape: SiteSettings['profileCard']['avatarShape'];
@@ -84,19 +86,27 @@ export interface FormState {
   social: Record<string, string>;
 }
 
+/** A Twitch patch: one tab can send just its own nested fields. */
+export type TwitchPatch = Omit<
+  Partial<TwitchSettings>,
+  'goal' | 'subathon' | 'screens' | 'extension'
+> & {
+  goal?: Partial<TwitchSettings['goal']>;
+  subathon?: Partial<TwitchSettings['subathon']>;
+  screens?: {
+    starting?: Partial<TwitchSettings['screens']['starting']>;
+    brb?: Partial<TwitchSettings['screens']['brb']>;
+  };
+  extension?: Partial<TwitchSettings['extension']>;
+};
+
 /** The slices a page may send; the server validates and merges them. */
 export type SettingsPatch = Partial<
   Pick<
     SiteSettings,
-    | 'seo'
-    | 'github'
-    | 'lanyard'
-    | 'twitch'
-    | 'profileCard'
-    | 'appearance'
-    | 'social'
+    'seo' | 'github' | 'lanyard' | 'profileCard' | 'appearance' | 'social'
   >
->;
+> & { twitch?: TwitchPatch };
 
 export interface AdminPageProps {
   form: FormState;

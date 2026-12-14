@@ -111,6 +111,35 @@ export interface AppearanceSettings {
   radius: AppearanceRadius;
 }
 
+/** What one schedule row is: a weekly stream or a dated entry. */
+export type ScheduleKind = 'weekly' | 'event' | 'holiday' | 'cancelled';
+
+export const SCHEDULE_KINDS: readonly ScheduleKind[] = [
+  'weekly',
+  'event',
+  'holiday',
+  'cancelled',
+];
+
+/**
+ * One row of the panel's schedule.
+ *
+ * `weekly` streams repeat on `weekday` (0 = Sunday). `event`, `holiday` and
+ * `cancelled` rows are one date (`YYYY-MM-DD`); `cancelled` marks a day with
+ * no stream, such as a holiday break.
+ */
+export interface ScheduleEntry {
+  id: string;
+  kind: ScheduleKind;
+  title: string;
+  /** 0 (Sunday) to 6 (Saturday); null for dated rows. */
+  weekday: number | null;
+  date: string;
+  /** 24-hour `HH:MM`; empty means no fixed time. */
+  time: string;
+  note: string;
+}
+
 /**
  * The owner's Twitch channel, the donation goal an overlay shows and the
  * subathon clock it counts down.
@@ -142,8 +171,8 @@ export interface TwitchSettings {
   extension: {
     /** The About tab: a short paragraph about the streamer. */
     about: string;
-    /** One line per stream: `Day | time | title`. */
-    schedule: string[];
+    /** Weekly streams, events, holidays and cancelled days. */
+    schedule: ScheduleEntry[];
   };
 }
 
@@ -399,6 +428,105 @@ function toGroups(value: unknown): StackGroup[] {
   });
 }
 
+const WEEKDAY_NAMES = [
+  'sunday',
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+];
+
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** A real calendar date, not just the right shape. */
+const isDate = (value: string): boolean => {
+  if (!DATE_PATTERN.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return (
+    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
+};
+
+/** `Friday` or `fri` to 0-6; anything else is null. */
+const weekdayFromName = (name: string): number | null => {
+  const text = name.trim().toLowerCase();
+  if (!text) return null;
+  const index = WEEKDAY_NAMES.findIndex(
+    (day) => day === text || day.startsWith(text.slice(0, 3)),
+  );
+  return index >= 0 ? index : null;
+};
+
+/** `8pm`, `8:30 pm` and `20:00` all become `HH:MM`; unknown text is blank. */
+const timeFromText = (text: string): string => {
+  const match = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(text.trim());
+  if (!match) return '';
+  let hour = Number(match[1]);
+  const minute = Number(match[2] ?? 0);
+  const suffix = match[3]?.toLowerCase();
+  if (minute > 59) return '';
+  if (suffix === 'pm' && hour < 12) hour += 12;
+  if (suffix === 'am' && hour === 12) hour = 0;
+  if (hour > 23) return '';
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+};
+
+/** An old `Day | time | title` line becomes a weekly entry. */
+function legacyScheduleLine(line: string, index: number): ScheduleEntry {
+  const [day = '', time = '', ...rest] = line.split('|');
+  return {
+    id: `legacy-${index}`,
+    kind: 'weekly',
+    title: rest.join('|').trim(),
+    weekday: weekdayFromName(day) ?? 5,
+    date: '',
+    time: timeFromText(time),
+    note: '',
+  };
+}
+
+/** Stored schedules may be old text lines or new entries; both load as entries. */
+function toSchedule(value: unknown): ScheduleEntry[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .slice(0, 40)
+    .map((entry, index): ScheduleEntry => {
+      if (typeof entry === 'string') return legacyScheduleLine(entry, index);
+      const item = (entry ?? {}) as Partial<ScheduleEntry>;
+      const kind = SCHEDULE_KINDS.includes(item.kind as ScheduleKind)
+        ? (item.kind as ScheduleKind)
+        : 'weekly';
+      const weekday =
+        kind === 'weekly' &&
+        typeof item.weekday === 'number' &&
+        Number.isInteger(item.weekday) &&
+        item.weekday >= 0 &&
+        item.weekday <= 6
+          ? item.weekday
+          : kind === 'weekly'
+            ? 5
+            : null;
+      return {
+        id: String(item.id ?? `entry-${index}`),
+        kind,
+        title: String(item.title ?? ''),
+        weekday,
+        date:
+          kind !== 'weekly' &&
+          typeof item.date === 'string' &&
+          isDate(item.date)
+            ? item.date
+            : '',
+        time: typeof item.time === 'string' ? item.time : '',
+        note: String(item.note ?? ''),
+      };
+    })
+    .filter((entry) => entry.title || entry.note || entry.date);
+}
+
 function storeFor(dataDir: string): JsonStore<SiteSettings> {
   let store = stores.get(dataDir);
   if (!store) {
@@ -465,9 +593,7 @@ function normalize(stored: Partial<SiteSettings>): SiteSettings {
       },
       extension: {
         about: stored.twitch?.extension?.about ?? '',
-        schedule: Array.isArray(stored.twitch?.extension?.schedule)
-          ? stored.twitch.extension.schedule
-          : [],
+        schedule: toSchedule(stored.twitch?.extension?.schedule),
       },
     },
     appearance: { ...emptyAppearance(), ...stored.appearance },
@@ -528,7 +654,9 @@ export async function updateSettings(
         },
         extension: {
           ...current.twitch.extension,
-          schedule: [...current.twitch.extension.schedule],
+          schedule: current.twitch.extension.schedule.map((entry) => ({
+            ...entry,
+          })),
         },
       },
       profileCard: { ...current.profileCard },
@@ -732,17 +860,72 @@ export async function updateSettings(
               'twitch.extension.schedule must be a list',
             );
           }
-          if (fields.schedule.length > 14) {
+          if (fields.schedule.length > 40) {
             throw new HttpError(
               400,
-              'twitch.extension.schedule takes at most 14 lines',
+              'twitch.extension.schedule takes at most 40 entries',
             );
           }
-          next.twitch.extension.schedule = fields.schedule
-            .map((entry, index) =>
-              trim(entry, 120, `twitch.extension.schedule[${index}]`),
-            )
-            .filter(Boolean);
+          next.twitch.extension.schedule = fields.schedule.map(
+            (entry, index): ScheduleEntry => {
+              const name = `twitch.extension.schedule[${index}]`;
+              if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+                throw new HttpError(400, `${name} must be an object`);
+              }
+              const row = entry as Record<string, unknown>;
+              const kind = row.kind === undefined ? 'weekly' : row.kind;
+              if (!SCHEDULE_KINDS.includes(kind as ScheduleKind)) {
+                throw new HttpError(
+                  400,
+                  `${name}.kind must be weekly, event, holiday or cancelled`,
+                );
+              }
+              const type = kind as ScheduleKind;
+              const id =
+                trim(row.id ?? '', 40, `${name}.id`) || `entry-${index}`;
+              const title = trim(row.title ?? '', 80, `${name}.title`);
+              const note = trim(row.note ?? '', 160, `${name}.note`);
+              if (type !== 'cancelled' && !title) {
+                throw new HttpError(400, `${name}.title is required`);
+              }
+
+              let weekday: number | null = null;
+              let date = '';
+              if (type === 'weekly') {
+                const day = row.weekday;
+                if (
+                  typeof day !== 'number' ||
+                  !Number.isInteger(day) ||
+                  day < 0 ||
+                  day > 6
+                ) {
+                  throw new HttpError(
+                    400,
+                    `${name}.weekday must be 0 (Sunday) to 6 (Saturday)`,
+                  );
+                }
+                weekday = day;
+              } else {
+                date = trim(row.date ?? '', 10, `${name}.date`);
+                if (!isDate(date)) {
+                  throw new HttpError(
+                    400,
+                    `${name}.date must be a date like 2026-12-24`,
+                  );
+                }
+              }
+
+              const time = trim(row.time ?? '', 5, `${name}.time`);
+              if (time && !TIME_PATTERN.test(time)) {
+                throw new HttpError(
+                  400,
+                  `${name}.time must be a 24-hour time like 20:00`,
+                );
+              }
+
+              return { id, kind: type, title, weekday, date, time, note };
+            },
+          );
         }
       }
     }

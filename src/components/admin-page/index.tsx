@@ -9,6 +9,7 @@ import {
 } from 'react';
 import {
   FaBars,
+  FaBroadcastTower,
   FaChartLine,
   FaChevronLeft,
   FaChevronRight,
@@ -40,6 +41,7 @@ import SocialsPage from './socials';
 import InvoicesPage from './invoices';
 import ReviewsAdminPage from './reviews';
 import TwitchPage from './twitch';
+import PanelPage from './panel';
 import type { AdminPageProps, FormState, SettingsPatch } from './types';
 import {
   ApiError,
@@ -56,6 +58,7 @@ import { applyAppearance } from '../../utils/appearance';
 
 interface PageDefinition {
   id: string;
+  group: string;
   label: string;
   blurb: string;
   icon: ReactNode;
@@ -63,13 +66,15 @@ interface PageDefinition {
 }
 
 /**
- * The sidebar is this list. A new console page is one entry plus its component:
- * the shell loads the session and settings once and hands every page the same
- * props, so pages never repeat the fetch or the save handling.
+ * The sidebar is this list, split into groups. A new console page is one entry
+ * plus its component: the shell loads the session and settings once and hands
+ * every page the same props, so pages never repeat the fetch or the save
+ * handling.
  */
 const PAGES: PageDefinition[] = [
   {
     id: 'overview',
+    group: 'Overview',
     label: 'Overview',
     blurb: 'Traffic, cache health and what the site is showing right now.',
     icon: <FaChartLine className="w-4 h-4" />,
@@ -77,6 +82,7 @@ const PAGES: PageDefinition[] = [
   },
   {
     id: 'readme',
+    group: 'Website',
     label: 'README card',
     blurb:
       'Style the GitHub profile card your README shows, then copy the embed.',
@@ -85,6 +91,7 @@ const PAGES: PageDefinition[] = [
   },
   {
     id: 'appearance',
+    group: 'Website',
     label: 'Appearance',
     blurb:
       'The site palette: one seed colour, one Material 3 scheme and a corner style.',
@@ -92,35 +99,16 @@ const PAGES: PageDefinition[] = [
     component: AppearancePage,
   },
   {
-    id: 'twitch',
-    label: 'Twitch',
-    blurb: 'The stream goal, the subathon clock and the overlays OBS shows.',
-    icon: <FaTwitch className="w-4 h-4" />,
-    component: TwitchPage,
-  },
-  {
-    id: 'reviews',
-    label: 'Reviews',
-    blurb: 'Approve or deny reviews that visitors left on the public page.',
-    icon: <FaStar className="w-4 h-4" />,
-    component: ReviewsAdminPage,
-  },
-  {
     id: 'seo',
+    group: 'Website',
     label: 'SEO',
     blurb: 'The page title and description people see in search and previews.',
     icon: <FaSearch className="w-4 h-4" />,
     component: SeoPage,
   },
   {
-    id: 'invoices',
-    label: 'Invoices',
-    blurb: 'Issue payment invoices, share their links and track what is paid.',
-    icon: <FaFileInvoiceDollar className="w-4 h-4" />,
-    component: InvoicesPage,
-  },
-  {
     id: 'socials',
+    group: 'Website',
     label: 'Socials',
     blurb: 'The social links on the site and the keys Lanyard shares.',
     icon: <FaShareAlt className="w-4 h-4" />,
@@ -128,12 +116,58 @@ const PAGES: PageDefinition[] = [
   },
   {
     id: 'site',
+    group: 'Website',
     label: 'Site',
     blurb: 'GitHub and Discord identity behind the profile and presence cards.',
     icon: <FaGlobe className="w-4 h-4" />,
     component: SitePage,
   },
+  {
+    id: 'twitch',
+    group: 'Stream',
+    label: 'Twitch',
+    blurb:
+      'The channel, goal, subathon, stream screens, overlays and webhooks.',
+    icon: <FaTwitch className="w-4 h-4" />,
+    component: TwitchPage,
+  },
+  {
+    id: 'panel',
+    group: 'Stream',
+    label: 'Twitch panel',
+    blurb: 'The About text and schedule the Twitch panel extension shows.',
+    icon: <FaBroadcastTower className="w-4 h-4" />,
+    component: PanelPage,
+  },
+  {
+    id: 'reviews',
+    group: 'Community',
+    label: 'Reviews',
+    blurb: 'Approve or deny reviews that visitors left on the public page.',
+    icon: <FaStar className="w-4 h-4" />,
+    component: ReviewsAdminPage,
+  },
+  {
+    id: 'invoices',
+    group: 'Billing',
+    label: 'Invoices',
+    blurb: 'Issue payment invoices, share their links and track what is paid.',
+    icon: <FaFileInvoiceDollar className="w-4 h-4" />,
+    component: InvoicesPage,
+  },
 ];
+
+/** Sidebar groups, in the order their first page appears in `PAGES`. */
+const PAGE_GROUPS: Array<{ name: string; pages: PageDefinition[] }> =
+  PAGES.reduce<Array<{ name: string; pages: PageDefinition[] }>>(
+    (groups, page) => {
+      const group = groups.find((entry) => entry.name === page.group);
+      if (group) group.pages.push(page);
+      else groups.push({ name: page.group, pages: [page] });
+      return groups;
+    },
+    [],
+  );
 
 const DEFAULT_PAGE = PAGES[0].id;
 const SIDEBAR_KEY = 'nyxen.console.sidebar';
@@ -174,8 +208,8 @@ const toForm = (settings: SiteSettings): FormState => ({
   twitchBrbTitle: settings.twitch?.screens?.brb?.title ?? '',
   twitchBrbMessage: settings.twitch?.screens?.brb?.message ?? '',
   twitchExtensionAbout: settings.twitch?.extension?.about ?? '',
-  twitchExtensionSchedule: (settings.twitch?.extension?.schedule ?? []).join(
-    '\n',
+  twitchExtensionSchedule: (settings.twitch?.extension?.schedule ?? []).map(
+    (entry) => ({ ...entry }),
   ),
   seed: settings.profileCard.seed,
   scheme: settings.profileCard.scheme,
@@ -342,46 +376,63 @@ const Sidebar = ({
       </div>
     </div>
 
-    <nav className="flex-1 space-y-1 px-2">
-      {PAGES.map((page) => {
-        const selected = page.id === active;
-        return (
-          <motion.button
-            key={page.id}
-            type="button"
-            onClick={() => onNavigate(page.id)}
-            title={collapsed ? page.label : undefined}
-            aria-current={selected ? 'page' : undefined}
-            whileTap={{ scale: 0.97 }}
-            transition={spring}
-            className={`relative flex w-full items-center rounded-full py-2 text-sm transition-colors duration-200 ${
-              collapsed ? 'justify-center px-0 gap-0' : 'gap-3 px-2.5'
-            } ${
-              selected
-                ? 'font-medium text-primary-content'
-                : 'text-base-content/60 hover:bg-tint hover:text-base-content'
-            }`}
-          >
-            {selected && (
-              <motion.span
-                layoutId="admin-nav-active"
-                transition={spring}
-                className="absolute inset-0 rounded-full bg-primary"
+    <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-2">
+      {PAGE_GROUPS.map((group, groupIndex) => (
+        <div key={group.name}>
+          {groupIndex > 0 &&
+            (collapsed ? (
+              <div
+                aria-hidden="true"
+                className="mx-auto mb-1.5 h-px w-6 bg-line"
               />
-            )}
-            <span
-              className={`relative flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full ${
-                selected ? 'bg-primary-soft text-primary' : 'bg-tint'
-              }`}
-            >
-              {page.icon}
-            </span>
-            <span className={`relative ${labelClass(collapsed)}`}>
-              {page.label}
-            </span>
-          </motion.button>
-        );
-      })}
+            ) : (
+              <p className="px-3 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-base-content/35">
+                {group.name}
+              </p>
+            ))}
+          <div className="space-y-1">
+            {group.pages.map((page) => {
+              const selected = page.id === active;
+              return (
+                <motion.button
+                  key={page.id}
+                  type="button"
+                  onClick={() => onNavigate(page.id)}
+                  title={collapsed ? page.label : undefined}
+                  aria-current={selected ? 'page' : undefined}
+                  whileTap={{ scale: 0.97 }}
+                  transition={spring}
+                  className={`relative flex w-full items-center rounded-full py-2 text-sm transition-colors duration-200 ${
+                    collapsed ? 'justify-center px-0 gap-0' : 'gap-3 px-2.5'
+                  } ${
+                    selected
+                      ? 'font-medium text-primary-content'
+                      : 'text-base-content/60 hover:bg-tint hover:text-base-content'
+                  }`}
+                >
+                  {selected && (
+                    <motion.span
+                      layoutId="admin-nav-active"
+                      transition={spring}
+                      className="absolute inset-0 rounded-full bg-primary"
+                    />
+                  )}
+                  <span
+                    className={`relative flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full ${
+                      selected ? 'bg-primary-soft text-primary' : 'bg-tint'
+                    }`}
+                  >
+                    {page.icon}
+                  </span>
+                  <span className={`relative ${labelClass(collapsed)}`}>
+                    {page.label}
+                  </span>
+                </motion.button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </nav>
 
     <div className="border-t border-line p-2">

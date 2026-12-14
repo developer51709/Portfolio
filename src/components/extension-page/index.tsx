@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   FaBroadcastTower,
   FaCalendarAlt,
   FaLink,
   FaUser,
 } from 'react-icons/fa';
+import type { AppearanceSettings } from '../../interfaces/admin';
+import { applyAppearance } from '../../utils/appearance';
+import { fadeUp, press, spring, stagger } from '../../utils/motion';
 import DiscordMarkdown from '../discord-markdown';
+import SiteBackground from '../site-background';
 
 /**
  * The Twitch panel extension.
@@ -21,14 +26,36 @@ import DiscordMarkdown from '../discord-markdown';
  * The About text goes through the site's own markdown renderer, so the same
  * bold, links, lists and quotes the streamer writes in the admin page show up
  * in the panel.
+ *
+ * The panel runs on Twitch's origin, so it gets the site's palette in the same
+ * response as the text and applies it itself. The colours, the animated shapes
+ * and the motion kit are the site's own, so the panel looks like part of it.
  */
+
+type ScheduleKind = 'weekly' | 'event' | 'holiday' | 'cancelled';
 
 interface PanelContent {
   channel: string;
   about: string;
-  schedule: Array<{ day: string; time: string; title: string }>;
+  schedule: Array<{
+    id: string;
+    kind: ScheduleKind;
+    day: string;
+    time: string;
+    title: string;
+    note: string;
+  }>;
   socials: Array<{ label: string; url: string }>;
+  appearance?: AppearanceSettings;
 }
+
+/** The small label that says what kind of schedule row this is. */
+const KIND_BADGE: Record<ScheduleKind, { label: string; className: string }> = {
+  weekly: { label: 'Weekly', className: 'bg-tint-strong text-base-content/60' },
+  event: { label: 'Event', className: 'bg-primary-soft text-primary' },
+  holiday: { label: 'Holiday', className: 'bg-accent-soft text-accent' },
+  cancelled: { label: 'Cancelled', className: 'bg-error-soft text-error' },
+};
 
 type Tab = 'about' | 'schedule' | 'socials';
 
@@ -55,9 +82,13 @@ const TABS: Array<{ id: Tab; label: string; icon: typeof FaUser }> = [
   { id: 'socials', label: 'Socials', icon: FaLink },
 ];
 
+/** Children of a list rise in order, like the site's own lists. */
+const listVariants = { hidden: {}, show: { transition: stagger() } };
+
 const ExtensionPanelPage = () => {
   const [content, setContent] = useState<PanelContent | null>(null);
   const [tab, setTab] = useState<Tab>('about');
+  const reduce = useReducedMotion();
 
   useEffect(() => {
     let alive = true;
@@ -67,7 +98,11 @@ const ExtensionPanelPage = () => {
     })
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
-        if (alive) setContent(data as PanelContent);
+        if (!alive) return;
+        const panel = data as PanelContent | null;
+        // The palette comes with the text; the CSS tokens update at once.
+        if (panel?.appearance) applyAppearance(panel.appearance);
+        setContent(panel);
       })
       .catch(() => {
         // The panel keeps its empty state; Twitch reloads it with the page.
@@ -95,92 +130,162 @@ const ExtensionPanelPage = () => {
 
   const schedule = content?.schedule ?? [];
   const socials = content?.socials ?? [];
+  const list = reduce ? undefined : listVariants;
+  const item = reduce ? undefined : fadeUp;
 
   return (
-    <div className="flex h-dvh min-h-0 flex-col bg-panel text-base-content">
-      <div className="flex shrink-0 items-center gap-1.5 px-3 pt-3">
-        {TABS.map((entry) => {
-          const Icon = entry.icon;
-          const active = tab === entry.id;
-          return (
-            <button
-              key={entry.id}
-              type="button"
-              onClick={() => setTab(entry.id)}
-              aria-pressed={active}
-              className={`inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-[11px] font-medium ${
-                active
-                  ? 'bg-primary text-primary-content'
-                  : 'bg-field text-base-content/60'
-              }`}
+    <div className="relative isolate flex h-dvh min-h-0 flex-col overflow-hidden bg-base-100 text-base-content">
+      <SiteBackground />
+      <div className="relative z-[1] flex min-h-0 flex-1 flex-col">
+        <div className="flex shrink-0 items-center gap-1.5 px-3 pt-3">
+          {TABS.map((entry) => {
+            const Icon = entry.icon;
+            const active = tab === entry.id;
+            return (
+              <motion.button
+                key={entry.id}
+                type="button"
+                onClick={() => setTab(entry.id)}
+                aria-pressed={active}
+                whileTap={reduce ? undefined : press}
+                className={`relative inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-[11px] font-medium transition-colors duration-200 ${
+                  active
+                    ? 'text-primary-content'
+                    : 'text-base-content/60 hover:text-base-content'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="extension-panel-tab"
+                    transition={spring}
+                    className="absolute inset-0 rounded-full bg-primary"
+                  />
+                )}
+                <Icon className="relative h-3 w-3" />
+                <span className="relative">{entry.label}</span>
+              </motion.button>
+            );
+          })}
+        </div>
+
+        <div className="flex min-h-0 flex-1 flex-col px-3 py-3">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={tab}
+              variants={reduce ? undefined : fadeUp}
+              initial={reduce ? false : 'hidden'}
+              animate="show"
+              exit={
+                reduce
+                  ? undefined
+                  : {
+                      opacity: 0,
+                      y: -6,
+                      transition: { duration: 0.12 },
+                    }
+              }
+              className="min-h-0 flex-1 overflow-y-auto"
             >
-              <Icon className="h-3 w-3" />
-              {entry.label}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-        {tab === 'about' ? (
-          <div className="space-y-2">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
-              {content?.channel ? `twitch.tv/${content.channel}` : 'Stream'}
-            </p>
-            <div className="text-xs leading-relaxed text-base-content/70">
-              <DiscordMarkdown text={content?.about || 'Nothing here yet.'} />
-            </div>
-          </div>
-        ) : null}
-
-        {tab === 'schedule' ? (
-          schedule.length > 0 ? (
-            <ul className="space-y-2">
-              {schedule.map((entry, index) => (
-                <li
-                  key={`${entry.day}-${index}`}
-                  className="rounded-[var(--radius-field)] bg-field p-2.5"
-                >
-                  <p className="text-[11px] font-medium text-primary">
-                    {entry.day}
-                    {entry.time ? ` · ${entry.time}` : ''}
+              {tab === 'about' ? (
+                <div className="space-y-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
+                    {content?.channel
+                      ? `twitch.tv/${content.channel}`
+                      : 'Stream'}
                   </p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-base-content/70">
-                    {entry.title || 'Stream'}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-xs leading-relaxed text-base-content/60">
-              No streams are set yet.
-            </p>
-          )
-        ) : null}
+                  <div className="text-xs leading-relaxed text-base-content/70">
+                    <DiscordMarkdown
+                      text={content?.about || 'Nothing here yet.'}
+                    />
+                  </div>
+                </div>
+              ) : null}
 
-        {tab === 'socials' ? (
-          socials.length > 0 ? (
-            <ul className="space-y-1.5">
-              {socials.map((entry) => (
-                <li key={entry.label}>
-                  <a
-                    href={entry.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center justify-between gap-2 rounded-[var(--radius-field)] bg-field px-2.5 py-2 text-xs text-base-content/70"
+              {tab === 'schedule' ? (
+                schedule.length > 0 ? (
+                  <motion.ul
+                    variants={list}
+                    initial={reduce ? undefined : 'hidden'}
+                    animate="show"
+                    className="space-y-2"
                   >
-                    <span className="truncate">{entry.label}</span>
-                    <FaBroadcastTower className="h-3 w-3 shrink-0 text-primary" />
-                  </a>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-xs leading-relaxed text-base-content/60">
-              No socials are set yet.
-            </p>
-          )
-        ) : null}
+                    {schedule.map((entry) => {
+                      const badge = KIND_BADGE[entry.kind];
+                      const cancelled = entry.kind === 'cancelled';
+                      return (
+                        <motion.li
+                          key={entry.id}
+                          variants={item}
+                          className="rounded-[var(--radius-field)] bg-field p-2.5"
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] ${badge.className}`}
+                            >
+                              {badge.label}
+                            </span>
+                            <p className="text-[11px] font-medium text-primary">
+                              {entry.day}
+                              {entry.time ? ` · ${entry.time}` : ''}
+                            </p>
+                          </div>
+                          <p
+                            className={`mt-0.5 text-xs leading-relaxed ${
+                              cancelled
+                                ? 'line-through text-base-content/45'
+                                : 'text-base-content/70'
+                            }`}
+                          >
+                            {entry.title ||
+                              (cancelled ? 'No stream' : 'Stream')}
+                          </p>
+                          {entry.note ? (
+                            <p className="mt-0.5 text-[11px] leading-relaxed text-base-content/50">
+                              {entry.note}
+                            </p>
+                          ) : null}
+                        </motion.li>
+                      );
+                    })}
+                  </motion.ul>
+                ) : (
+                  <p className="text-xs leading-relaxed text-base-content/60">
+                    No streams are set yet.
+                  </p>
+                )
+              ) : null}
+
+              {tab === 'socials' ? (
+                socials.length > 0 ? (
+                  <motion.ul
+                    variants={list}
+                    initial={reduce ? undefined : 'hidden'}
+                    animate="show"
+                    className="space-y-1.5"
+                  >
+                    {socials.map((entry) => (
+                      <motion.li key={entry.label} variants={item}>
+                        <a
+                          href={entry.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex items-center justify-between gap-2 rounded-[var(--radius-field)] bg-field px-2.5 py-2 text-xs text-base-content/70"
+                        >
+                          <span className="truncate">{entry.label}</span>
+                          <FaBroadcastTower className="h-3 w-3 shrink-0 text-primary" />
+                        </a>
+                      </motion.li>
+                    ))}
+                  </motion.ul>
+                ) : (
+                  <p className="text-xs leading-relaxed text-base-content/60">
+                    No socials are set yet.
+                  </p>
+                )
+              ) : null}
+            </motion.div>
+          </AnimatePresence>
+        </div>
       </div>
     </div>
   );

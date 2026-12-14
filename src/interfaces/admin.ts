@@ -146,6 +146,28 @@ export interface AppearanceSettings {
   radius: AppearanceRadius;
 }
 
+/** What one schedule row is: a weekly stream or a dated entry. */
+export type ScheduleKind = 'weekly' | 'event' | 'holiday' | 'cancelled';
+
+/**
+ * One row of the panel's schedule.
+ *
+ * `weekly` streams repeat on `weekday` (0 = Sunday). `event`, `holiday` and
+ * `cancelled` rows are one date (`YYYY-MM-DD`); `cancelled` marks a day with
+ * no stream, such as a holiday break.
+ */
+export interface ScheduleEntry {
+  id: string;
+  kind: ScheduleKind;
+  title: string;
+  /** 0 (Sunday) to 6 (Saturday); null for dated rows. */
+  weekday: number | null;
+  date: string;
+  /** 24-hour `HH:MM`; empty means no fixed time. */
+  time: string;
+  note: string;
+}
+
 /**
  * The owner's Twitch channel, the donation goal an overlay shows and the
  * subathon clock it counts down.
@@ -174,7 +196,8 @@ export interface TwitchSettings {
   };
   extension: {
     about: string;
-    schedule: string[];
+    /** Weekly streams, events, holidays and cancelled days. */
+    schedule: ScheduleEntry[];
   };
 }
 
