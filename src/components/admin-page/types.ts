@@ -32,7 +32,7 @@ export interface FormState {
   twitchStartingAt: string;
   twitchBrbTitle: string;
   twitchBrbMessage: string;
-  /** One panel per line: `Title | text`. */
+  /** One channel panel per line: `Title | text | link`. */
   twitchPanels: string;
   seed: string;
   scheme: SiteSettings['profileCard']['scheme'];

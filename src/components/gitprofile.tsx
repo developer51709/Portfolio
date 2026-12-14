@@ -47,7 +47,7 @@ import TwitchPage from './twitch-page';
  *   privacy      -> Commission privacy policy
  *   admin        -> Owner-only console (Discord sign-in required)
  *   twitch       -> Stream donations, also served at the root of a `twitch.` host
- *   overlay/<kind> -> OBS browser sources: alerts, goal, subathon, screens, panels
+ *   overlay/<kind> -> OBS browser sources: alerts, goal, subathon, starting and break screens
  *   evolve       -> Hidden design history page, not listed in the nav
  *   anything else -> The site's 404 error page
  */
@@ -261,8 +261,7 @@ const GitProfile = ({ config }: { config: Config }) => {
     overlayKind === 'goal' ||
     overlayKind === 'subathon' ||
     overlayKind === 'starting' ||
-    overlayKind === 'brb' ||
-    overlayKind === 'panels'
+    overlayKind === 'brb'
   ) {
     return <OverlayPage kind={overlayKind} />;
   }

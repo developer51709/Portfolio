@@ -137,7 +137,7 @@ export interface TwitchSettings {
   screens: {
     starting: { title: string; message: string; startsAt: string };
     brb: { title: string; message: string };
-    /** One line per panel: `Title | text`. */
+    /** One line per channel panel: `Title | text | link`. */
     panels: string[];
   };
 }

@@ -13,8 +13,7 @@ import { softSpring, spring } from '../../utils/motion';
  * streamer is still reading the donation.
  */
 
-type OverlayKind =
-  'alerts' | 'goal' | 'subathon' | 'starting' | 'brb' | 'panels';
+type OverlayKind = 'alerts' | 'goal' | 'subathon' | 'starting' | 'brb';
 
 type EventKind = 'donation' | 'sub' | 'follow' | 'cheer' | 'test';
 
@@ -47,7 +46,6 @@ interface TwitchState {
   screens: {
     starting: { title: string; message: string; startsAt: string };
     brb: { title: string; message: string };
-    panels: string[];
   };
   now: string;
 }
@@ -371,39 +369,6 @@ const BrbScreen = ({ state }: { state: TwitchState | null }) => {
   );
 };
 
-/**
- * The owner's own panels, one card each. A line is `Title | text`; a line
- * without the bar is a title alone.
- */
-const PanelsOverlay = ({ state }: { state: TwitchState | null }) => {
-  const panels = (state?.screens?.panels ?? []).map((line) => {
-    const [title, ...rest] = line.split('|');
-    return { title: (title ?? '').trim(), text: rest.join('|').trim() };
-  });
-
-  if (panels.length === 0) return null;
-
-  return (
-    <div className="grid w-[min(420px,90vw)] gap-3">
-      {panels.map((panel, index) => (
-        <div
-          key={`${panel.title}-${index}`}
-          className="rounded-[var(--radius-box)] bg-panel p-5"
-        >
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
-            {panel.title || 'Panel'}
-          </p>
-          {panel.text ? (
-            <p className="mt-2 text-base leading-relaxed text-base-content/70">
-              {panel.text}
-            </p>
-          ) : null}
-        </div>
-      ))}
-    </div>
-  );
-};
-
 const OverlayPage = ({ kind }: { kind: OverlayKind }) => {
   const state = useTwitchState();
 
@@ -426,7 +391,6 @@ const OverlayPage = ({ kind }: { kind: OverlayKind }) => {
       {kind === 'subathon' && <SubathonClock state={state} />}
       {kind === 'starting' && <StartingScreen state={state} />}
       {kind === 'brb' && <BrbScreen state={state} />}
-      {kind === 'panels' && <PanelsOverlay state={state} />}
     </div>
   );
 };

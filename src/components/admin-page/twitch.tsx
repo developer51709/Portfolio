@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   FaBroadcastTower,
@@ -82,12 +82,6 @@ const OVERLAYS = [
     path: '/overlay/brb',
     hint: 'The break screen, with its own title and note.',
   },
-  {
-    id: 'panels',
-    label: 'Stream panels',
-    path: '/overlay/panels',
-    hint: 'Your own panels, one line each: Title | text.',
-  },
 ];
 
 const EVENT_LABELS: Record<string, string> = {
@@ -112,6 +106,96 @@ const clock = (ms: number): string => {
   return `${hours}h ${String(minutes).padStart(2, '0')}m ${String(
     seconds,
   ).padStart(2, '0')}s`;
+};
+
+/** Twitch shows a channel panel as a 320 × 100 image with a link. */
+const PANEL_WIDTH = 320;
+const PANEL_HEIGHT = 100;
+
+/** Break a line into at most two rows that fit the panel. */
+const wrapText = (
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  max: number,
+): string[] => {
+  const rows: string[] = [];
+  let row = '';
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const next = row ? `${row} ${word}` : word;
+    if (row && ctx.measureText(next).width > max) {
+      rows.push(row);
+      row = word;
+    } else {
+      row = next;
+    }
+  }
+  if (row) rows.push(row);
+  return rows.slice(0, 2);
+};
+
+/**
+ * One channel panel, drawn at the size Twitch shows it. Twitch has no way for
+ * a site to add a panel, so the owner downloads the image and uploads it.
+ */
+const PanelPreview = ({ line }: { line: string }) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [url, setUrl] = useState('');
+  const [title, text, link] = line.split('|').map((part) => part.trim());
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+
+    const styles = getComputedStyle(document.documentElement);
+    const token = (name: string, fallback: string) =>
+      styles.getPropertyValue(name).trim() || fallback;
+
+    ctx.clearRect(0, 0, PANEL_WIDTH, PANEL_HEIGHT);
+    ctx.fillStyle = token('--color-base-200', '#1b1d24');
+    ctx.fillRect(0, 0, PANEL_WIDTH, PANEL_HEIGHT);
+
+    ctx.fillStyle = token('--color-primary', '#b9c6ff');
+    ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillText((title || 'Panel').toUpperCase(), 16, 32);
+
+    ctx.fillStyle = token('--color-base-content', '#e8e9ee');
+    ctx.font = '500 15px ui-sans-serif, system-ui, sans-serif';
+    wrapText(ctx, text || '', PANEL_WIDTH - 32).forEach((row, index) => {
+      ctx.fillText(row, 16, 56 + index * 20);
+    });
+
+    setUrl(canvas.toDataURL('image/png'));
+  }, [title, text]);
+
+  const name =
+    (title || 'panel')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'panel';
+
+  return (
+    <div className="grid gap-2">
+      <canvas
+        ref={canvasRef}
+        width={PANEL_WIDTH}
+        height={PANEL_HEIGHT}
+        className="w-full rounded-[var(--radius-field)]"
+      />
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate text-[11px] text-base-content/40">
+          {link || 'No link'}
+        </span>
+        <a
+          href={url}
+          download={`${name}.png`}
+          className="btn btn-ghost h-8 shrink-0 rounded-full px-3 text-xs"
+        >
+          Download PNG
+        </a>
+      </div>
+    </div>
+  );
 };
 
 /**
@@ -271,6 +355,11 @@ const TwitchPage = ({
   };
 
   const lastEvent = state?.events[0];
+  const panelLines = form.twitchPanels
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 6);
 
   return (
     <form onSubmit={onSubmit} className="space-y-6">
@@ -320,7 +409,7 @@ const TwitchPage = ({
       <Section
         icon={<FaBroadcastTower className="w-5 h-5" />}
         title="Stream screens"
-        description="The starting soon screen, the break screen and your own panels."
+        description="The starting soon screen and the break screen."
       >
         <div className="grid gap-4">
           <Field
@@ -364,26 +453,64 @@ const TwitchPage = ({
             maxLength={140}
             onChange={(twitchBrbMessage) => set({ twitchBrbMessage })}
           />
-          <label className="block">
-            <span className="mb-1.5 block text-[11px] font-medium uppercase tracking-widest text-base-content/40">
-              Panels, one per line: Title | text
-            </span>
-            <textarea
-              value={form.twitchPanels}
-              onChange={(event) => set({ twitchPanels: event.target.value })}
-              rows={4}
-              placeholder={
-                'Schedule | Every Friday at 8pm\nSocials | All links on the site'
-              }
-              className={`${inputClass} min-h-24 resize-y`}
-            />
-          </label>
+
           <SaveRow
             saving={saving}
             savedAt={savedAt}
             label="Save stream screens"
           />
         </div>
+      </Section>
+
+      <Section
+        icon={<FaLink className="w-5 h-5" />}
+        title="Channel panels"
+        description="The panels below your stream and in your About tab. Twitch takes them as images, so download each one and upload it there."
+      >
+        <label className="block">
+          <span className="mb-1.5 block text-[11px] font-medium uppercase tracking-widest text-base-content/40">
+            One panel per line: Title | text | link
+          </span>
+          <textarea
+            value={form.twitchPanels}
+            onChange={(event) => set({ twitchPanels: event.target.value })}
+            rows={4}
+            placeholder={
+              'Schedule | Every Friday at 8pm | https://twitch.tv/your_channel/schedule\nSocials | All links on the site | https://your-site.com'
+            }
+            className={`${inputClass} min-h-24 resize-y`}
+          />
+        </label>
+
+        {panelLines.length > 0 ? (
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            {panelLines.map((line, index) => (
+              <PanelPreview key={`${line}-${index}`} line={line} />
+            ))}
+          </div>
+        ) : null}
+
+        <p className="mt-3 text-xs leading-relaxed text-base-content/45">
+          Twitch does not let a site add a panel for you. Download the image,
+          then add it on{' '}
+          <a
+            href={`https://dashboard.twitch.tv/u/${
+              form.twitchChannel || 'your_channel'
+            }/content/channel`}
+            target="_blank"
+            rel="noreferrer"
+            className="text-primary"
+          >
+            your channel page
+          </a>{' '}
+          and set the link on the panel.
+        </p>
+
+        <SaveRow
+          saving={saving}
+          savedAt={savedAt}
+          label="Save channel panels"
+        />
       </Section>
 
       <Section
