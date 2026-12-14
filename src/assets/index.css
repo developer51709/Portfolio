@@ -1136,7 +1136,7 @@ svg {
 }
 
 .discord-markdown .discord-md-link {
-  color: #00a8fc;
+  color: var(--color-primary);
   text-decoration: none;
 }
 
@@ -1164,7 +1164,7 @@ svg {
 .discord-markdown .discord-md-mention {
   display: inline;
   padding: 1px 4px;
-  color: #dce4ff;
+  color: var(--color-primary);
   background: var(--color-tint-strong);
   border: 0;
   border-radius: 4px;
@@ -1176,7 +1176,7 @@ svg {
 .discord-markdown .discord-md-timestamp {
   display: inline-block;
   padding: 0 4px;
-  color: #b5bac1;
+  color: var(--color-muted);
   background: var(--color-row);
   border-radius: 3px;
   font-size: 0.92em;
@@ -1186,7 +1186,7 @@ svg {
   position: relative;
   margin: 2px 0;
   padding-left: 12px;
-  color: #b5bac1;
+  color: var(--color-muted);
   border-left: 0;
 }
 
@@ -1196,7 +1196,8 @@ svg {
   bottom: 0;
   left: 0;
   width: 4px;
-  background: #4e5058;
+  /* The bar wears the quote's own tone, so it reads as part of the text. */
+  background: var(--color-muted);
   border-radius: 4px;
   content: '';
 }
@@ -1218,7 +1219,7 @@ svg {
   margin: 0 -2px;
   padding: 0 2px;
   border-radius: 4px;
-  background: #202225;
+  background: var(--color-tint-strong);
   cursor: pointer;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
@@ -1242,7 +1243,7 @@ svg {
 }
 
 .discord-markdown .discord-md-spoiler:focus-visible {
-  outline: 2px solid #00a8fc;
+  outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
 
@@ -1250,7 +1251,7 @@ svg {
   max-width: 100%;
   margin: 8px 0;
   overflow-x: auto;
-  border: 1px solid #3f4147;
+  border: 1px solid var(--color-line);
   border-radius: 7px;
 }
 
@@ -1265,12 +1266,12 @@ svg {
   padding: 8px 10px;
   text-align: left;
   vertical-align: top;
-  border-bottom: 1px solid #3f4147;
+  border-bottom: 1px solid var(--color-line);
 }
 
 .discord-markdown .discord-md-table th {
-  color: #f2f3f5;
-  background: #2b2d31;
+  color: var(--color-base-content);
+  background: var(--color-field);
   font-weight: 700;
 }
 
@@ -1279,7 +1280,7 @@ svg {
 }
 
 .discord-markdown .discord-md-table tbody tr:nth-child(even) td {
-  background: #232428;
+  background: var(--color-row);
 }
 
 /* Discord display-name fonts (Nitro name styling). `font_id` → face lives in
