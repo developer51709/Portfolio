@@ -283,7 +283,9 @@ export function createApp(config: Config): App {
             headers: {
               'access-control-allow-methods':
                 'GET, HEAD, OPTIONS, POST, PUT, DELETE',
-              'access-control-allow-headers': 'Accept, Content-Type',
+              // Authorization carries the extension's Twitch token.
+              'access-control-allow-headers':
+                'Accept, Content-Type, Authorization',
               'access-control-max-age': '86400',
             },
           }),

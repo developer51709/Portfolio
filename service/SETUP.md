@@ -179,6 +179,26 @@ small portal note instead of the portfolio. Unset the variables to keep links on
 the main domain (`/invoice/<id>`); the console's copy button follows
 `INVOICE_ORIGIN` when it is set.
 
+### Twitch panel extension
+
+The panel below the stream is a separate build, because Twitch serves it from
+its own CDN instead of this site:
+
+```bash
+npm run build:extension
+```
+
+That writes `dist-extension/` and zips it to
+`twitch-extension/panel-extension.zip`. Upload that ZIP under **Files** in the
+Extensions Manager, and set **Panel Viewer Path** to `index.html` and **Panel
+Height** to `300`.
+
+The build bakes in the site origin for the panel's API call. It defaults to
+`https://nyxen.dev`; set `VITE_PANEL_API_ORIGIN` before the build when the site
+lives somewhere else. The panel calls `/api/twitch/extension/panel` from
+Twitch's origin, and that route answers `access-control-allow-origin: *`, so it
+works even when `ALLOWED_ORIGINS` lists only this site.
+
 ## 4. Cloudflare Tunnel
 
 ```bash

@@ -25,3 +25,4 @@ dist-ssr
 # VM host
 .env
 /dist-server/
+/dist-extension/

@@ -164,11 +164,21 @@ export function twitchLive(config: Config) {
   };
 }
 
+/**
+ * The panel runs in Twitch's iframe on `<id>.ext-twitch.tv`, so its calls here
+ * are cross-origin. The data is public and carries no cookies, so any origin
+ * may read it. This also covers a site that lists `ALLOWED_ORIGINS`, which
+ * would otherwise refuse the Twitch origin.
+ */
+const extensionCors = { 'access-control-allow-origin': '*' };
+
 /** What the panel extension shows: the About text, the schedule, the socials. */
 export function twitchExtensionPanel(config: Config) {
   return async (): Promise<Response> => {
     const settings = await readSettings(config.dataDir);
-    return json(panelContent(settings), { headers: noStore });
+    return json(panelContent(settings), {
+      headers: { ...noStore, ...extensionCors },
+    });
   };
 }
 
@@ -192,7 +202,7 @@ export function twitchExtensionVerify() {
 
     return json(
       { ok: true, channelId: auth.channelId, role: auth.role },
-      { headers: noStore },
+      { headers: { ...noStore, ...extensionCors } },
     );
   };
 }

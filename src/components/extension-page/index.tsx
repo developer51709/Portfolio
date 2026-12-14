@@ -37,6 +37,18 @@ interface TwitchExt {
   onAuthorized: (callback: (auth: { token: string }) => void) => void;
 }
 
+/**
+ * The site the panel reads from.
+ *
+ * On the site itself this is empty, so the request stays same-origin. The
+ * Twitch build bakes in the public site, because the panel runs in an iframe on
+ * Twitch's CDN and cannot use a relative path.
+ */
+const API_ORIGIN = String(import.meta.env.VITE_PANEL_API_ORIGIN ?? '').replace(
+  /\/+$/,
+  '',
+);
+
 const TABS: Array<{ id: Tab; label: string; icon: typeof FaUser }> = [
   { id: 'about', label: 'About', icon: FaUser },
   { id: 'schedule', label: 'Schedule', icon: FaCalendarAlt },
@@ -50,7 +62,9 @@ const ExtensionPanelPage = () => {
   useEffect(() => {
     let alive = true;
 
-    void fetch('/api/twitch/extension/panel', { cache: 'no-store' })
+    void fetch(`${API_ORIGIN}/api/twitch/extension/panel`, {
+      cache: 'no-store',
+    })
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
         if (alive) setContent(data as PanelContent);
@@ -72,7 +86,7 @@ const ExtensionPanelPage = () => {
     if (!ext?.onAuthorized) return;
 
     ext.onAuthorized(({ token }) => {
-      void fetch('/api/twitch/extension/verify', {
+      void fetch(`${API_ORIGIN}/api/twitch/extension/verify`, {
         method: 'POST',
         headers: { authorization: `Bearer ${token}` },
       }).catch(() => {});
