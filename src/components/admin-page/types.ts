@@ -27,6 +27,13 @@ export interface FormState {
   twitchSubathonEndsAt: string;
   twitchBonusSeconds: string;
   twitchEventSubSecret: string;
+  twitchStartingTitle: string;
+  twitchStartingMessage: string;
+  twitchStartingAt: string;
+  twitchBrbTitle: string;
+  twitchBrbMessage: string;
+  /** One panel per line: `Title | text`. */
+  twitchPanels: string;
   seed: string;
   scheme: SiteSettings['profileCard']['scheme'];
   avatarShape: SiteSettings['profileCard']['avatarShape'];

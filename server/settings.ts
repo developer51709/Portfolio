@@ -133,9 +133,13 @@ export interface TwitchSettings {
   };
   /** Shared secret Twitch signs its EventSub webhooks with. */
   eventSubSecret: string;
-  /** The Twitch application the owner connects with. */
-  clientId: string;
-  clientSecret: string;
+  /** The stream screens and the panels the stream shows. */
+  screens: {
+    starting: { title: string; message: string; startsAt: string };
+    brb: { title: string; message: string };
+    /** One line per panel: `Title | text`. */
+    panels: string[];
+  };
 }
 
 /**
@@ -273,8 +277,11 @@ const emptyTwitch = (): TwitchSettings => ({
   goal: { enabled: true, title: 'Stream goal', target: 250 },
   subathon: { enabled: false, endsAt: '', bonusSecondsPerDollar: 60 },
   eventSubSecret: '',
-  clientId: '',
-  clientSecret: '',
+  screens: {
+    starting: { title: 'Starting soon', message: '', startsAt: '' },
+    brb: { title: 'Back in a moment', message: '' },
+    panels: [],
+  },
 });
 
 const defaults = (): SiteSettings => ({
@@ -433,6 +440,21 @@ export async function readSettings(dataDir: string): Promise<SiteSettings> {
       ...stored.twitch,
       goal: { ...emptyTwitch().goal, ...stored.twitch?.goal },
       subathon: { ...emptyTwitch().subathon, ...stored.twitch?.subathon },
+      screens: {
+        ...emptyTwitch().screens,
+        ...stored.twitch?.screens,
+        starting: {
+          ...emptyTwitch().screens.starting,
+          ...stored.twitch?.screens?.starting,
+        },
+        brb: {
+          ...emptyTwitch().screens.brb,
+          ...stored.twitch?.screens?.brb,
+        },
+        panels: Array.isArray(stored.twitch?.screens?.panels)
+          ? stored.twitch.screens.panels
+          : [],
+      },
     },
     appearance: { ...emptyAppearance(), ...stored.appearance },
     social: { ...emptySocial(), ...stored.social },
@@ -478,6 +500,12 @@ export async function updateSettings(
         ...current.twitch,
         goal: { ...current.twitch.goal },
         subathon: { ...current.twitch.subathon },
+        screens: {
+          ...current.twitch.screens,
+          starting: { ...current.twitch.screens.starting },
+          brb: { ...current.twitch.screens.brb },
+          panels: [...current.twitch.screens.panels],
+        },
       },
       profileCard: { ...current.profileCard },
       appearance: { ...current.appearance },
@@ -610,15 +638,66 @@ export async function updateSettings(
         );
       }
 
-      if (stream.clientId !== undefined) {
-        next.twitch.clientId = trim(stream.clientId, 64, 'twitch.clientId');
-      }
-      if (stream.clientSecret !== undefined) {
-        next.twitch.clientSecret = trim(
-          stream.clientSecret,
-          200,
-          'twitch.clientSecret',
-        );
+      const screens = stream.screens;
+      if (screens !== undefined) {
+        if (!screens || typeof screens !== 'object' || Array.isArray(screens)) {
+          throw new HttpError(400, 'twitch.screens must be an object');
+        }
+        const board = screens as Record<string, unknown>;
+        for (const key of ['starting', 'brb'] as const) {
+          const screen = board[key];
+          if (screen === undefined) continue;
+          if (!screen || typeof screen !== 'object' || Array.isArray(screen)) {
+            throw new HttpError(400, `twitch.screens.${key} must be an object`);
+          }
+          const fields = screen as Record<string, unknown>;
+          if (fields.title !== undefined) {
+            next.twitch.screens[key].title = trim(
+              fields.title,
+              60,
+              `twitch.screens.${key}.title`,
+            );
+          }
+          if (fields.message !== undefined) {
+            next.twitch.screens[key].message = trim(
+              fields.message,
+              140,
+              `twitch.screens.${key}.message`,
+            );
+          }
+          if (key === 'starting' && fields.startsAt !== undefined) {
+            const startsAt = trim(
+              fields.startsAt,
+              40,
+              'twitch.screens.starting.startsAt',
+            );
+            if (startsAt && Number.isNaN(new Date(startsAt).getTime())) {
+              throw new HttpError(
+                400,
+                'twitch.screens.starting.startsAt must be a date and time',
+              );
+            }
+            next.twitch.screens.starting.startsAt = startsAt
+              ? new Date(startsAt).toISOString()
+              : '';
+          }
+        }
+        if (board.panels !== undefined) {
+          if (!Array.isArray(board.panels)) {
+            throw new HttpError(400, 'twitch.screens.panels must be a list');
+          }
+          if (board.panels.length > 6) {
+            throw new HttpError(
+              400,
+              'twitch.screens.panels takes at most 6 panels',
+            );
+          }
+          next.twitch.screens.panels = board.panels
+            .map((entry, index) =>
+              trim(entry, 120, `twitch.screens.panels[${index}]`),
+            )
+            .filter(Boolean);
+        }
       }
     }
 

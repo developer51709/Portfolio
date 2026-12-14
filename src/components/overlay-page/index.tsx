@@ -13,7 +13,8 @@ import { softSpring, spring } from '../../utils/motion';
  * streamer is still reading the donation.
  */
 
-type OverlayKind = 'alerts' | 'goal' | 'subathon';
+type OverlayKind =
+  'alerts' | 'goal' | 'subathon' | 'starting' | 'brb' | 'panels';
 
 type EventKind = 'donation' | 'sub' | 'follow' | 'cheer' | 'test';
 
@@ -43,6 +44,11 @@ interface TwitchState {
     bonusSeconds: number;
   };
   events: TwitchEvent[];
+  screens: {
+    starting: { title: string; message: string; startsAt: string };
+    brb: { title: string; message: string };
+    panels: string[];
+  };
   now: string;
 }
 
@@ -296,6 +302,108 @@ const SubathonClock = ({ state }: { state: TwitchState | null }) => {
   );
 };
 
+/**
+ * The starting soon screen: the title, the note and the time left until the
+ * start time the owner set. Without a start time it shows the title alone.
+ */
+const StartingScreen = ({ state }: { state: TwitchState | null }) => {
+  const [left, setLeft] = useState<number | null>(null);
+  const startsAt = state?.screens?.starting?.startsAt ?? '';
+
+  useEffect(() => {
+    if (!startsAt) {
+      setLeft(null);
+      return;
+    }
+    const target = new Date(startsAt).getTime();
+    if (Number.isNaN(target)) {
+      setLeft(null);
+      return;
+    }
+    const tick = () => setLeft(Math.max(0, target - Date.now()));
+    tick();
+    const timer = window.setInterval(tick, 1_000);
+    return () => window.clearInterval(timer);
+  }, [startsAt]);
+
+  const screen = state?.screens?.starting;
+
+  return (
+    <div className="w-[min(900px,92vw)] rounded-[var(--radius-box)] bg-panel p-12 text-center">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
+        Stream
+      </p>
+      <p className="mt-3 text-5xl font-bold leading-tight tracking-[-0.02em] text-base-content">
+        {screen?.title || 'Starting soon'}
+      </p>
+      {screen?.message ? (
+        <p className="mt-4 text-xl leading-relaxed text-base-content/70">
+          {screen.message}
+        </p>
+      ) : null}
+      {left !== null ? (
+        <p className="mt-8 text-4xl font-semibold tabular-nums text-base-content">
+          {left > 0 ? `Starts in ${clock(left)}` : 'Starting now'}
+        </p>
+      ) : null}
+    </div>
+  );
+};
+
+/** The break screen: its own title and note, with nothing counting down. */
+const BrbScreen = ({ state }: { state: TwitchState | null }) => {
+  const screen = state?.screens?.brb;
+
+  return (
+    <div className="w-[min(900px,92vw)] rounded-[var(--radius-box)] bg-panel p-12 text-center">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
+        Break
+      </p>
+      <p className="mt-3 text-5xl font-bold leading-tight tracking-[-0.02em] text-base-content">
+        {screen?.title || 'Back in a moment'}
+      </p>
+      {screen?.message ? (
+        <p className="mt-4 text-xl leading-relaxed text-base-content/70">
+          {screen.message}
+        </p>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * The owner's own panels, one card each. A line is `Title | text`; a line
+ * without the bar is a title alone.
+ */
+const PanelsOverlay = ({ state }: { state: TwitchState | null }) => {
+  const panels = (state?.screens?.panels ?? []).map((line) => {
+    const [title, ...rest] = line.split('|');
+    return { title: (title ?? '').trim(), text: rest.join('|').trim() };
+  });
+
+  if (panels.length === 0) return null;
+
+  return (
+    <div className="grid w-[min(420px,90vw)] gap-3">
+      {panels.map((panel, index) => (
+        <div
+          key={`${panel.title}-${index}`}
+          className="rounded-[var(--radius-box)] bg-panel p-5"
+        >
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
+            {panel.title || 'Panel'}
+          </p>
+          {panel.text ? (
+            <p className="mt-2 text-base leading-relaxed text-base-content/70">
+              {panel.text}
+            </p>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+};
+
 const OverlayPage = ({ kind }: { kind: OverlayKind }) => {
   const state = useTwitchState();
 
@@ -316,6 +424,9 @@ const OverlayPage = ({ kind }: { kind: OverlayKind }) => {
       {kind === 'alerts' && <AlertBox state={state} />}
       {kind === 'goal' && <GoalBar state={state} />}
       {kind === 'subathon' && <SubathonClock state={state} />}
+      {kind === 'starting' && <StartingScreen state={state} />}
+      {kind === 'brb' && <BrbScreen state={state} />}
+      {kind === 'panels' && <PanelsOverlay state={state} />}
     </div>
   );
 };

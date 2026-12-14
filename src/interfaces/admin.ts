@@ -168,6 +168,11 @@ export interface TwitchSettings {
   };
   /** Shared secret Twitch signs its EventSub webhooks with. */
   eventSubSecret: string;
+  screens: {
+    starting: { title: string; message: string; startsAt: string };
+    brb: { title: string; message: string };
+    panels: string[];
+  };
 }
 
 export interface SiteSettings {

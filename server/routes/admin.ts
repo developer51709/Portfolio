@@ -52,6 +52,7 @@ import {
   readTwitchAuth,
   TWITCH_STATE_COOKIE,
   twitchAuthorizeUrl,
+  twitchCredentials,
   twitchRedirectUri,
 } from '../twitch-auth.ts';
 import { publishReadme } from '../readme.ts';
@@ -465,12 +466,11 @@ export function createAdminRoutes(config: Config): AdminRoutes {
     /** Send the owner to Twitch to approve the app, then back to the callback. */
     async twitchLogin(context) {
       requireSession(context);
-      const settings = await readSettings(config.dataDir);
-      const { clientId, clientSecret } = settings.twitch;
+      const { clientId, clientSecret } = twitchCredentials();
       if (!clientId || !clientSecret) {
         throw new HttpError(
           503,
-          'Add the Twitch client id and client secret first',
+          'TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET are not configured',
         );
       }
 

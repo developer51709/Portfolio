@@ -108,6 +108,8 @@ export interface TwitchState {
     bonusSeconds: number;
   };
   events: TwitchEvent[];
+  /** The stream screens and panels, so the overlays can draw them. */
+  screens: TwitchSettings['screens'];
   now: string;
 }
 
@@ -145,6 +147,7 @@ export function buildTwitchState(
       bonusSeconds: data.bonusSeconds,
     },
     events: data.events,
+    screens: settings.screens,
     now: new Date(now).toISOString(),
   };
 }

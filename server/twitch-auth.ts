@@ -89,6 +89,18 @@ export async function clearTwitchAuth(dataDir: string): Promise<void> {
   await storeFor(dataDir).update(() => ({ auth: null }));
 }
 
+/**
+ * The Twitch application the site signs in with. It lives in the server's
+ * environment, so the owner never pastes a secret into a page.
+ */
+export const twitchCredentials = (): {
+  clientId: string;
+  clientSecret: string;
+} => ({
+  clientId: process.env.TWITCH_CLIENT_ID ?? '',
+  clientSecret: process.env.TWITCH_CLIENT_SECRET ?? '',
+});
+
 /** Where Twitch sends the owner back; it must be registered on the app. */
 export const twitchRedirectUri = (origin: string): string =>
   `${origin}/api/twitch/callback`;

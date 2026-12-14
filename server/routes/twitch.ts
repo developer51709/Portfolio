@@ -35,6 +35,7 @@ import {
   fetchTwitchLive,
   saveTwitchAuth,
   TWITCH_STATE_COOKIE,
+  twitchCredentials,
   twitchRedirectUri,
   usableTwitchAuth,
   type TwitchLive,
@@ -66,10 +67,12 @@ function isRateLimited(ip: string): boolean {
  */
 export function twitchAuthCallback(config: Config) {
   return async (context: RouteContext): Promise<Response> => {
-    const settings = await readSettings(config.dataDir);
-    const { clientId, clientSecret } = settings.twitch;
+    const { clientId, clientSecret } = twitchCredentials();
     if (!clientId || !clientSecret) {
-      throw new HttpError(503, 'Twitch sign-in is not configured');
+      throw new HttpError(
+        503,
+        'TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET are not configured',
+      );
     }
 
     const cookies = parseCookies(context.request.headers.get('cookie'));
@@ -115,11 +118,8 @@ export function twitchLive(config: Config) {
   return async (): Promise<Response> => {
     const settings = await readSettings(config.dataDir);
     const channel = settings.twitch.channel;
-    const auth = await usableTwitchAuth(
-      config.dataDir,
-      settings.twitch.clientId,
-      settings.twitch.clientSecret,
-    );
+    const { clientId, clientSecret } = twitchCredentials();
+    const auth = await usableTwitchAuth(config.dataDir, clientId, clientSecret);
 
     if (!auth) {
       const offline: TwitchLive = {
@@ -141,7 +141,7 @@ export function twitchLive(config: Config) {
     }
 
     const { live, stream } = await fetchTwitchLive(
-      settings.twitch.clientId,
+      clientId,
       auth.accessToken,
       channel || auth.login,
     );

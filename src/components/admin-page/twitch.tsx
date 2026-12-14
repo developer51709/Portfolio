@@ -70,6 +70,24 @@ const OVERLAYS = [
     path: '/overlay/subathon',
     hint: 'The time left, counting down live.',
   },
+  {
+    id: 'starting',
+    label: 'Starting soon',
+    path: '/overlay/starting',
+    hint: 'The title, the note and the countdown to the start time.',
+  },
+  {
+    id: 'brb',
+    label: 'Be right back',
+    path: '/overlay/brb',
+    hint: 'The break screen, with its own title and note.',
+  },
+  {
+    id: 'panels',
+    label: 'Stream panels',
+    path: '/overlay/panels',
+    hint: 'Your own panels, one line each: Title | text.',
+  },
 ];
 
 const EVENT_LABELS: Record<string, string> = {
@@ -117,6 +135,17 @@ const TwitchPage = ({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [connection, setConnection] = useState<{
+    connected: boolean;
+    login: string;
+  } | null>(null);
+
+  useEffect(() => {
+    void fetch('/api/admin/settings', { cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => setConnection(data?.integrations?.twitch ?? null))
+      .catch(() => setConnection(null));
+  }, []);
 
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
   const webhookUrl = `${origin}/api/twitch/eventsub`;
@@ -197,6 +226,9 @@ const TwitchPage = ({
     const endsAt = form.twitchSubathonEndsAt
       ? new Date(form.twitchSubathonEndsAt)
       : null;
+    const startsAt = form.twitchStartingAt
+      ? new Date(form.twitchStartingAt)
+      : null;
 
     void save({
       twitch: {
@@ -215,6 +247,25 @@ const TwitchPage = ({
           bonusSecondsPerDollar: Number(form.twitchBonusSeconds) || 0,
         },
         eventSubSecret: form.twitchEventSubSecret.trim(),
+        screens: {
+          starting: {
+            title: form.twitchStartingTitle.trim(),
+            message: form.twitchStartingMessage.trim(),
+            startsAt:
+              startsAt && !Number.isNaN(startsAt.getTime())
+                ? startsAt.toISOString()
+                : '',
+          },
+          brb: {
+            title: form.twitchBrbTitle.trim(),
+            message: form.twitchBrbMessage.trim(),
+          },
+          panels: form.twitchPanels
+            .split('\n')
+            .map((line) => line.trim())
+            .filter(Boolean)
+            .slice(0, 6),
+        },
       },
     });
   };
@@ -223,6 +274,118 @@ const TwitchPage = ({
 
   return (
     <form onSubmit={onSubmit} className="space-y-6">
+      <Section
+        icon={<FaTwitch className="w-5 h-5" />}
+        title="Twitch connection"
+        description="Sign in with the channel once. The client id and secret come from the server's environment."
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="min-w-0 flex-1 text-sm text-base-content/60">
+            {connection?.connected
+              ? `Connected to ${connection.login || 'your channel'}.`
+              : 'Not connected yet. The live badge and the stream data need this.'}
+          </p>
+          <a
+            href="/api/admin/twitch/login"
+            className="btn btn-primary h-10 rounded-full"
+          >
+            <FaTwitch className="h-4 w-4" />
+            {connection?.connected ? 'Reconnect' : 'Connect Twitch'}
+          </a>
+          {connection?.connected ? (
+            <button
+              type="button"
+              onClick={async () => {
+                setBusy('disconnect');
+                try {
+                  await api('/api/admin/twitch/disconnect', {
+                    method: 'POST',
+                  });
+                  window.location.reload();
+                } catch (err) {
+                  if (!onExpired(err)) setError(message(err));
+                } finally {
+                  setBusy(null);
+                }
+              }}
+              disabled={busy === 'disconnect'}
+              className="btn btn-ghost h-10 rounded-full"
+            >
+              Disconnect
+            </button>
+          ) : null}
+        </div>
+      </Section>
+
+      <Section
+        icon={<FaBroadcastTower className="w-5 h-5" />}
+        title="Stream screens"
+        description="The starting soon screen, the break screen and your own panels."
+      >
+        <div className="grid gap-4">
+          <Field
+            label="Starting soon title"
+            value={form.twitchStartingTitle}
+            placeholder="Starting soon"
+            maxLength={60}
+            onChange={(twitchStartingTitle) => set({ twitchStartingTitle })}
+          />
+          <Field
+            label="Starting soon note"
+            value={form.twitchStartingMessage}
+            placeholder="Back in a few minutes"
+            maxLength={140}
+            onChange={(twitchStartingMessage) => set({ twitchStartingMessage })}
+          />
+          <label className="block">
+            <span className="mb-1.5 block text-[11px] font-medium uppercase tracking-widest text-base-content/40">
+              Start time
+            </span>
+            <input
+              type="datetime-local"
+              value={form.twitchStartingAt}
+              onChange={(event) =>
+                set({ twitchStartingAt: event.target.value })
+              }
+              className={inputClass}
+            />
+          </label>
+          <Field
+            label="Break title"
+            value={form.twitchBrbTitle}
+            placeholder="Back in a moment"
+            maxLength={60}
+            onChange={(twitchBrbTitle) => set({ twitchBrbTitle })}
+          />
+          <Field
+            label="Break note"
+            value={form.twitchBrbMessage}
+            placeholder="Getting a drink"
+            maxLength={140}
+            onChange={(twitchBrbMessage) => set({ twitchBrbMessage })}
+          />
+          <label className="block">
+            <span className="mb-1.5 block text-[11px] font-medium uppercase tracking-widest text-base-content/40">
+              Panels, one per line: Title | text
+            </span>
+            <textarea
+              value={form.twitchPanels}
+              onChange={(event) => set({ twitchPanels: event.target.value })}
+              rows={4}
+              placeholder={
+                'Schedule | Every Friday at 8pm\nSocials | All links on the site'
+              }
+              className={`${inputClass} min-h-24 resize-y`}
+            />
+          </label>
+          <SaveRow
+            saving={saving}
+            savedAt={savedAt}
+            label="Save stream screens"
+          />
+        </div>
+      </Section>
+
       <Section
         icon={<FaTwitch className="w-5 h-5" />}
         title="Channel and goal"
