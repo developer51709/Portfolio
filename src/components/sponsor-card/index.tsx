@@ -279,37 +279,44 @@ const SponsorCard = ({ onClose }: SponsorCardProps) => {
             )}
           </AnimatePresence>
 
+          {/* The amount keeps its own slot on the button, so the label never
+              reflows when the number changes and the two numbers can trade
+              places in a still frame. */}
           <button
             onClick={handleDonate}
             disabled={loading || !amountIsValid}
             className="btn btn-primary relative w-full mt-6 h-12 overflow-hidden"
           >
             {loading ? (
-              <span className="loading loading-spinner loading-sm" />
-            ) : (
-              <SiBitcoin className="w-5 h-5" />
-            )}
-            {loading ? (
-              'Opening checkout…'
+              <>
+                <span className="loading loading-spinner loading-sm" />
+                Opening checkout…
+              </>
             ) : !amountIsValid ? (
               'Enter an amount'
             ) : (
-              <span className="relative">
-                Donate{' '}
-                <AnimatePresence mode="popLayout" initial={false}>
-                  <motion.span
-                    key={formatted}
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={reduce ? { duration: 0 } : spring}
-                    className="tabular-nums"
-                  >
-                    {formatted}
-                  </motion.span>
-                </AnimatePresence>{' '}
-                with crypto
-              </span>
+              <>
+                <SiBitcoin className="w-5 h-5" />
+                Donate with crypto
+                <motion.span
+                  layout
+                  transition={reduce ? { duration: 0 } : softSpring}
+                  className="relative ml-1 grid h-7 min-w-14 place-items-center overflow-hidden rounded-full bg-primary-content px-2.5 text-xs font-semibold tabular-nums text-primary"
+                >
+                  <AnimatePresence initial={false} mode="popLayout">
+                    <motion.span
+                      key={formatted}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -10 }}
+                      transition={reduce ? { duration: 0 } : spring}
+                      className="whitespace-nowrap"
+                    >
+                      {formatted}
+                    </motion.span>
+                  </AnimatePresence>
+                </motion.span>
+              </>
             )}
           </button>
 
