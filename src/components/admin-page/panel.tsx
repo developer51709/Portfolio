@@ -13,7 +13,16 @@ import {
 } from 'react-icons/fa';
 import type { ScheduleEntry, ScheduleKind } from '../../interfaces/admin';
 import type { AdminPageProps } from './types';
-import { IconButton, SaveRow, Section, inputClass } from './ui';
+import {
+  Field,
+  IconButton,
+  PrimaryButton,
+  SaveRow,
+  Section,
+  Segmented,
+  Sheet,
+  inputClass,
+} from './ui';
 import { spring } from '../../utils/motion';
 
 const WEEKDAYS = [
@@ -47,12 +56,16 @@ const KIND_BADGE: Record<ScheduleKind, { label: string; className: string }> = {
   cancelled: { label: 'Cancelled', className: 'bg-error-soft text-error' },
 };
 
+/** The small calendar dots shown on narrow screens in place of title chips. */
+const KIND_DOT: Record<ScheduleKind, string> = {
+  weekly: 'bg-primary',
+  event: 'bg-base-content/40',
+  holiday: 'bg-accent',
+  cancelled: 'bg-error',
+};
+
 const labelClass =
   'px-1 text-[11px] font-medium uppercase tracking-widest text-base-content/40';
-
-/** Inputs sit inside the tonal field cards, so they take the darker panel tone. */
-const cardInputClass =
-  'w-full rounded-[14px] border-0 bg-panel px-3 py-2.5 text-sm text-base-content placeholder:text-base-content/30 outline-none transition-shadow focus:ring-2 focus:ring-inset focus:ring-primary';
 
 const pad = (value: number): string => String(value).padStart(2, '0');
 
@@ -444,15 +457,15 @@ const PanelPage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
         description="Pick a day on the calendar to see its streams. Add recurring or one-time streams, and cancel any planned stream."
       >
         <div className="grid gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
+            <div className="flex w-full items-center gap-1 sm:w-auto sm:gap-1.5">
               <IconButton
                 label="Previous month"
                 onClick={() => changeMonth(-1)}
               >
                 <FaChevronLeft className="h-3.5 w-3.5" />
               </IconButton>
-              <p className="min-w-[9rem] text-center text-sm font-semibold text-base-content">
+              <p className="flex-1 text-center text-sm font-semibold text-base-content sm:min-w-[9rem] sm:flex-none">
                 {monthLabel}
               </p>
               <IconButton label="Next month" onClick={() => changeMonth(1)}>
@@ -469,14 +482,14 @@ const PanelPage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
               </motion.button>
             </div>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
               <motion.button
                 type="button"
                 onClick={() => openAdd('weekly')}
                 disabled={entries.length >= 40}
                 whileTap={{ scale: 0.96 }}
                 transition={spring}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-content transition-colors disabled:opacity-50"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-content transition-colors disabled:opacity-50"
               >
                 <FaPlus className="h-3 w-3" /> Recurring
               </motion.button>
@@ -486,7 +499,7 @@ const PanelPage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                 disabled={entries.length >= 40}
                 whileTap={{ scale: 0.96 }}
                 transition={spring}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-field px-3.5 text-xs font-semibold text-base-content/70 transition-colors hover:text-base-content disabled:opacity-50"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-field px-3.5 text-xs font-semibold text-base-content/70 transition-colors hover:text-base-content disabled:opacity-50"
               >
                 <FaPlus className="h-3 w-3" /> One-time
               </motion.button>
@@ -494,11 +507,11 @@ const PanelPage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
           </div>
 
           <div>
-            <div className="grid grid-cols-7 gap-1.5">
+            <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
               {WEEKDAY_SHORT.map((day) => (
                 <div
                   key={day}
-                  className="px-1.5 pb-1 text-center text-[10px] font-semibold uppercase tracking-[0.12em] text-base-content/35"
+                  className="px-0.5 pb-1 text-center text-[9px] font-semibold uppercase tracking-[0.08em] text-base-content/35 sm:px-1.5 sm:text-[10px] sm:tracking-[0.12em]"
                 >
                   {day}
                 </div>
@@ -518,14 +531,14 @@ const PanelPage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                     aria-label={`${formatDay(key)}, ${streams.length} ${
                       streams.length === 1 ? 'stream' : 'streams'
                     }`}
-                    className={`flex min-h-[74px] flex-col gap-1 rounded-[14px] p-1.5 text-left transition-colors ${
+                    className={`flex min-h-[52px] flex-col gap-0.5 rounded-[10px] p-1 text-left transition-colors sm:min-h-[74px] sm:gap-1 sm:rounded-[14px] sm:p-1.5 ${
                       selected
                         ? 'bg-primary-soft text-primary'
                         : 'bg-field text-base-content hover:bg-row'
                     } ${inMonth ? '' : 'text-base-content/30'}`}
                   >
                     <span
-                      className={`flex items-center justify-between px-0.5 text-[11px] font-semibold ${
+                      className={`flex items-center justify-between px-0.5 text-[10px] font-semibold sm:text-[11px] ${
                         today && !selected ? 'text-primary' : ''
                       }`}
                     >
@@ -537,7 +550,22 @@ const PanelPage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                         />
                       ) : null}
                     </span>
-                    <span className="flex min-w-0 flex-col gap-0.5">
+                    <span
+                      aria-hidden="true"
+                      className="flex flex-wrap gap-0.5 px-0.5 sm:hidden"
+                    >
+                      {streams.slice(0, 4).map((stream) => (
+                        <span
+                          key={stream.id}
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            KIND_DOT[
+                              stream.cancelled ? 'cancelled' : stream.entry.kind
+                            ]
+                          }`}
+                        />
+                      ))}
+                    </span>
+                    <span className="hidden min-w-0 flex-col gap-0.5 sm:flex">
                       {streams.slice(0, 2).map((stream) => {
                         const badge = stream.cancelled
                           ? KIND_BADGE.cancelled
@@ -565,7 +593,7 @@ const PanelPage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             </div>
           </div>
 
-          <div className="rounded-[22px] bg-field p-4">
+          <div className="rounded-[22px] bg-field p-3 sm:p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-base-content/40">
@@ -676,165 +704,126 @@ const PanelPage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             )}
           </div>
 
-          <AnimatePresence initial={false}>
-            {draft ? (
-              <motion.div
-                key="schedule-draft"
-                initial={reduce ? false : { opacity: 0, y: 8, scale: 0.99 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={reduce ? undefined : { opacity: 0, y: -6, scale: 0.99 }}
-                transition={reduce ? { duration: 0 } : spring}
-                className="rounded-[22px] bg-field p-4"
-              >
-                <form onSubmit={submitDraft} className="grid gap-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-base-content">
-                      {draft.id ? 'Edit stream' : 'Add stream'}
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setDraft(null)}
-                      className="rounded-full px-3 py-1.5 text-[11px] font-semibold text-base-content/50 transition-colors hover:text-base-content"
-                    >
-                      Close
-                    </button>
-                  </div>
+          {draft ? (
+            <Sheet
+              title={draft.id ? 'Edit stream' : 'Add stream'}
+              onClose={() => setDraft(null)}
+            >
+              <form onSubmit={submitDraft} className="grid gap-3">
+                <label className="grid gap-1.5">
+                  <span className="px-1 text-[13px] font-semibold text-base-content/65">
+                    Type
+                  </span>
+                  <Segmented
+                    options={EDITOR_KINDS}
+                    value={draft.kind}
+                    onChange={(kind) =>
+                      setDraft({
+                        ...draft,
+                        kind,
+                        weekday:
+                          kind === 'weekly'
+                            ? weekdayOf(draft.date || selectedKey)
+                            : draft.weekday,
+                        date:
+                          kind === 'weekly'
+                            ? draft.date
+                            : draft.date || selectedKey,
+                      })
+                    }
+                  />
+                </label>
 
-                  <div className="flex flex-wrap gap-2">
-                    {EDITOR_KINDS.map((kind) => {
-                      const active = draft.kind === kind.value;
-                      return (
-                        <button
-                          key={kind.value}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() =>
-                            setDraft({
-                              ...draft,
-                              kind: kind.value,
-                              weekday:
-                                kind.value === 'weekly'
-                                  ? weekdayOf(draft.date || selectedKey)
-                                  : draft.weekday,
-                              date:
-                                kind.value === 'weekly'
-                                  ? draft.date
-                                  : draft.date || selectedKey,
-                            })
-                          }
-                          className={`h-8 rounded-full px-3.5 text-[11px] font-semibold transition-colors ${
-                            active
-                              ? 'bg-primary-soft text-primary'
-                              : 'bg-panel text-base-content/50 hover:text-base-content'
-                          }`}
-                        >
-                          {kind.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                <Field
+                  label="Title"
+                  value={draft.title}
+                  maxLength={80}
+                  placeholder={
+                    draft.kind === 'holiday' ? 'Holiday stream' : 'Stream title'
+                  }
+                  onChange={(title) => setDraft({ ...draft, title })}
+                />
 
-                  <label className="block">
-                    <span className={labelClass}>Title</span>
-                    <input
-                      value={draft.title}
-                      maxLength={80}
-                      autoFocus
-                      placeholder={
-                        draft.kind === 'holiday'
-                          ? 'Holiday stream'
-                          : 'Stream title'
-                      }
-                      onChange={(event) =>
-                        setDraft({ ...draft, title: event.target.value })
-                      }
-                      className={`${cardInputClass} mt-1`}
-                    />
-                  </label>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {draft.kind === 'weekly' ? (
-                      <label className="block">
-                        <span className={labelClass}>Repeats every</span>
-                        <select
-                          value={draft.weekday}
-                          onChange={(event) =>
-                            setDraft({
-                              ...draft,
-                              weekday: Number(event.target.value),
-                            })
-                          }
-                          className={`${cardInputClass} mt-1`}
-                        >
-                          {WEEKDAYS.map((day, index) => (
-                            <option key={day} value={index}>
-                              {day}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    ) : (
-                      <label className="block">
-                        <span className={labelClass}>Date</span>
-                        <input
-                          type="date"
-                          value={draft.date}
-                          onChange={(event) =>
-                            setDraft({ ...draft, date: event.target.value })
-                          }
-                          className={`${cardInputClass} mt-1`}
-                        />
-                      </label>
-                    )}
-
-                    <label className="block">
-                      <span className={labelClass}>Time</span>
-                      <input
-                        type="time"
-                        value={draft.time}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {draft.kind === 'weekly' ? (
+                    <label className="grid gap-1.5">
+                      <span className="px-1 text-[13px] font-semibold text-base-content/65">
+                        Repeats every
+                      </span>
+                      <select
+                        value={draft.weekday}
                         onChange={(event) =>
-                          setDraft({ ...draft, time: event.target.value })
+                          setDraft({
+                            ...draft,
+                            weekday: Number(event.target.value),
+                          })
                         }
-                        className={`${cardInputClass} mt-1`}
+                        className={inputClass}
+                      >
+                        {WEEKDAYS.map((day, index) => (
+                          <option key={day} value={index}>
+                            {day}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <label className="grid gap-1.5">
+                      <span className="px-1 text-[13px] font-semibold text-base-content/65">
+                        Date
+                      </span>
+                      <input
+                        type="date"
+                        value={draft.date}
+                        onChange={(event) =>
+                          setDraft({ ...draft, date: event.target.value })
+                        }
+                        className={inputClass}
                       />
                     </label>
-                  </div>
+                  )}
 
-                  <label className="block">
-                    <span className={labelClass}>Note</span>
+                  <label className="grid gap-1.5">
+                    <span className="px-1 text-[13px] font-semibold text-base-content/65">
+                      Time
+                    </span>
                     <input
-                      value={draft.note}
-                      maxLength={160}
-                      placeholder="Optional detail the panel shows under the title"
+                      type="time"
+                      value={draft.time}
                       onChange={(event) =>
-                        setDraft({ ...draft, note: event.target.value })
+                        setDraft({ ...draft, time: event.target.value })
                       }
-                      className={`${cardInputClass} mt-1`}
+                      className={inputClass}
                     />
                   </label>
+                </div>
 
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <motion.button
-                      type="submit"
-                      disabled={
-                        !draft.title.trim() ||
-                        (draft.kind !== 'weekly' && !draft.date) ||
-                        (!draft.id && entries.length >= 40)
-                      }
-                      whileTap={{ scale: 0.96 }}
-                      transition={spring}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-primary-content transition-colors disabled:opacity-50"
-                    >
-                      {draft.id ? 'Update stream' : 'Add to schedule'}
-                    </motion.button>
-                    <p className="text-[11px] text-base-content/40">
-                      Changes stay a draft until you save the schedule.
-                    </p>
-                  </div>
-                </form>
-              </motion.div>
-            ) : null}
-          </AnimatePresence>
+                <Field
+                  label="Note"
+                  value={draft.note}
+                  maxLength={160}
+                  placeholder="Optional detail the panel shows under the title"
+                  onChange={(note) => setDraft({ ...draft, note })}
+                />
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <PrimaryButton
+                    type="submit"
+                    disabled={
+                      !draft.title.trim() ||
+                      (draft.kind !== 'weekly' && !draft.date) ||
+                      (!draft.id && entries.length >= 40)
+                    }
+                  >
+                    {draft.id ? 'Update stream' : 'Add to schedule'}
+                  </PrimaryButton>
+                  <p className="text-[11px] text-base-content/40">
+                    Changes stay a draft until you save the schedule.
+                  </p>
+                </div>
+              </form>
+            </Sheet>
+          ) : null}
 
           <p className="text-xs leading-relaxed text-base-content/45">
             The panel shows recurring streams first, then dated entries. A
