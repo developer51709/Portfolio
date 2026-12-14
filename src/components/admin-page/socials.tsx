@@ -195,32 +195,41 @@ const SocialsPage = ({
               </p>
             )}
 
+            {/* The panel sits on the page tone, not on the field tone the
+                inputs use, so each box keeps an edge of its own. The value is a
+                textarea: a bio or an address can run over several lines. */}
             <form
               onSubmit={saveKv}
-              className="grid items-end gap-3 rounded-[24px] bg-field p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]"
+              className="grid gap-3 rounded-[24px] bg-base-100 p-3"
             >
-              <Field
-                label="Key"
-                value={draft.key}
-                placeholder="location"
-                onChange={(key) => setDraft((current) => ({ ...current, key }))}
-              />
-              <Field
-                label="Value"
-                value={draft.value}
-                maxLength={30000}
-                placeholder="United Kingdom"
-                onChange={(value) =>
-                  setDraft((current) => ({ ...current, value }))
-                }
-              />
-              <PrimaryButton
-                type="submit"
-                disabled={!draft.key.trim() || Boolean(kvBusy)}
-                className="mb-0.5"
-              >
-                <FaPlus className="w-3 h-3" /> Save key
-              </PrimaryButton>
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+                <Field
+                  label="Key"
+                  value={draft.key}
+                  placeholder="location"
+                  onChange={(key) =>
+                    setDraft((current) => ({ ...current, key }))
+                  }
+                />
+                <Field
+                  label="Value"
+                  value={draft.value}
+                  maxLength={30000}
+                  multiline
+                  placeholder="United Kingdom"
+                  onChange={(value) =>
+                    setDraft((current) => ({ ...current, value }))
+                  }
+                />
+              </div>
+              <div className="flex justify-end">
+                <PrimaryButton
+                  type="submit"
+                  disabled={!draft.key.trim() || Boolean(kvBusy)}
+                >
+                  <FaPlus className="w-3 h-3" /> Save key
+                </PrimaryButton>
+              </div>
             </form>
           </div>
         )}
