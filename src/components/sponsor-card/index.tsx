@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   FaBolt,
   FaCode,
@@ -9,6 +10,7 @@ import {
 } from 'react-icons/fa';
 import { SiBitcoin, SiEthereum, SiLitecoin, SiTether } from 'react-icons/si';
 import { usePopupMorph } from '../../hooks/usePopupMorph';
+import { press, softSpring, spring } from '../../utils/motion';
 
 const PRESET_AMOUNTS = [3, 5, 10, 25];
 
@@ -55,6 +57,7 @@ const SponsorCard = ({ onClose }: SponsorCardProps) => {
   const [customAmount, setCustomAmount] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const reduce = useReducedMotion();
   // Grows out of the floating sponsor button and shrinks back into it.
   const { cardRef, visible, settled, requestClose } = usePopupMorph({
     origin: () => document.querySelector<HTMLElement>('[data-sponsor-trigger]'),
@@ -62,8 +65,18 @@ const SponsorCard = ({ onClose }: SponsorCardProps) => {
     onClose,
   });
 
-  const effectiveAmount = customAmount ? Number(customAmount) : amount;
+  // The custom field takes over the moment it holds anything, even a value the
+  // donate button still refuses, so the highlight always sits on the control
+  // the visitor is using.
+  const customActive = customAmount.trim().length > 0;
+  const effectiveAmount = customActive ? Number(customAmount) : amount;
   const amountIsValid = Number.isFinite(effectiveAmount) && effectiveAmount > 0;
+  const formatted = formatAmount(effectiveAmount);
+  // One highlight travels between the presets and the custom field instead of
+  // each option fading in on its own.
+  const highlight = reduce
+    ? { duration: 0 }
+    : { ...softSpring, layout: softSpring };
 
   const handleDonate = async () => {
     setError(null);
@@ -118,12 +131,12 @@ const SponsorCard = ({ onClose }: SponsorCardProps) => {
         aria-modal="true"
         aria-labelledby="sponsor-title"
         tabIndex={-1}
-        className={`card sponsor-glass relative z-10 w-full sm:max-w-lg max-h-[92vh] sm:max-h-[88vh] rounded-t-3xl sm:rounded-[var(--radius-box)] outline-none ${
+        className={`card sponsor-glass relative z-10 w-full sm:max-w-lg max-h-[92dvh] sm:max-h-[88dvh] rounded-t-3xl sm:rounded-[var(--radius-box)] outline-none ${
           settled ? 'overflow-y-auto' : 'overflow-hidden'
         }`}
       >
         <div
-          className={`relative p-6 sm:p-8 transition-all duration-300 ease-out ${
+          className={`relative p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:p-8 transition-all duration-300 ease-out ${
             visible
               ? 'opacity-100 translate-y-0 delay-150'
               : 'opacity-0 translate-y-3'
@@ -164,25 +177,36 @@ const SponsorCard = ({ onClose }: SponsorCardProps) => {
               </span>
             </div>
 
-            <div className="grid grid-cols-4 gap-2">
+            {/* The site's segmented control: one field-toned track, and the
+                chosen option becomes the primary pill that slides. */}
+            <div className="flex gap-1 rounded-full bg-field p-1">
               {PRESET_AMOUNTS.map((preset) => {
-                const active = !customAmount && amount === preset;
+                const active = !customActive && amount === preset;
                 return (
-                  <button
+                  <motion.button
                     key={preset}
+                    type="button"
                     onClick={() => {
                       setAmount(preset);
                       setCustomAmount('');
                     }}
                     aria-pressed={active}
-                    className={`btn btn-sm h-11 rounded-xl border transition-colors ${
-                      active
-                        ? 'bg-primary-soft border-primary text-primary'
-                        : 'glass-btn text-base-content/70'
+                    whileTap={reduce ? undefined : press}
+                    className={`relative flex-1 rounded-full py-3 text-sm font-medium transition-colors ${
+                      active ? 'text-primary-content' : 'text-base-content/60'
                     }`}
                   >
-                    ${preset}
-                  </button>
+                    {active && (
+                      <motion.span
+                        layoutId="sponsor-amount"
+                        transition={highlight}
+                        className="absolute inset-0 rounded-full bg-primary"
+                      />
+                    )}
+                    <span className="relative z-10 tabular-nums">
+                      ${preset}
+                    </span>
+                  </motion.button>
                 );
               })}
             </div>
@@ -200,9 +224,26 @@ const SponsorCard = ({ onClose }: SponsorCardProps) => {
                 onChange={(e) => setCustomAmount(e.target.value)}
                 placeholder="Custom amount"
                 aria-label="Custom donation amount in USD"
-                className="input input-with-prefix"
+                className={`input input-with-prefix ${
+                  customActive ? 'input-selected' : ''
+                }`}
               />
             </div>
+
+            <AnimatePresence initial={false}>
+              {customActive && !amountIsValid && (
+                <motion.p
+                  key="amount-hint"
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={reduce ? { duration: 0 } : spring}
+                  className="mt-2 text-[11px] text-error"
+                >
+                  Enter at least $1.
+                </motion.p>
+              )}
+            </AnimatePresence>
           </div>
 
           <div className="p-4 mt-6 rounded-2xl bg-base-300">
@@ -222,25 +263,54 @@ const SponsorCard = ({ onClose }: SponsorCardProps) => {
             </ul>
           </div>
 
-          {error && (
-            <div className="alert alert-error mt-4 text-sm" role="alert">
-              {error}
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {error && (
+              <motion.div
+                key="sponsor-error"
+                role="alert"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={reduce ? { duration: 0 } : spring}
+                className="alert alert-error mt-4 text-sm"
+              >
+                {error}
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <button
             onClick={handleDonate}
             disabled={loading || !amountIsValid}
-            className="btn btn-primary w-full mt-6 h-12"
+            className="btn btn-primary relative w-full mt-6 h-12 overflow-hidden"
           >
             {loading ? (
               <span className="loading loading-spinner loading-sm" />
             ) : (
               <SiBitcoin className="w-5 h-5" />
             )}
-            {loading
-              ? 'Opening checkout…'
-              : `Donate ${formatAmount(effectiveAmount)} with crypto`}
+            {loading ? (
+              'Opening checkout…'
+            ) : !amountIsValid ? (
+              'Enter an amount'
+            ) : (
+              <span className="relative">
+                Donate{' '}
+                <AnimatePresence mode="popLayout" initial={false}>
+                  <motion.span
+                    key={formatted}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={reduce ? { duration: 0 } : spring}
+                    className="tabular-nums"
+                  >
+                    {formatted}
+                  </motion.span>
+                </AnimatePresence>{' '}
+                with crypto
+              </span>
+            )}
           </button>
 
           <div className="flex items-center justify-center gap-3 mt-5 text-base-content/35">

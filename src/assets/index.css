@@ -420,6 +420,12 @@
   padding-left: 2rem;
 }
 
+/* The custom amount is the chosen control, so it wears the same primary ring
+   the field takes on focus, and keeps it after the visitor types. */
+.input-selected {
+  box-shadow: inset 0 0 0 2px var(--color-primary);
+}
+
 .link {
   text-decoration: underline;
   text-underline-offset: 2px;
