@@ -330,7 +330,7 @@ const Sidebar = ({
             )}
             <span
               className={`relative flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full ${
-                selected ? 'bg-primary-soft' : 'bg-tint'
+                selected ? 'bg-primary-soft text-primary' : 'bg-tint'
               }`}
             >
               {page.icon}
