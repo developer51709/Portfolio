@@ -174,7 +174,7 @@ const ReviewDialog = ({
         aria-modal="true"
         aria-labelledby="review-dialog-title"
         tabIndex={-1}
-        className={`card sponsor-glass relative z-10 w-full sm:max-w-lg max-h-[92vh] sm:max-h-[88vh] rounded-t-3xl sm:rounded-[var(--radius-box)] outline-none ${
+        className={`card sponsor-glass relative z-10 w-full sm:max-w-lg max-h-[92dvh] sm:max-h-[88dvh] rounded-t-3xl sm:rounded-[var(--radius-box)] outline-none ${
           settled ? 'overflow-y-auto' : 'overflow-hidden'
         }`}
       >

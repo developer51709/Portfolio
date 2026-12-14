@@ -148,7 +148,7 @@ export const IconPicker = ({
             onClick={() => setOpen(false)}
           >
             <div
-              className="flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-base-200 shadow-2xl sm:max-h-[70vh] sm:rounded-3xl"
+              className="flex max-h-[80dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-base-200 shadow-2xl sm:max-h-[70dvh] sm:rounded-3xl"
               onClick={(event) => event.stopPropagation()}
             >
               <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
