@@ -191,7 +191,7 @@ npm run build:extension
 That writes `dist-extension/` and zips it to
 `twitch-extension/panel-extension.zip`. Upload that ZIP under **Files** in the
 Extensions Manager, and set **Panel Viewer Path** to `index.html` and **Panel
-Height** to `300`.
+Height** to `500`.
 
 The build bakes in the site origin for the panel's API call. It defaults to
 `https://nyxen.dev`; set `VITE_PANEL_API_ORIGIN` before the build when the site

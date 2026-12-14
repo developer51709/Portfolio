@@ -1,11 +1,34 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AiFillInstagram, AiFillMediumSquare } from 'react-icons/ai';
+import { CgDribbble } from 'react-icons/cg';
 import {
-  FaBroadcastTower,
+  FaBehanceSquare,
   FaCalendarAlt,
+  FaDev,
+  FaDiscord,
+  FaEnvelope,
+  FaFacebook,
+  FaGlobe,
   FaLink,
+  FaLinkedin,
+  FaMastodon,
+  FaPatreon,
+  FaPhone,
+  FaPinterest,
+  FaReddit,
+  FaSnapchat,
+  FaSoundcloud,
+  FaSpotify,
+  FaStackOverflow,
+  FaTelegram,
+  FaTwitch,
   FaUser,
+  FaYoutube,
 } from 'react-icons/fa';
+import { FaBluesky, FaSquareThreads, FaTiktok } from 'react-icons/fa6';
+import { SiUdemy, SiX } from 'react-icons/si';
+import type { IconType } from 'react-icons';
 import type { AppearanceSettings } from '../../interfaces/admin';
 import { applyAppearance } from '../../utils/appearance';
 import { fadeUp, press, spring, stagger } from '../../utils/motion';
@@ -45,9 +68,45 @@ interface PanelContent {
     title: string;
     note: string;
   }>;
-  socials: Array<{ label: string; url: string }>;
+  socials: Array<{
+    key: string;
+    label: string;
+    handle: string;
+    url: string;
+  }>;
   appearance?: AppearanceSettings;
 }
+
+/** The platform logo for each social row, keyed like the saved social fields. */
+const SOCIAL_ICONS: Record<string, IconType> = {
+  website: FaGlobe,
+  twitch: FaTwitch,
+  youtube: FaYoutube,
+  x: SiX,
+  instagram: AiFillInstagram,
+  tiktok: FaTiktok,
+  discord: FaDiscord,
+  bluesky: FaBluesky,
+  linkedin: FaLinkedin,
+  spotify: FaSpotify,
+  email: FaEnvelope,
+  mastodon: FaMastodon,
+  threads: FaSquareThreads,
+  facebook: FaFacebook,
+  reddit: FaReddit,
+  telegram: FaTelegram,
+  pinterest: FaPinterest,
+  snapchat: FaSnapchat,
+  patreon: FaPatreon,
+  soundcloud: FaSoundcloud,
+  medium: AiFillMediumSquare,
+  dev: FaDev,
+  stackoverflow: FaStackOverflow,
+  udemy: SiUdemy,
+  dribbble: CgDribbble,
+  behance: FaBehanceSquare,
+  phone: FaPhone,
+};
 
 /** The small label that says what kind of schedule row this is. */
 const KIND_BADGE: Record<ScheduleKind, { label: string; className: string }> = {
@@ -263,19 +322,42 @@ const ExtensionPanelPage = () => {
                     animate="show"
                     className="space-y-1.5"
                   >
-                    {socials.map((entry) => (
-                      <motion.li key={entry.label} variants={item}>
-                        <a
-                          href={entry.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex items-center justify-between gap-2 rounded-[var(--radius-field)] bg-field px-2.5 py-2 text-xs text-base-content/70"
-                        >
-                          <span className="truncate">{entry.label}</span>
-                          <FaBroadcastTower className="h-3 w-3 shrink-0 text-primary" />
-                        </a>
-                      </motion.li>
-                    ))}
+                    {socials.map((entry) => {
+                      const Icon = SOCIAL_ICONS[entry.key] ?? FaGlobe;
+                      const row = (
+                        <>
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+                            <Icon className="h-3 w-3" />
+                          </span>
+                          <span className="min-w-0 flex-1 truncate text-xs text-base-content/70">
+                            {entry.label}
+                          </span>
+                          {entry.handle ? (
+                            <span className="max-w-[45%] truncate text-[10px] text-base-content/40">
+                              {entry.handle}
+                            </span>
+                          ) : null}
+                        </>
+                      );
+                      const className =
+                        'flex items-center gap-2 rounded-[var(--radius-field)] bg-field px-2.5 py-2';
+                      return (
+                        <motion.li key={entry.key} variants={item}>
+                          {entry.url ? (
+                            <a
+                              href={entry.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className={className}
+                            >
+                              {row}
+                            </a>
+                          ) : (
+                            <div className={className}>{row}</div>
+                          )}
+                        </motion.li>
+                      );
+                    })}
                   </motion.ul>
                 ) : (
                   <p className="text-xs leading-relaxed text-base-content/60">

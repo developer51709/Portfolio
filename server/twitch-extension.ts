@@ -86,6 +86,22 @@ const SOCIAL_LABELS: Partial<Record<SocialKey, string>> = {
   linkedin: 'LinkedIn',
   spotify: 'Spotify',
   email: 'Email',
+  mastodon: 'Mastodon',
+  threads: 'Threads',
+  facebook: 'Facebook',
+  reddit: 'Reddit',
+  telegram: 'Telegram',
+  pinterest: 'Pinterest',
+  snapchat: 'Snapchat',
+  patreon: 'Patreon',
+  soundcloud: 'SoundCloud',
+  medium: 'Medium',
+  dev: 'DEV',
+  stackoverflow: 'Stack Overflow',
+  udemy: 'Udemy',
+  dribbble: 'Dribbble',
+  behance: 'Behance',
+  phone: 'Phone',
 };
 
 const SOCIAL_ORDER: SocialKey[] = [
@@ -100,16 +116,111 @@ const SOCIAL_ORDER: SocialKey[] = [
   'linkedin',
   'spotify',
   'email',
+  'mastodon',
+  'threads',
+  'facebook',
+  'reddit',
+  'telegram',
+  'pinterest',
+  'snapchat',
+  'patreon',
+  'soundcloud',
+  'medium',
+  'dev',
+  'stackoverflow',
+  'udemy',
+  'dribbble',
+  'behance',
+  'phone',
 ];
 
-/** A stored social value as a link the panel can open. */
-const socialUrl = (key: SocialKey, value: string): string => {
-  const text = value.trim();
-  if (!text) return '';
-  if (/^https?:\/\//i.test(text)) return text;
-  if (key === 'email') return `mailto:${text}`;
-  return `https://${text.replace(/^@/, '')}`;
+/** The site the panel links to when the website field is empty. */
+const DEFAULT_WEBSITE = (process.env.PUBLIC_URL || 'https://nyxen.dev')
+  .trim()
+  .replace(/\/+$/, '');
+
+/**
+ * Turn a stored username into the profile link for its platform.
+ *
+ * Socials are saved as handles, not links, so each platform supplies its own
+ * address shape. A value that is already a full link is kept as it is.
+ */
+const PROFILE_URLS: Partial<Record<SocialKey, (value: string) => string>> = {
+  linkedin: (v) => `https://www.linkedin.com/in/${v}`,
+  x: (v) => `https://x.com/${v}`,
+  mastodon: (v) => {
+    const [user, server] = v.replace(/^@/, '').split('@');
+    return user && server ? `https://${server}/@${user}` : '';
+  },
+  facebook: (v) => `https://www.facebook.com/${v}`,
+  instagram: (v) => `https://www.instagram.com/${v}`,
+  reddit: (v) => `https://www.reddit.com/user/${v}`,
+  threads: (v) => `https://www.threads.net/@${v.replace(/^@/, '')}`,
+  youtube: (v) => `https://www.youtube.com/@${v.replace(/^@/, '')}`,
+  udemy: (v) => `https://www.udemy.com/user/${v}`,
+  dribbble: (v) => `https://dribbble.com/${v}`,
+  behance: (v) => `https://www.behance.net/${v}`,
+  medium: (v) => `https://medium.com/@${v.replace(/^@/, '')}`,
+  dev: (v) => `https://dev.to/${v.replace(/^@/, '')}`,
+  stackoverflow: (v) =>
+    `https://stackoverflow.com/users/${v.replace(/^\//, '')}`,
+  telegram: (v) => `https://t.me/${v.replace(/^@/, '')}`,
+  tiktok: (v) => `https://www.tiktok.com/@${v.replace(/^@/, '')}`,
+  twitch: (v) => `https://www.twitch.tv/${v}`,
+  snapchat: (v) => `https://www.snapchat.com/add/${v}`,
+  pinterest: (v) => `https://www.pinterest.com/${v}`,
+  bluesky: (v) => `https://bsky.app/profile/${v.replace(/^@/, '')}`,
+  patreon: (v) => `https://www.patreon.com/${v}`,
+  spotify: (v) => `https://open.spotify.com/user/${v}`,
+  soundcloud: (v) => `https://soundcloud.com/${v}`,
+  email: (v) => `mailto:${v}`,
+  phone: (v) => `tel:${v.replace(/\s+/g, '')}`,
 };
+
+/** A website value as a full address. */
+const websiteUrl = (value: string): string => {
+  if (/^https?:\/\//i.test(value)) return value;
+  return `https://${value.replace(/^\/+/, '')}`;
+};
+
+/** What one row of the Socials tab needs: a label, a handle and a link. */
+interface PanelSocial {
+  key: SocialKey;
+  label: string;
+  handle: string;
+  url: string;
+}
+
+/** The socials to show, with the website always first. */
+function panelSocials(settings: SiteSettings): PanelSocial[] {
+  const out: PanelSocial[] = [];
+
+  const websiteValue = settings.social.website?.trim() || DEFAULT_WEBSITE;
+  const website = websiteUrl(websiteValue);
+  out.push({
+    key: 'website',
+    label: 'Website',
+    handle: website.replace(/^https?:\/\//i, '').replace(/\/+$/, ''),
+    url: website,
+  });
+
+  for (const key of SOCIAL_ORDER) {
+    if (key === 'website') continue;
+    const value = settings.social[key]?.trim() ?? '';
+    if (!value) continue;
+    const alreadyLink = /^(https?:\/\/|mailto:|tel:)/i.test(value);
+    const build = PROFILE_URLS[key];
+    const url = alreadyLink ? value : (build?.(value) ?? '');
+    out.push({
+      key,
+      label: SOCIAL_LABELS[key] ?? key,
+      handle: value,
+      url,
+    });
+  }
+
+  return out;
+}
 
 const WEEKDAY_NAMES = [
   'Sunday',
@@ -175,16 +286,11 @@ const panelSchedule = (entries: ScheduleEntry[]) =>
  * though Twitch serves it from another origin.
  */
 export function panelContent(settings: SiteSettings) {
-  const socials = SOCIAL_ORDER.map((key) => ({
-    label: SOCIAL_LABELS[key] ?? key,
-    url: socialUrl(key, settings.social[key] ?? ''),
-  })).filter((entry) => entry.url);
-
   return {
     channel: settings.twitch.channel,
     about: settings.twitch.extension.about,
     schedule: panelSchedule(settings.twitch.extension.schedule),
-    socials,
+    socials: panelSocials(settings),
     appearance: settings.appearance,
   };
 }
