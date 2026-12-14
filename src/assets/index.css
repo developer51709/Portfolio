@@ -1025,18 +1025,19 @@ svg {
   font-size: 1em;
 }
 
-/* Discord's fenced block: one flat panel with a hairline edge and a 4px corner.
-   There is no language header — the identifier after the opening fence only
-   chooses the highlighting, it is never printed. */
+/* Discord's fenced block, drawn with the site's own surfaces: one flat panel a
+   step above the card, with the field corners and no edge line. There is no
+   language header — the identifier after the opening fence only chooses the
+   highlighting, it is never printed. */
 .discord-md-codeblock {
   box-sizing: border-box;
   width: 100%;
   max-width: 100%;
-  margin: 8px 0;
+  margin: 10px 0;
   overflow: hidden;
-  background: #2b2d31;
-  border: 1px solid #1e1f22;
-  border-radius: 4px;
+  background: var(--color-field);
+  border: 0;
+  border-radius: var(--radius-field);
 }
 
 .discord-md-block-code {
@@ -1044,7 +1045,7 @@ svg {
   width: 100%;
   max-width: 100%;
   margin: 0;
-  padding: 8px;
+  padding: 14px 16px;
   overflow-x: auto;
   color: var(--color-base-content);
   background: transparent;
@@ -1078,31 +1079,32 @@ svg {
   font: inherit;
 }
 
-/* Discord highlights fenced blocks with a Solarized-derived theme: green
-   keywords, cyan strings, numbers and literals, blue functions and tags, gold
-   attributes, and grey comments without italics. */
+/* The highlighting draws from the site palette, so a code block changes with
+   the theme like every other surface: primary keywords, accent strings,
+   numbers and literals, secondary functions and tags, plain attributes, and
+   muted comments without italics. */
 .discord-code-keyword,
 .discord-code-control {
-  color: #859900;
+  color: var(--color-primary);
 }
 
 .discord-code-string,
 .discord-code-number,
 .discord-code-constant {
-  color: #2aa198;
+  color: var(--color-accent);
 }
 
 .discord-code-comment {
-  color: #586e75;
+  color: var(--color-muted);
 }
 
 .discord-code-function,
 .discord-code-tag {
-  color: #268bd2;
+  color: var(--color-secondary);
 }
 
 .discord-code-property {
-  color: #b58900;
+  color: var(--color-base-content);
 }
 
 .discord-code-operator {
@@ -1110,23 +1112,23 @@ svg {
 }
 
 .discord-code-token.is-added {
-  color: #859900;
+  color: var(--color-success);
 }
 
 .discord-code-token.is-removed {
-  color: #dc322f;
+  color: var(--color-error);
 }
 
 .discord-code-token.is-hunk {
-  color: #268bd2;
+  color: var(--color-primary);
 }
 
 .discord-markdown .discord-md-code {
-  padding: 0 5px;
-  color: #f2f3f5;
-  background: #202226;
-  border: 1px solid #34383f;
-  border-radius: 4px;
+  padding: 1px 6px;
+  color: var(--color-base-content);
+  background: var(--color-tint-strong);
+  border: 0;
+  border-radius: 6px;
   font: 0.92em monospace;
 }
 
