@@ -267,9 +267,23 @@ const scheduleCard = (entry: ScheduleEntry) => ({
   note: entry.note,
 });
 
-/** Weekly streams first by day, then dated entries by date. */
-const panelSchedule = (entries: ScheduleEntry[]) =>
+/** Today as `YYYY-MM-DD`, in the server's local time. */
+const todayKey = (): string => {
+  const now = new Date();
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
+
+/**
+ * Weekly streams first by day, then dated entries by date.
+ *
+ * Dated entries drop off once their day has passed, so old events, holidays
+ * and cancelled days no longer show in the panel. Weekly streams keep
+ * repeating, so they always stay.
+ */
+const panelSchedule = (entries: ScheduleEntry[], today = todayKey()) =>
   [...entries]
+    .filter((entry) => entry.kind === 'weekly' || entry.date >= today)
     .sort((a, b) => {
       const rankA = a.kind === 'weekly' ? 0 : 1;
       const rankB = b.kind === 'weekly' ? 0 : 1;
