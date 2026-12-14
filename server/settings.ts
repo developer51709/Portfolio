@@ -133,12 +133,17 @@ export interface TwitchSettings {
   };
   /** Shared secret Twitch signs its EventSub webhooks with. */
   eventSubSecret: string;
-  /** The stream screens and the panels the stream shows. */
+  /** The stream screens the overlays draw. */
   screens: {
     starting: { title: string; message: string; startsAt: string };
     brb: { title: string; message: string };
-    /** One line per channel panel: `Title | text | link`. */
-    panels: string[];
+  };
+  /** The interactive panel extension below the stream. */
+  extension: {
+    /** The About tab: a short paragraph about the streamer. */
+    about: string;
+    /** One line per stream: `Day | time | title`. */
+    schedule: string[];
   };
 }
 
@@ -280,8 +285,8 @@ const emptyTwitch = (): TwitchSettings => ({
   screens: {
     starting: { title: 'Starting soon', message: '', startsAt: '' },
     brb: { title: 'Back in a moment', message: '' },
-    panels: [],
   },
+  extension: { about: '', schedule: [] },
 });
 
 const defaults = (): SiteSettings => ({
@@ -451,8 +456,11 @@ export async function readSettings(dataDir: string): Promise<SiteSettings> {
           ...emptyTwitch().screens.brb,
           ...stored.twitch?.screens?.brb,
         },
-        panels: Array.isArray(stored.twitch?.screens?.panels)
-          ? stored.twitch.screens.panels
+      },
+      extension: {
+        about: stored.twitch?.extension?.about ?? '',
+        schedule: Array.isArray(stored.twitch?.extension?.schedule)
+          ? stored.twitch.extension.schedule
           : [],
       },
     },
@@ -504,7 +512,10 @@ export async function updateSettings(
           ...current.twitch.screens,
           starting: { ...current.twitch.screens.starting },
           brb: { ...current.twitch.screens.brb },
-          panels: [...current.twitch.screens.panels],
+        },
+        extension: {
+          ...current.twitch.extension,
+          schedule: [...current.twitch.extension.schedule],
         },
       },
       profileCard: { ...current.profileCard },
@@ -682,19 +693,41 @@ export async function updateSettings(
               : '';
           }
         }
-        if (board.panels !== undefined) {
-          if (!Array.isArray(board.panels)) {
-            throw new HttpError(400, 'twitch.screens.panels must be a list');
-          }
-          if (board.panels.length > 6) {
+      }
+
+      const extension = stream.extension;
+      if (extension !== undefined) {
+        if (
+          !extension ||
+          typeof extension !== 'object' ||
+          Array.isArray(extension)
+        ) {
+          throw new HttpError(400, 'twitch.extension must be an object');
+        }
+        const fields = extension as Record<string, unknown>;
+        if (fields.about !== undefined) {
+          next.twitch.extension.about = trim(
+            fields.about,
+            400,
+            'twitch.extension.about',
+          );
+        }
+        if (fields.schedule !== undefined) {
+          if (!Array.isArray(fields.schedule)) {
             throw new HttpError(
               400,
-              'twitch.screens.panels takes at most 6 panels',
+              'twitch.extension.schedule must be a list',
             );
           }
-          next.twitch.screens.panels = board.panels
+          if (fields.schedule.length > 14) {
+            throw new HttpError(
+              400,
+              'twitch.extension.schedule takes at most 14 lines',
+            );
+          }
+          next.twitch.extension.schedule = fields.schedule
             .map((entry, index) =>
-              trim(entry, 120, `twitch.screens.panels[${index}]`),
+              trim(entry, 120, `twitch.extension.schedule[${index}]`),
             )
             .filter(Boolean);
         }

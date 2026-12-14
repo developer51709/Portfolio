@@ -32,8 +32,10 @@ export interface FormState {
   twitchStartingAt: string;
   twitchBrbTitle: string;
   twitchBrbMessage: string;
-  /** One channel panel per line: `Title | text | link`. */
-  twitchPanels: string;
+  /** The About tab of the panel extension. */
+  twitchExtensionAbout: string;
+  /** One stream per line: `Day | time | title`. */
+  twitchExtensionSchedule: string;
   seed: string;
   scheme: SiteSettings['profileCard']['scheme'];
   avatarShape: SiteSettings['profileCard']['avatarShape'];

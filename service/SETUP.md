@@ -83,6 +83,7 @@ nyxen status
 | `GITHUB_TOKEN`                                | GitHub stats, contributions and cards          |
 | `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | Spotify profile card                           |
 | `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`   | Twitch profile                                 |
+| `TWITCH_EXTENSION_CLIENT_ID` / `TWITCH_EXTENSION_SECRET` | Twitch panel extension             |
 | `OXAPAY_MERCHANT_API_KEY` / `OXAPAY_SANDBOX`  | Sponsor checkout                               |
 | `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | Admin sign-in (`/admin`)                       |
 | `ADMIN_DISCORD_ID`                            | The only Discord account allowed into `/admin` |

@@ -22,6 +22,11 @@ import {
 import { createOxaPayment } from '../services/oxapay.ts';
 import { readSettings } from '../settings.ts';
 import {
+  extensionCredentials,
+  panelContent,
+  verifyExtensionJwt,
+} from '../twitch-extension.ts';
+import {
   addPendingDonation,
   creditDonation,
   readTwitchState,
@@ -156,6 +161,39 @@ export function twitchLive(config: Config) {
     };
     liveCache.set(key, { at: Date.now(), value });
     return json(value, { headers: noStore });
+  };
+}
+
+/** What the panel extension shows: the About text, the schedule, the socials. */
+export function twitchExtensionPanel(config: Config) {
+  return async (): Promise<Response> => {
+    const settings = await readSettings(config.dataDir);
+    return json(panelContent(settings), { headers: noStore });
+  };
+}
+
+/**
+ * Check the token Twitch hands the panel. The panel calls this once it is
+ * authorized, so a token from another channel or an expired one is refused.
+ */
+export function twitchExtensionVerify() {
+  return async (context: RouteContext): Promise<Response> => {
+    const { secret } = extensionCredentials();
+    if (!secret) {
+      throw new HttpError(503, 'TWITCH_EXTENSION_SECRET is not configured');
+    }
+
+    const header = context.request.headers.get('authorization') ?? '';
+    const token = header.replace(/^Bearer\s+/i, '').trim();
+    const auth = verifyExtensionJwt(token, secret);
+    if (!auth) {
+      throw new HttpError(401, 'The extension token is not valid');
+    }
+
+    return json(
+      { ok: true, channelId: auth.channelId, role: auth.role },
+      { headers: noStore },
+    );
   };
 }
 

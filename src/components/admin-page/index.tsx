@@ -173,7 +173,10 @@ const toForm = (settings: SiteSettings): FormState => ({
   ),
   twitchBrbTitle: settings.twitch?.screens?.brb?.title ?? '',
   twitchBrbMessage: settings.twitch?.screens?.brb?.message ?? '',
-  twitchPanels: (settings.twitch?.screens?.panels ?? []).join('\n'),
+  twitchExtensionAbout: settings.twitch?.extension?.about ?? '',
+  twitchExtensionSchedule: (settings.twitch?.extension?.schedule ?? []).join(
+    '\n',
+  ),
   seed: settings.profileCard.seed,
   scheme: settings.profileCard.scheme,
   avatarShape: settings.profileCard.avatarShape,

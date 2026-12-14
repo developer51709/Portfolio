@@ -33,6 +33,7 @@ import AdminPage from './admin-page';
 import EvolutionPage from './evolution-page';
 import LegalPage, { PRIVACY_DOC, TERMS_DOC } from './legal-page';
 import OverlayPage from './overlay-page';
+import ExtensionPanelPage from './extension-page';
 import TwitchPage from './twitch-page';
 
 /**
@@ -48,6 +49,7 @@ import TwitchPage from './twitch-page';
  *   admin        -> Owner-only console (Discord sign-in required)
  *   twitch       -> Stream donations, also served at the root of a `twitch.` host
  *   overlay/<kind> -> OBS browser sources: alerts, goal, subathon, starting and break screens
+ *   extension/panel -> The Twitch panel extension, loaded in Twitch's iframe
  *   evolve       -> Hidden design history page, not listed in the nav
  *   anything else -> The site's 404 error page
  */
@@ -250,6 +252,10 @@ const GitProfile = ({ config }: { config: Config }) => {
     window.addEventListener('popstate', dismiss);
     return () => window.removeEventListener('popstate', dismiss);
   }, [sponsorOpen]);
+
+  // The Twitch panel extension: Twitch loads it in an iframe below the
+  // stream, so it fills the frame and shows no site chrome.
+  if (route === 'extension/panel') return <ExtensionPanelPage />;
 
   // Overlays are OBS browser sources: no site chrome, no background, and no
   // mouse. An unknown overlay name falls through to the 404 page.

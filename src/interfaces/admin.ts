@@ -171,7 +171,10 @@ export interface TwitchSettings {
   screens: {
     starting: { title: string; message: string; startsAt: string };
     brb: { title: string; message: string };
-    panels: string[];
+  };
+  extension: {
+    about: string;
+    schedule: string[];
   };
 }
 

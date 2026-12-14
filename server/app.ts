@@ -29,6 +29,8 @@ import {
   twitchCallback,
   twitchDonate,
   twitchEventSub,
+  twitchExtensionPanel,
+  twitchExtensionVerify,
   twitchLive,
   twitchState,
 } from './routes/twitch.ts';
@@ -94,6 +96,13 @@ export function createApp(config: Config): App {
   // checkout, and Twitch's own webhooks feed subs and cheers. Never cached.
   api.get('/api/twitch/state', twitchState(config), { ttlSeconds: 0 });
   api.get('/api/twitch/live', twitchLive(config), { ttlSeconds: 0 });
+  // The panel extension Twitch loads below the stream and in the About tab.
+  api.get('/api/twitch/extension/panel', twitchExtensionPanel(config), {
+    ttlSeconds: 0,
+  });
+  api.post('/api/twitch/extension/verify', twitchExtensionVerify(), {
+    ttlSeconds: 0,
+  });
   api.get('/api/twitch/callback', twitchAuthCallback(config), {
     ttlSeconds: 0,
   });
