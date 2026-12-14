@@ -408,8 +408,14 @@ function storeFor(dataDir: string): JsonStore<SiteSettings> {
   return store;
 }
 
-export async function readSettings(dataDir: string): Promise<SiteSettings> {
-  const stored = await storeFor(dataDir).read();
+/**
+ * Fill in every nested group the stored file may not have yet.
+ *
+ * The store merges only the top level, so an older file can hold a `twitch`
+ * object without `screens` or `extension`. Readers and the update path both go
+ * through this, so a missing group never throws.
+ */
+function normalize(stored: Partial<SiteSettings>): SiteSettings {
   return {
     ...defaults(),
     ...stored,
@@ -469,6 +475,10 @@ export async function readSettings(dataDir: string): Promise<SiteSettings> {
   };
 }
 
+export async function readSettings(dataDir: string): Promise<SiteSettings> {
+  return normalize(await storeFor(dataDir).read());
+}
+
 /**
  * Apply a partial update from the admin page.
  *
@@ -498,7 +508,10 @@ export async function updateSettings(
       throw new HttpError(400, `Unknown setting: ${key}`);
   }
 
-  return storeFor(dataDir).update((current) => {
+  return storeFor(dataDir).update((stored) => {
+    // The file on disk may predate a settings group, so start from the same
+    // filled-in shape the readers use.
+    const current = normalize(stored);
     const next: SiteSettings = {
       ...current,
       seo: { ...current.seo },
