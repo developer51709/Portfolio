@@ -2,14 +2,23 @@ import { useEffect, useRef, useState } from 'react';
 import { LanyardData } from '../interfaces/lanyard';
 
 const LANYARD_WS = 'wss://api.lanyard.rest/socket';
-const LANYARD_REST = 'https://api.lanyard.rest/v1/users';
+/**
+ * The server holds the presence live over its own Lanyard socket (see
+ * `server/routes/lanyard.ts`), so the first paint costs one same-origin request
+ * instead of a cold cross-origin one.
+ */
+const PRESENCE_API = '/api/lanyard';
 
 const REST_POLL_INTERVAL = 30_000; // 30s polling fallback when WebSocket is unavailable
 
 /**
- * Connects to Lanyard via WebSocket for real-time Discord presence.
- * On initial load and when WebSocket is unavailable (e.g. sandboxed iframes),
- * falls back to REST polling every 30 seconds.
+ * Discord presence for one user.
+ *
+ * The first snapshot comes from `/api/lanyard`, which the server serves from
+ * memory, so the card paints with the rest of the page. This socket then takes
+ * over for live changes, exactly as before. When it cannot open (sandboxed
+ * iframes, a blocked network), the same route is polled every 30 seconds
+ * instead.
  *
  * NOTE: The Discord user must be a member of the Lanyard server (discord.gg/lanyard)
  * for their presence data to be tracked.
@@ -35,7 +44,7 @@ export function useLanyard(userId: string | undefined): {
     if (!userId) return;
 
     const fetchRest = () =>
-      fetch(`${LANYARD_REST}/${userId}`)
+      fetch(`${PRESENCE_API}?userId=${encodeURIComponent(userId)}`)
         .then((r) => r.json())
         .then((json) => {
           if (json.success && mountedRef.current) setPresence(json.data);
@@ -49,7 +58,7 @@ export function useLanyard(userId: string | undefined): {
           if (mountedRef.current) setLoading(false);
         });
 
-    // Immediate snapshot via REST so the card renders right away
+    // Immediate snapshot from our own API so the card renders right away
     fetchRest();
 
     // REST polling fallback — active until WebSocket delivers its first message

@@ -17,10 +17,12 @@ import { createReadme } from './routes/readme.ts';
 import createInvoice from './routes/create-invoice.ts';
 import githubContributions from './routes/github-contributions.ts';
 import githubStats from './routes/github-stats.ts';
+import { lanyard } from './routes/lanyard.ts';
 import { listening } from './routes/listening.ts';
 import niko from './routes/niko.ts';
 import { createReviewRoutes } from './routes/reviews.ts';
 import { siteSettings } from './routes/site-settings.ts';
+import { readSettings } from './settings.ts';
 import socialProfile from './routes/social-profile.ts';
 import spotifyUser from './routes/spotify-user.ts';
 import { invoices } from './routes/invoices.ts';
@@ -74,6 +76,10 @@ export function createApp(config: Config): App {
   // stats.fm, memoized inside the route; `warm()` fills the first snapshot.
   const listeningRoute = listening();
   api.get('/api/listening', listeningRoute, { ttlSeconds: 0 });
+  // Discord presence, polled by the server. The page reads this instead of
+  // calling Lanyard from another origin, so the card paints with the page.
+  const lanyardRoute = lanyard();
+  api.get('/api/lanyard', lanyardRoute, { ttlSeconds: 0 });
   api.get('/api/spotify-user', spotifyUser, { ttlSeconds: 30 * 60 });
   api.get('/api/invoices/:id', invoices(config), { ttlSeconds: 0 });
   api.post('/api/create-invoice', createInvoice, { ttlSeconds: 0 });
@@ -204,11 +210,22 @@ export function createApp(config: Config): App {
   // seconds. Warm the snapshot after the port is open; failures are logged and
   // the page still asks for itself.
   const warm = async (): Promise<void> => {
-    try {
-      await listeningRoute();
-    } catch (error) {
-      log('listening warm-up failed', { error: (error as Error).message });
-    }
+    // Both warm-ups are independent, and stats.fm can take seconds, so the
+    // Discord socket must not wait behind it.
+    const listeningWarm = listeningRoute().catch((error: Error) =>
+      log('listening warm-up failed', { error: error.message }),
+    );
+    const lanyardWarm = (async () => {
+      try {
+        const settings = await readSettings(config.dataDir);
+        const userId =
+          settings.lanyard.userId || process.env.LANYARD_USER_ID || '';
+        if (userId) await lanyardRoute.warm(userId);
+      } catch (error) {
+        log('lanyard warm-up failed', { error: (error as Error).message });
+      }
+    })();
+    await Promise.all([listeningWarm, lanyardWarm]);
   };
 
   return {
