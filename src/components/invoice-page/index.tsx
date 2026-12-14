@@ -92,7 +92,7 @@ const InvoicePage = ({ invoiceId }: { invoiceId: string }) => {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6">
+      <div className="min-h-dvh flex items-center justify-center p-6">
         <div className="w-full max-w-2xl animate-pulse rounded-2xl bg-tint-strong h-72" />
       </div>
     );
@@ -100,7 +100,7 @@ const InvoicePage = ({ invoiceId }: { invoiceId: string }) => {
 
   if (!invoice) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6">
+      <div className="min-h-dvh flex items-center justify-center p-6">
         <div className="card card-body max-w-md text-center p-8">
           <h1 className="text-lg font-bold text-base-content">
             Invoice unavailable
@@ -118,7 +118,7 @@ const InvoicePage = ({ invoiceId }: { invoiceId: string }) => {
   const email = CONFIG.social?.email;
 
   return (
-    <div className="min-h-screen px-4 py-10 sm:py-16 print:py-0">
+    <div className="min-h-dvh px-4 py-10 sm:py-16 print:py-0">
       <div className="max-w-2xl mx-auto">
         <div className="flex items-center justify-between gap-4 mb-4 print:hidden">
           <p className="text-xs uppercase tracking-[0.2em] text-base-content/40">

@@ -245,7 +245,7 @@ const GitProfile = ({ config }: { config: Config }) => {
   if (pageRoute === 'evolve') return <EvolutionPage />;
 
   return (
-    <div className="fade-in min-h-screen">
+    <div className="fade-in min-h-dvh">
       <SiteBackground />
       {shownError ? (
         <ErrorPage

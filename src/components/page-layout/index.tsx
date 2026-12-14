@@ -96,12 +96,15 @@ const PageLayout = ({ route, children }: PageLayoutProps) => {
         </div>
       </nav>
 
+      {/* `dvh`, not `vh`: on a phone the address and nav bars hide as you
+          scroll, and `vh` keeps the old, taller height until a reload, which
+          leaves a dead band at the bottom of the page. */}
       <motion.main
         key={route}
         variants={fadeUp}
         initial={reduce ? false : 'hidden'}
         animate="show"
-        className="relative z-10 min-h-[calc(100vh-72px)] px-4 pb-4 pt-6 lg:px-10 lg:pt-10"
+        className="relative z-10 min-h-[calc(100dvh-72px)] px-4 pb-4 pt-6 lg:px-10 lg:pt-10"
       >
         {children}
       </motion.main>

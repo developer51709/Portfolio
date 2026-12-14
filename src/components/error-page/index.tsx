@@ -18,7 +18,7 @@ const ErrorPage = (props: CustomError) => {
 
   // `relative z-10` lifts the card over the fixed site background.
   return (
-    <div className="relative z-10 mx-auto flex min-h-[calc(100vh-72px)] max-w-xl items-center px-4 py-10 lg:px-0">
+    <div className="relative z-10 mx-auto flex min-h-[calc(100dvh-72px)] max-w-xl items-center px-4 py-10 lg:px-0">
       <motion.div
         variants={fadeUp}
         initial={reduce ? false : 'hidden'}
