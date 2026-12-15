@@ -72,6 +72,52 @@ nyxen_uninstall() {
     fi
 }
 
+# The stream studio's server-side broadcast runs in chrome-headless-shell, a
+# small headless Chromium from the Chrome for Testing project. It starts only
+# while a stream is live, and it needs the usual Chromium shared libraries.
+NYXEN_BROADCAST_DIR="/usr/local/lib/chrome-headless-shell"
+
+nyxen_install_broadcast_browser() {
+    local binary="$NYXEN_BROADCAST_DIR/chrome-headless-shell"
+    if [ -x "$binary" ]; then
+        note "chrome-headless-shell is already installed"
+        return 0
+    fi
+    say "Installing chrome-headless-shell for the stream studio"
+    if [ "${NYXEN_DRY_RUN:-0}" = "1" ]; then
+        note "would download chrome-headless-shell (linux64) into $NYXEN_BROADCAST_DIR"
+        return 0
+    fi
+    if have apt-get; then
+        local libs="ca-certificates libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libgbm1 libasound2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libx11-6 libxcb1 libglib2.0-0"
+        nyxen_sudo apt-get update -qq || warn "apt-get update failed; trying the install anyway"
+        # shellcheck disable=SC2086
+        nyxen_sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $libs \
+            >/dev/null 2>&1 \
+            || warn "some browser libraries may be missing; check the broadcast error in the studio"
+    fi
+    local url tmp
+    url="$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json 2>/dev/null \
+        | "$NYXEN_NODE" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);const d=j.channels.Stable.downloads["chrome-headless-shell"].find(x=>x.platform==="linux64");if(d)process.stdout.write(d.url)}catch{}})' \
+        2>/dev/null || true)"
+    if [ -z "$url" ]; then
+        warn "could not find chrome-headless-shell to download; the studio's Go live needs it"
+        return 0
+    fi
+    tmp="$(mktemp -d)"
+    if curl -fsSL "$url" -o "$tmp/shell.zip" \
+        && python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$tmp/shell.zip" "$tmp"; then
+        nyxen_sudo rm -rf "$NYXEN_BROADCAST_DIR"
+        nyxen_sudo mkdir -p "$NYXEN_BROADCAST_DIR"
+        nyxen_sudo cp -R "$tmp/chrome-headless-shell-linux64/." "$NYXEN_BROADCAST_DIR/"
+        nyxen_sudo chmod 755 "$NYXEN_BROADCAST_DIR/chrome-headless-shell"
+        note "Installed $binary"
+    else
+        warn "chrome-headless-shell download failed; the studio's Go live needs it"
+    fi
+    rm -rf "$tmp"
+}
+
 start_service=1
 do_build=1
 uninstall=0
@@ -117,6 +163,7 @@ if [ "$do_build" -eq 1 ] && [ "${NYXEN_DRY_RUN:-0}" != "1" ]; then
     nyxen_build
 fi
 
+nyxen_install_broadcast_browser
 nyxen_install_unit
 nyxen_install_cli
 nyxen_reload

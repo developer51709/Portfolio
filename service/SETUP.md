@@ -183,12 +183,17 @@ the main domain (`/invoice/<id>`); the console's copy button follows
 
 ### Stream studio
 
-The studio lives at `/stream` and at the root of a `stream.` subdomain. It
-starts the broadcast from the browser: the page captures a screen or camera and
-sends it to Twitch over WHIP (WebRTC), Twitch's low-latency ingest. Media goes
-straight from the browser to Twitch; only the SDP offer passes through this
-server, so the stream key stays in `DATA_DIR/stream.json` and never reaches a
-page.
+The studio lives at `/stream` and at the root of a `stream.` subdomain. Going
+live starts the broadcast on the server: this host runs `chrome-headless-shell`
+(a small headless Chromium from Chrome for Testing) on one page of the site,
+`/broadcast`. The studio tab only captures a screen or camera and hands it to
+that page over WebRTC; the page draws the 1920 x 1080 picture with the covers
+and overlays and publishes it to Twitch over WHIP (WebRTC). Because the Twitch
+connection lives on the VM, reloading or closing the studio page, or moving to
+another tab, does not end the stream: viewers keep the covers and overlays on a
+dark frame until a studio links a capture again. The stream key stays in
+`DATA_DIR/stream.json` and never reaches a browser; the broadcast page carries
+a one-time token instead.
 
 1. Point a tunnel hostname at the site: add `stream.nyxen.dev` →
    `http://localhost:8787` in Zero Trust → Networks → Tunnels.
@@ -222,6 +227,22 @@ Both cover screens fill the whole frame with the site background, and the
 studio keeps the microphone muted while either one is on screen. The preview
 shows the same picture the viewers get, overlays included.
 
+The stream started from the site carries those overlays itself. The broadcast
+page composes one 1920 x 1080 picture from the capture plus the same covers,
+alert box, donation goal and subathon clock, and sends that picture to Twitch,
+so no OBS is needed for them. That page runs on the VM and never hides, so the
+overlays keep their full frame rate whatever the studio tab does.
+
+`service/setup.sh` installs `chrome-headless-shell` into
+`/usr/local/lib/chrome-headless-shell` (about 280 MB on disk) together with
+its shared libraries. The browser starts only when a broadcast starts and
+stops when it ends, so an offline studio costs no memory; a live broadcast
+uses about 200 MB of RAM without a capture and about 270-360 MB with one
+attached, plus part of one CPU core. Chrome runs in low-end mode so its
+internal caches stay small; the picture stays 1920 x 1080 at 30 fps. Set
+`BROADCAST_BROWSER=/path/to/browser` in `.env` to use another Chromium
+instead.
+
 The studio's **Overlays** card lists every overlay with a settings button. The
 alert box, donation goal and subathon clock also have a switch: turned off,
 their OBS source draws nothing, so it can stay in OBS while it is hidden. The
@@ -232,9 +253,15 @@ message, times or goal, plus its OBS link; the values live in the site settings,
 so the admin console and the studio change the same ones. Only the owner and a
 producer may save them.
 
-Publishing needs HTTPS (or `localhost`), about 6 Mbit/s of upload for 1080p, and
-a browser that offers H.264. If Twitch refuses the connection, the studio shows
-its reason; a rejected key is reported as such on the next try.
+Publishing needs HTTPS (or `localhost`) in the studio, about 6 Mbit/s of
+upload from it, and a browser that offers H.264; the broadcast browser on the
+VM needs outbound access to Twitch. If Twitch refuses the connection, the
+studio shows its reason; a rejected key is reported as such on the next try.
+The studio says "live" only after the media connection to Twitch is up, so the
+channel is really live at that point. A capture larger than 1080p is scaled
+down and capped at 6 Mbit/s, and a capture with no sound sends a silent audio
+track, because Twitch's ingest expects audio and video. If the Twitch
+connection drops later, the broadcast stops and the studio says so.
 
 ### Stream invites
 

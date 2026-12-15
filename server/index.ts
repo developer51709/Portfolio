@@ -30,6 +30,7 @@ server.listen(config.port, config.host, () => {
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {
     log(`shutting down (${signal})`);
+    app.shutdown();
     server.close(() => process.exit(0));
     // Don't wait forever on keep-alive connections.
     setTimeout(() => process.exit(0), 5000).unref();

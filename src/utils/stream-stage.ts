@@ -1,0 +1,678 @@
+/**
+ * The broadcast picture: what actually goes to Twitch when the studio goes
+ * live without OBS.
+ *
+ * A plain screen or camera capture carries no overlays: the OBS browser sources
+ * are a separate page, so Twitch would show the raw desktop. This module draws
+ * one 1920 x 1080 canvas each frame with the capture fitted inside it and the
+ * same covers and overlays the site draws: the starting soon and break screens
+ * with the site background, the alert box, the donation goal and the subathon
+ * clock. The canvas is a MediaStream, so WebRTC sends the composited picture.
+ *
+ * The colours and sizes copy the theme and the DOM overlays, so what the studio
+ * preview shows and what leaves the browser match.
+ */
+import { radiiPath, shapeRadii, SHAPE_CYCLE } from './shapes';
+
+export type StageScene = 'starting' | 'live' | 'brb';
+
+export interface StageOverlays {
+  alerts: boolean;
+  goal: boolean;
+  subathon: boolean;
+}
+
+export interface StageTwitchEvent {
+  id: number;
+  kind: string;
+  name: string;
+  amount: number;
+  message: string;
+  seconds: number;
+  at: string;
+}
+
+export interface StageTwitch {
+  channel: string;
+  goal: { enabled: boolean; title: string; target: number; raised: number };
+  subathon: { enabled: boolean; remainingMs: number };
+  events: StageTwitchEvent[];
+  screens: {
+    starting: { title: string; message: string; startsAt: string };
+    brb: { title: string; message: string };
+  };
+}
+
+export interface StageState {
+  scene: StageScene;
+  overlays: StageOverlays;
+  twitch: StageTwitch | null;
+}
+
+export interface Stage {
+  /** The 1920 x 1080 video track the peer connection sends. */
+  stream: MediaStream;
+  setState: (state: StageState) => void;
+  stop: () => void;
+}
+
+const WIDTH = 1920;
+const HEIGHT = 1080;
+const FPS = 30;
+
+const COLOR = {
+  bg: '#101014',
+  panel: '#121218',
+  field: '#1f1f28',
+  text: '#e7e7ec',
+  primary: '#4f7cff',
+  blobA: 'rgb(36, 46, 86)',
+  blobB: 'rgb(47, 35, 55)',
+};
+
+const FONT = '"Google Sans Flex", system-ui, sans-serif';
+const font = (weight: number, size: number): string =>
+  `${weight} ${size}px ${FONT}`;
+const alpha = (value: number): string =>
+  `rgba(231, 231, 236, ${Math.max(0, Math.min(1, value)).toFixed(3)})`;
+
+const money = (value: number): string =>
+  `$${value.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+
+const addedTime = (seconds: number): string => {
+  if (seconds <= 0) return '';
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = seconds % 60;
+  if (hours > 0) return `+${hours} h ${minutes} min`;
+  if (minutes > 0) return `+${minutes} min`;
+  return `+${rest} s`;
+};
+
+/** `H:MM:SS`, or `MM:SS` under an hour. */
+const clock = (ms: number): string => {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return hours > 0
+    ? `${hours}:${pad(minutes)}:${pad(seconds)}`
+    : `${pad(minutes)}:${pad(seconds)}`;
+};
+
+const alertKicker = (event: StageTwitchEvent): string => {
+  switch (event.kind) {
+    case 'donation':
+      return 'Donation';
+    case 'sub':
+      return 'Sub';
+    case 'follow':
+      return 'Follow';
+    case 'cheer':
+      return 'Cheer';
+    default:
+      return 'Overlay';
+  }
+};
+
+const alertDetail = (event: StageTwitchEvent): string => {
+  switch (event.kind) {
+    case 'donation':
+      return money(event.amount);
+    case 'sub':
+      return addedTime(event.seconds) || 'New sub';
+    case 'follow':
+      return 'New follower';
+    case 'cheer':
+      return addedTime(event.seconds) || 'Cheer';
+    default:
+      return 'Test alert';
+  }
+};
+
+/** Split text into lines no wider than `maxWidth` at the current font. */
+const wrapText = (
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+): string[] => {
+  const lines: string[] = [];
+  for (const paragraph of text.split('\n')) {
+    let line = '';
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && ctx.measureText(next).width > maxWidth) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = next;
+      }
+    }
+    if (line) lines.push(line);
+  }
+  return lines.slice(0, 4);
+};
+
+const roundRect = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+): void => {
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + width, y, x + width, y + height, r);
+  ctx.arcTo(x + width, y + height, x, y + height, r);
+  ctx.arcTo(x, y + height, x, y, r);
+  ctx.arcTo(x, y, x + width, y, r);
+  ctx.closePath();
+};
+
+const fillPanel = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): void => {
+  roundRect(ctx, x, y, width, height, 24);
+  ctx.fillStyle = COLOR.panel;
+  ctx.fill();
+};
+
+/** The site background shapes: two blobs that turn and slowly change shape. */
+const HOLD_MS = 3600;
+const MORPH_MS = 1400;
+
+const drawBlob = (
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  options: {
+    cx: number;
+    cy: number;
+    size: number;
+    periodMs: number;
+    reverse: boolean;
+    color: string;
+    delay: number;
+    offset: number;
+  },
+): void => {
+  const { cx, cy, size, periodMs, reverse, color, delay, offset } = options;
+  const cycle = SHAPE_CYCLE.length;
+  const span = HOLD_MS + MORPH_MS;
+  const shifted = time + delay;
+  const index = Math.floor(shifted / span) % cycle;
+  const within = shifted % span;
+  const progress =
+    within < HOLD_MS ? 0 : Math.min(1, (within - HOLD_MS) / MORPH_MS);
+  const from = shapeRadii(SHAPE_CYCLE[(index + offset) % cycle]);
+  const to = shapeRadii(SHAPE_CYCLE[(index + 1 + offset) % cycle]);
+  const eased = 1 - (1 - progress) ** 3;
+  const radii = from.map((value, i) => value + (to[i] - value) * eased);
+  const path = new Path2D(radiiPath(radii));
+  const angle =
+    (((reverse ? -1 : 1) * (2 * Math.PI * time)) / periodMs) % (Math.PI * 2);
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  ctx.scale(size / 1000, size / 1000);
+  ctx.translate(-500, -500);
+  ctx.fillStyle = color;
+  ctx.fill(path);
+  ctx.restore();
+};
+
+const drawBackground = (ctx: CanvasRenderingContext2D, time: number): void => {
+  ctx.fillStyle = COLOR.bg;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  // Same place and size as the CSS blobs at 1920 x 1080: one peeks in from the
+  // top right, one from the bottom left.
+  drawBlob(ctx, time, {
+    cx: 1780,
+    cy: 90,
+    size: 620,
+    periodMs: 70000,
+    reverse: false,
+    color: COLOR.blobA,
+    delay: 0,
+    offset: 0,
+  });
+  drawBlob(ctx, time, {
+    cx: 50,
+    cy: 1050,
+    size: 420,
+    periodMs: 54000,
+    reverse: true,
+    color: COLOR.blobB,
+    delay: 2400,
+    offset: 3,
+  });
+};
+
+/** The full-frame cover: starting soon or be right back. */
+const drawCover = (
+  ctx: CanvasRenderingContext2D,
+  twitch: StageTwitch | null,
+  scene: 'starting' | 'brb',
+  time: number,
+): void => {
+  drawBackground(ctx, time);
+
+  const screen =
+    scene === 'starting' ? twitch?.screens?.starting : twitch?.screens?.brb;
+  const eyebrow = scene === 'starting' ? 'Stream' : 'Break';
+  const title =
+    screen?.title ||
+    (scene === 'starting' ? 'Starting soon' : 'Back in a moment');
+  const message = screen?.message ?? '';
+  const footer = twitch?.channel ? `twitch.tv/${twitch.channel}` : '';
+
+  let countdown = '';
+  if (scene === 'starting' && twitch?.screens?.starting?.startsAt) {
+    const target = new Date(twitch.screens.starting.startsAt).getTime();
+    if (!Number.isNaN(target)) {
+      const left = Math.max(0, target - Date.now());
+      countdown = left > 0 ? `Starts in ${clock(left)}` : 'Starting now';
+    }
+  }
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Measure the block first, so the whole group sits in the middle.
+  ctx.font = font(700, 96);
+  const titleLines = wrapText(ctx, title, 1400);
+  ctx.font = font(400, 32);
+  const messageLines = message ? wrapText(ctx, message, 1100) : [];
+
+  const badgeH = 44;
+  const titleH = titleLines.length * 100;
+  const messageH = messageLines.length > 0 ? 32 + messageLines.length * 50 : 0;
+  const countdownH = countdown ? 48 + 64 : 0;
+  const total = badgeH + 40 + titleH + messageH + countdownH;
+  let y = (HEIGHT - total) / 2;
+
+  // Eyebrow pill.
+  ctx.font = font(600, 15);
+  const eyebrowText = eyebrow.toUpperCase();
+  const eyebrowW = ctx.measureText(eyebrowText).width + 44;
+  roundRect(ctx, WIDTH / 2 - eyebrowW / 2, y, eyebrowW, badgeH, 22);
+  ctx.fillStyle = 'rgba(79, 124, 255, 0.16)';
+  ctx.fill();
+  ctx.fillStyle = COLOR.primary;
+  ctx.fillText(eyebrowText, WIDTH / 2, y + badgeH / 2 + 1);
+  y += badgeH + 40;
+
+  // Title.
+  ctx.font = font(700, 96);
+  ctx.fillStyle = COLOR.text;
+  for (const line of titleLines) {
+    ctx.fillText(line, WIDTH / 2, y + 50);
+    y += 100;
+  }
+
+  // Note.
+  if (messageLines.length > 0) {
+    ctx.font = font(400, 32);
+    ctx.fillStyle = alpha(0.65);
+    y += 32;
+    for (const line of messageLines) {
+      ctx.fillText(line, WIDTH / 2, y + 25);
+      y += 50;
+    }
+  }
+
+  // Countdown.
+  if (countdown) {
+    ctx.font = font(600, 56);
+    ctx.fillStyle = COLOR.text;
+    ctx.fillText(countdown, WIDTH / 2, y + 48 + 32);
+  }
+
+  if (footer) {
+    ctx.font = font(500, 20);
+    ctx.fillStyle = alpha(0.4);
+    ctx.fillText(footer, WIDTH / 2, HEIGHT - 64);
+  }
+};
+
+/** The donation goal bar, the same panel /overlay/goal draws. */
+const drawGoal = (ctx: CanvasRenderingContext2D, twitch: StageTwitch): void => {
+  const { goal } = twitch;
+  if (!goal.enabled || goal.target <= 0) return;
+
+  const width = 640;
+  const x = (WIDTH - width) / 2;
+  const height = 196;
+  const y = HEIGHT - 40 - height;
+  const percent = Math.min(100, Math.max(0, (goal.raised / goal.target) * 100));
+
+  fillPanel(ctx, x, y, width, height);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = font(600, 11);
+  ctx.fillStyle = alpha(0.45);
+  ctx.fillText('DONATION GOAL', x + 24, y + 30);
+
+  ctx.textAlign = 'right';
+  ctx.font = font(400, 14);
+  ctx.fillStyle = alpha(0.5);
+  ctx.fillText(`${Math.round(percent)}%`, x + width - 24, y + 30);
+
+  ctx.textAlign = 'left';
+  ctx.font = font(600, 24);
+  ctx.fillStyle = COLOR.text;
+  ctx.fillText(goal.title || 'Stream goal', x + 24, y + 64);
+
+  // Bar.
+  roundRect(ctx, x + 24, y + 92, width - 48, 16, 8);
+  ctx.fillStyle = COLOR.field;
+  ctx.fill();
+  if (percent > 0) {
+    roundRect(ctx, x + 24, y + 92, ((width - 48) * percent) / 100, 16, 8);
+    ctx.fillStyle = COLOR.primary;
+    ctx.fill();
+  }
+
+  ctx.font = font(500, 14);
+  ctx.fillStyle = COLOR.text;
+  ctx.fillText(money(goal.raised), x + 24, y + 140);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = alpha(0.5);
+  ctx.fillText(`of ${money(goal.target)}`, x + width - 24, y + 140);
+};
+
+/** The subathon clock, in the top right as the studio preview places it. */
+const drawSubathon = (
+  ctx: CanvasRenderingContext2D,
+  twitch: StageTwitch,
+  remainingMs: number,
+): void => {
+  if (!twitch.subathon.enabled) return;
+
+  const width = 520;
+  const height = 190;
+  const x = WIDTH - 32 - width;
+  const y = 32;
+
+  fillPanel(ctx, x, y, width, height);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = font(600, 11);
+  ctx.fillStyle = alpha(0.45);
+  ctx.fillText('SUBATHON', x + width / 2, y + 32);
+
+  ctx.font = font(700, 60);
+  ctx.fillStyle = COLOR.text;
+  ctx.fillText(
+    remainingMs > 0 ? clock(remainingMs) : "Time's up",
+    x + width / 2,
+    y + 92,
+  );
+
+  ctx.font = font(400, 14);
+  ctx.fillStyle = alpha(0.5);
+  ctx.fillText(
+    twitch.channel ? `twitch.tv/${twitch.channel}` : 'Stream clock',
+    x + width / 2,
+    y + 150,
+  );
+};
+
+/** The newest event, while it is younger than an alert lives. */
+const ALERT_MS = 6000;
+
+const drawAlert = (
+  ctx: CanvasRenderingContext2D,
+  twitch: StageTwitch,
+): void => {
+  const event = twitch.events[0];
+  if (!event) return;
+  const age = Date.now() - new Date(event.at).getTime();
+  if (Number.isNaN(age) || age < 0 || age > ALERT_MS) return;
+
+  const fadeIn = Math.min(1, age / 300);
+  const fadeOut = Math.min(1, (ALERT_MS - age) / 400);
+  const opacity = Math.min(fadeIn, fadeOut);
+
+  const width = 560;
+  const x = (WIDTH - width) / 2;
+  const detail = alertDetail(event);
+
+  ctx.save();
+  ctx.globalAlpha = opacity;
+
+  // Measure the panel height: kicker, name, detail, optional message.
+  ctx.font = font(400, 18);
+  const messageLines = event.message
+    ? wrapText(ctx, event.message, width - 56)
+    : [];
+  const height =
+    28 +
+    16 +
+    14 +
+    18 +
+    12 +
+    34 +
+    (messageLines.length > 0 ? 16 + messageLines.length * 26 : 0) +
+    24;
+  const y = (HEIGHT - height) / 2;
+
+  ctx.globalAlpha = opacity;
+  fillPanel(ctx, x, y, width, height);
+  ctx.globalAlpha = opacity;
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  let cursor = y + 28;
+
+  ctx.font = font(600, 11);
+  ctx.fillStyle = COLOR.primary;
+  ctx.fillText(alertKicker(event).toUpperCase(), WIDTH / 2, cursor + 8);
+  cursor += 16 + 8;
+
+  ctx.font = font(500, 18);
+  ctx.fillStyle = alpha(0.7);
+  ctx.fillText(event.name || 'Anonymous', WIDTH / 2, cursor + 10);
+  cursor += 12 + 18;
+
+  ctx.font = font(700, 30);
+  ctx.fillStyle = COLOR.text;
+  ctx.fillText(detail, WIDTH / 2, cursor + 18);
+  cursor += 34;
+
+  if (messageLines.length > 0) {
+    ctx.font = font(400, 18);
+    ctx.fillStyle = alpha(0.7);
+    cursor += 16;
+    for (const line of messageLines) {
+      ctx.fillText(line, WIDTH / 2, cursor + 12);
+      cursor += 26;
+    }
+  }
+
+  ctx.restore();
+};
+
+/**
+ * Build the stage. The video element is the studio preview, which already
+ * plays the current capture; drawing from it keeps one decode path.
+ */
+export const createStage = (options: {
+  video: HTMLVideoElement;
+  /** False while the camera is off or no capture is playing. */
+  hasVideo: () => boolean;
+  state: StageState;
+}): Stage => {
+  const { video, hasVideo } = options;
+  const canvas = document.createElement('canvas');
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('The browser has no canvas for the stream');
+
+  let state = options.state;
+  let stateAt = Date.now();
+  let stopped = false;
+  let frame = 0;
+  const started = performance.now();
+  let last = started;
+  let lastDraw = 0;
+
+  // The cover in the picture, and its fade: in over 0.65 s, out over 0.45 s,
+  // the same timing the OBS scene source uses.
+  let cover: 'starting' | 'brb' | null =
+    options.state.scene === 'live' ? null : options.state.scene;
+  let coverAlpha = cover ? 0 : 0;
+  let coverLeaving = false;
+
+  const draw = (): void => {
+    if (stopped) return;
+    frame = requestAnimationFrame(draw);
+    const timestamp = performance.now();
+    // The stream runs at 30 fps. Skipping the extra display frames keeps the
+    // same picture and animation timing for half the drawing work on the VM.
+    if (timestamp - lastDraw < 1000 / FPS - 2) return;
+    lastDraw = timestamp;
+    const dt = Math.min(100, timestamp - last);
+    last = timestamp;
+    const now = timestamp - started;
+
+    const wanted = state.scene === 'live' ? null : state.scene;
+    if (wanted !== cover) {
+      if (wanted) {
+        cover = wanted;
+        coverAlpha = 0;
+        coverLeaving = false;
+      } else if (cover) {
+        coverLeaving = true;
+      }
+    }
+    if (cover) {
+      if (coverLeaving) {
+        coverAlpha = Math.max(0, coverAlpha - dt / 450);
+        if (coverAlpha <= 0) {
+          cover = null;
+          coverLeaving = false;
+        }
+      } else {
+        coverAlpha = Math.min(1, coverAlpha + dt / 650);
+      }
+    }
+
+    // Video first, fitted with black bars, like the preview's object-contain.
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    if (
+      hasVideo() &&
+      video.readyState >= 2 &&
+      video.videoWidth > 0 &&
+      video.videoHeight > 0
+    ) {
+      const scale = Math.min(
+        WIDTH / video.videoWidth,
+        HEIGHT / video.videoHeight,
+      );
+      const dw = video.videoWidth * scale;
+      const dh = video.videoHeight * scale;
+      ctx.drawImage(video, (WIDTH - dw) / 2, (HEIGHT - dh) / 2, dw, dh);
+    }
+
+    const twitch = state.twitch;
+    if (twitch && state.scene === 'live') {
+      if (state.overlays.goal) drawGoal(ctx, twitch);
+      if (state.overlays.subathon) {
+        const elapsed = Date.now() - stateAt;
+        drawSubathon(
+          ctx,
+          twitch,
+          Math.max(0, twitch.subathon.remainingMs - elapsed),
+        );
+      }
+      if (state.overlays.alerts) drawAlert(ctx, twitch);
+    }
+
+    if (cover) {
+      ctx.save();
+      ctx.globalAlpha = coverAlpha;
+      drawCover(ctx, twitch, cover, now);
+      ctx.restore();
+    }
+    pushFrame(timestamp);
+  };
+
+  // Send frames through a MediaStreamTrackGenerator when the browser has one:
+  // we make each frame ourselves, so at most one frame is in flight instead of
+  // a growing capture queue. The canvas capture stream is the fallback.
+  type VideoGenerator = MediaStreamTrack & {
+    readonly writable: WritableStream<VideoFrame>;
+  };
+  type VideoGeneratorCtor = new (options: { kind: 'video' }) => VideoGenerator;
+  const GeneratorCtor = (
+    window as unknown as { MediaStreamTrackGenerator?: VideoGeneratorCtor }
+  ).MediaStreamTrackGenerator;
+  let writer: WritableStreamDefaultWriter<VideoFrame> | null = null;
+  let generator: VideoGenerator | null = null;
+  if (GeneratorCtor) {
+    try {
+      generator = new GeneratorCtor({ kind: 'video' });
+      writer = generator.writable.getWriter();
+      writer.closed.catch(() => undefined);
+    } catch {
+      generator = null;
+      writer = null;
+    }
+  }
+  const capture = generator ? null : canvas.captureStream(FPS);
+  const track = generator ?? capture?.getVideoTracks()[0];
+  if (!track) throw new Error('The browser has no video track for the stream');
+  const stream = new MediaStream([track]);
+  let pending = 0;
+  const pushFrame = (timestamp: number): void => {
+    if (!writer || pending > 0) return;
+    try {
+      const frame = new VideoFrame(canvas, {
+        timestamp: Math.round(timestamp * 1000),
+      });
+      pending += 1;
+      writer.write(frame).then(
+        () => {
+          pending -= 1;
+          frame.close();
+        },
+        () => {
+          pending -= 1;
+          frame.close();
+        },
+      );
+    } catch {
+      // The next frame tries again.
+    }
+  };
+  frame = requestAnimationFrame(draw);
+
+  return {
+    stream,
+    setState: (next: StageState): void => {
+      state = next;
+      stateAt = Date.now();
+    },
+    stop: (): void => {
+      stopped = true;
+      cancelAnimationFrame(frame);
+      if (writer) void writer.close().catch(() => undefined);
+      track.stop();
+    },
+  };
+};

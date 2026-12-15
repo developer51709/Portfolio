@@ -8,12 +8,15 @@
  * accepts — the admin console keeps its own session, and the stream key stays
  * on the server.
  *
- * The broadcast itself is WebRTC. `POST /api/stream/whip` forwards the browser's
- * SDP offer to Twitch's WHIP ingest with the saved stream key in the
- * Authorization header, then hands the answer back. Media flows straight from
- * the browser to Twitch; only the signalling passes through here, which is why
- * the key never needs to reach a page.
+ * The broadcast itself runs on the server: the studio starts it here, and a
+ * headless browser on the VM holds the Twitch WHIP connection so the stream
+ * survives a page reload or a closed tab. `POST /api/stream/broadcast` starts
+ * and stops it, `/api/stream/broadcast/signal` carries the WebRTC offer and
+ * answer between the studio tab and that page, and `POST /api/stream/whip`
+ * forwards the page's SDP offer to Twitch with the saved stream key, which
+ * never leaves the server.
  */
+import type { BroadcastManager } from '../broadcast.ts';
 import {
   buildCookie,
   discordAuthorizeUrl,
@@ -89,9 +92,6 @@ const noStore = (data: unknown, status = 200): Response =>
 const canBroadcast = (role: StreamRole): boolean =>
   role === 'owner' || role === 'producer';
 
-/** The Twitch session a publisher opened, so `DELETE` can close it. */
-let activeWhip: { resource: string; key: string } | null = null;
-
 export interface StreamRoutes {
   session(context: RouteContext): Promise<Response>;
   state(context: RouteContext): Promise<Response>;
@@ -107,6 +107,11 @@ export interface StreamRoutes {
   setLive(context: RouteContext): Promise<Response>;
   whipPublish(context: RouteContext): Promise<Response>;
   whipStop(context: RouteContext): Promise<Response>;
+  broadcastStatus(context: RouteContext): Promise<Response>;
+  broadcastControl(context: RouteContext): Promise<Response>;
+  broadcastReport(context: RouteContext): Promise<Response>;
+  broadcastSignalPost(context: RouteContext): Promise<Response>;
+  broadcastSignalGet(context: RouteContext): Promise<Response>;
   listInvites(context: RouteContext): Promise<Response>;
   createInvite(context: RouteContext): Promise<Response>;
   revokeInvite(context: RouteContext): Promise<Response>;
@@ -127,6 +132,7 @@ export interface StreamRoutes {
 export function createStreamRoutes(
   config: Config,
   ownerOf: (context: RouteContext) => AdminUser | null,
+  broadcast: BroadcastManager,
 ): StreamRoutes {
   const states = new OAuthStates();
   const loginLimited = rateLimiter(10, 60_000);
@@ -180,6 +186,10 @@ export function createStreamRoutes(
     }
     return user;
   };
+
+  /** The broadcast page carries its own token; people carry a session. */
+  const isBroadcaster = (context: RouteContext): boolean =>
+    broadcast.authorized(context.request.headers.get('authorization'));
 
   return {
     async session(context) {
@@ -412,10 +422,12 @@ export function createStreamRoutes(
       return noStore(await setStreamLive(config.dataDir, body.live));
     },
 
-    /** Send the browser's SDP offer to Twitch with the key attached. */
+    /** Send the broadcast page's SDP offer to Twitch with the key attached. */
     async whipPublish(context) {
-      requireSameOrigin(context);
-      await requireBroadcast(context);
+      if (!isBroadcaster(context)) {
+        requireSameOrigin(context);
+        await requireBroadcast(context);
+      }
 
       const offer =
         typeof context.body === 'string' ? context.body : (context.raw ?? '');
@@ -463,7 +475,7 @@ export function createStreamRoutes(
         );
       }
 
-      activeWhip = { resource: response.headers.get('location') ?? '', key };
+      broadcast.setWhip(response.headers.get('location') ?? '', key);
       return new Response(answer, {
         status: 201,
         headers: {
@@ -475,25 +487,92 @@ export function createStreamRoutes(
 
     /** Close the Twitch session the publisher opened. */
     async whipStop(context) {
-      requireSameOrigin(context);
-      await requireBroadcast(context);
-
-      const session = activeWhip;
-      activeWhip = null;
-      if (session?.resource) {
-        try {
-          await fetch(session.resource, {
-            method: 'DELETE',
-            headers: { authorization: `Bearer ${session.key}` },
-            signal: AbortSignal.timeout(10_000),
-          });
-        } catch {
-          // Twitch closes the session when the media stops; this is best effort.
-        }
+      if (!isBroadcaster(context)) {
+        requireSameOrigin(context);
+        await requireBroadcast(context);
       }
-
+      await broadcast.closeWhip();
       await setStreamLive(config.dataDir, false);
       return new Response(null, { status: 204 });
+    },
+
+    /** How the server-side broadcast is doing; the studio polls this. */
+    async broadcastStatus(context) {
+      await requireSignedIn(context);
+      return noStore(broadcast.status());
+    },
+
+    /** Start or stop the server-side broadcast (owner or producer). */
+    async broadcastControl(context) {
+      requireSameOrigin(context);
+      await requireBroadcast(context);
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const action = String(body.action ?? '');
+      if (action === 'start') {
+        const key = await readStreamKey(config.dataDir);
+        if (!key) {
+          throw new HttpError(400, 'Save your stream key in the studio first');
+        }
+        return noStore(await broadcast.start());
+      }
+      if (action === 'stop') {
+        return noStore(await broadcast.stop());
+      }
+      throw new HttpError(400, 'action must be start or stop');
+    },
+
+    /** What the broadcast page tells the server about the stream. */
+    async broadcastReport(context) {
+      if (!isBroadcaster(context)) {
+        throw new HttpError(401, 'This is not the broadcast page');
+      }
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const input: { publishing?: boolean; source?: boolean; error?: string } =
+        {};
+      if (typeof body.publishing === 'boolean') {
+        input.publishing = body.publishing;
+      }
+      if (typeof body.source === 'boolean') input.source = body.source;
+      if (typeof body.error === 'string' && body.error.trim()) {
+        input.error = body.error.trim().slice(0, 300);
+      }
+      return noStore(await broadcast.report(input));
+    },
+
+    /** The studio's offer or the page's answer, queued for the other side. */
+    async broadcastSignalPost(context) {
+      const fromPage = isBroadcaster(context);
+      if (!fromPage) {
+        requireSameOrigin(context);
+        await requireBroadcast(context);
+      }
+      if (!broadcast.status().active) {
+        throw new HttpError(409, 'The broadcast is not running');
+      }
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      if (body.data === undefined) {
+        throw new HttpError(400, 'data is required');
+      }
+      const seq = broadcast.postSignal(fromPage ? 'page' : 'studio', body.data);
+      return noStore({ seq });
+    },
+
+    /** Messages for one side after its cursor, and the cursor to send next. */
+    async broadcastSignalGet(context) {
+      const fromPage = isBroadcaster(context);
+      if (!fromPage) {
+        await requireSignedIn(context);
+      }
+      const after = Number(context.url.searchParams.get('after') ?? 0);
+      const side = fromPage ? 'page' : 'studio';
+      return noStore({
+        seq: broadcast.signalSeq(),
+        messages: broadcast.readSignal(
+          side,
+          Number.isFinite(after) && after > 0 ? after : 0,
+        ),
+        status: broadcast.status(),
+      });
     },
 
     async listInvites(context) {

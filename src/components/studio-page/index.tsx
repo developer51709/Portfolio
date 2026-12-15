@@ -30,6 +30,7 @@ import {
   FaVideoSlash,
 } from 'react-icons/fa';
 import { fadeUp, press, sceneEase, spring } from '../../utils/motion';
+import { waitForConnection, waitForIce } from '../../utils/stream-rtc';
 import { Sheet, Toasts, Toggle, type ToastItem } from '../admin-page/ui';
 import {
   AlertBox,
@@ -75,6 +76,15 @@ interface Invite {
 interface KeyInfo {
   configured: boolean;
   hint: string;
+}
+
+/** The server-side broadcast: the headless page that holds the Twitch link. */
+interface BroadcastInfo {
+  active: boolean;
+  publishing: boolean;
+  source: boolean;
+  startedAt: string | null;
+  error: string;
 }
 
 /** What `/api/twitch/live` sends: the channel's own view of the stream. */
@@ -209,50 +219,6 @@ const inviteDetail = (invite: Invite): string => {
   if (invite.usedAt) return `Used by ${invite.usedBy || 'a collaborator'}`;
   if (new Date(invite.expiresAt).getTime() <= Date.now()) return 'Expired';
   return `Expires ${new Date(invite.expiresAt).toLocaleString()}`;
-};
-
-/** Wait for a complete SDP, or send what we have after the timeout. */
-const waitForIce = (pc: RTCPeerConnection, timeoutMs: number): Promise<void> =>
-  new Promise((resolve) => {
-    if (pc.iceGatheringState === 'complete') {
-      resolve();
-      return;
-    }
-    const finish = (): void => {
-      window.clearTimeout(timer);
-      pc.removeEventListener('icegatheringstatechange', onChange);
-      resolve();
-    };
-    const onChange = (): void => {
-      if (pc.iceGatheringState === 'complete') finish();
-    };
-    const timer = window.setTimeout(finish, timeoutMs);
-    pc.addEventListener('icegatheringstatechange', onChange);
-  });
-
-/** Twitch's WHIP ingest wants H.264 video; keep it first when offered. */
-const preferH264 = (pc: RTCPeerConnection): void => {
-  const reader = (
-    RTCRtpSender as unknown as {
-      getCapabilities?: (kind: string) => RTCRtpCapabilities | null;
-    }
-  ).getCapabilities;
-  const capabilities = reader?.('video');
-  if (!capabilities) return;
-  const h264 = capabilities.codecs.filter((codec) =>
-    /h264/i.test(codec.mimeType),
-  );
-  if (h264.length === 0) return;
-  const rest = capabilities.codecs.filter(
-    (codec) => !/h264/i.test(codec.mimeType),
-  );
-  for (const transceiver of pc.getTransceivers()) {
-    try {
-      transceiver.setCodecPreferences([...h264, ...rest]);
-    } catch {
-      // A browser that refuses the order still negotiates its own codecs.
-    }
-  }
 };
 
 /** Small round control under the preview: icon, label and its own state. */
@@ -619,6 +585,10 @@ const StudioPage = () => {
   const [composer, setComposer] = useState<Composer | null>(null);
   const [composerText, setComposerText] = useState('');
 
+  /** The server-side broadcast's status; null until the first poll. */
+  const [broadcast, setBroadcast] = useState<BroadcastInfo | null>(null);
+  /** True while this tab's capture is part of the broadcast. */
+  const [attached, setAttached] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   /** What the overlays draw, so the preview matches the viewers' screen. */
   const [overlayState, setOverlayState] = useState<TwitchState | null>(null);
@@ -628,8 +598,11 @@ const StudioPage = () => {
   const chatListRef = useRef<HTMLDivElement | null>(null);
   const atBottomRef = useRef(true);
   const mediaRef = useRef<MediaStream | null>(null);
+  /** The link that sends this tab's capture to the server-side broadcast. */
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const videoSenderRef = useRef<RTCRtpSender | null>(null);
+  /** True from a pagehide until the page is shown again. */
+  const leavingRef = useRef(false);
   const videoTrackRef = useRef<MediaStreamTrack | null>(null);
   const audioTrackRef = useRef<MediaStreamTrack | null>(null);
   const stopRef = useRef<() => Promise<void>>(async () => undefined);
@@ -761,17 +734,55 @@ const StudioPage = () => {
     };
 
     void load();
-    const timer = window.setInterval(load, LIVE_POLL_MS);
+    // Faster while the studio is live, so Twitch's own status catches up.
+    const timer = window.setInterval(load, live ? 5_000 : LIVE_POLL_MS);
     return () => {
       alive = false;
       window.clearInterval(timer);
     };
-  }, [role]);
+  }, [role, live]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  // The stream itself lives on the server: this tab only sends a capture to
+  // it. Poll its status so the studio still reads "live" after a reload, and
+  // refresh the shared scene once Twitch takes the stream.
+  useEffect(() => {
+    if (!role) return;
+    let alive = true;
+    let lastError = '';
+
+    const load = async (): Promise<void> => {
+      try {
+        const next = await request<BroadcastInfo>('/api/stream/broadcast');
+        if (!alive) return;
+        setBroadcast(next);
+        if (next.error && next.error !== lastError) {
+          lastError = next.error;
+          setError(next.error);
+        }
+        if (!next.active) setAttached(false);
+        if (next.publishing) {
+          const shared = await request<StreamState>('/api/stream/state').catch(
+            () => null,
+          );
+          if (alive && shared) setState(shared);
+        }
+      } catch {
+        // Keep the last answer; the next poll tries again.
+      }
+    };
+
+    void load();
+    const timer = window.setInterval(load, 2_000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [role]);
 
   // The preview draws the same widgets as the OBS sources, so it needs the
   // same state. Two seconds is quick enough to see an alert arrive.
@@ -894,12 +905,16 @@ const StudioPage = () => {
   const stopStream = useCallback(async (): Promise<void> => {
     const pc = pcRef.current;
     pcRef.current = null;
-    if (pc) pc.close();
-
     videoSenderRef.current = null;
+    if (pc) pc.close();
+    setAttached(false);
+
     videoTrackRef.current = null;
     audioTrackRef.current = null;
-    mediaRef.current?.getTracks().forEach((track) => track.stop());
+    mediaRef.current?.getTracks().forEach((track) => {
+      track.onended = null;
+      track.stop();
+    });
     mediaRef.current = null;
     setMedia(null);
     setCapturedSource(null);
@@ -907,18 +922,16 @@ const StudioPage = () => {
     setMicOn(true);
 
     try {
-      await fetch('/api/stream/whip', {
-        method: 'DELETE',
-        cache: 'no-store',
+      const next = await request<BroadcastInfo>('/api/stream/broadcast', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'stop' }),
       });
+      setBroadcast(next);
     } catch {
-      // The Twitch session ends by itself when the connection drops.
+      // The next status poll shows the server's view either way.
     }
     try {
-      const next = await request<StreamState>('/api/stream/live', {
-        method: 'POST',
-        body: JSON.stringify({ live: false }),
-      });
+      const next = await request<StreamState>('/api/stream/state');
       setState(next);
       setNotice('Stream stopped.');
     } catch {
@@ -926,33 +939,129 @@ const StudioPage = () => {
     }
   }, []);
 
-  // Closing or reloading the tab must not leave Twitch publishing. A route
-  // change inside the app must not stop it, so this listens for the document
-  // going away rather than for the component unmounting.
+  // Reloading or closing this page drops the tab's capture, but the broadcast
+  // runs on the server and keeps going: the covers and overlays stay on Twitch
+  // until a studio links a capture again. Only the local capture is released.
   useEffect(() => {
     stopRef.current = stopStream;
 
     const onHide = (): void => {
-      pcRef.current?.close();
+      leavingRef.current = true;
+      const pc = pcRef.current;
       pcRef.current = null;
-      mediaRef.current?.getTracks().forEach((track) => track.stop());
-      void fetch('/api/stream/whip', {
-        method: 'DELETE',
-        cache: 'no-store',
-        keepalive: true,
-      }).catch(() => undefined);
-      void fetch('/api/stream/live', {
-        method: 'POST',
-        cache: 'no-store',
-        keepalive: true,
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ live: false }),
-      }).catch(() => undefined);
+      videoSenderRef.current = null;
+      if (pc) pc.close();
+      mediaRef.current?.getTracks().forEach((track) => {
+        track.onended = null;
+        track.stop();
+      });
+    };
+    const onShow = (): void => {
+      leavingRef.current = false;
     };
 
     window.addEventListener('pagehide', onHide);
-    return () => window.removeEventListener('pagehide', onHide);
+    window.addEventListener('pageshow', onShow);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('pageshow', onShow);
+    };
   }, [stopStream]);
+
+  /**
+   * Hand this tab's capture to the server-side broadcast over WebRTC. The
+   * headless page on the VM draws it with the overlays and publishes it; this
+   * tab only sends the screen or camera.
+   */
+  const attach = useCallback(async (stream: MediaStream): Promise<void> => {
+    const picture = stream.getVideoTracks()[0];
+    if (!picture) throw new Error('The capture has no video');
+    const previous = pcRef.current;
+    pcRef.current = null;
+    videoSenderRef.current = null;
+    if (previous) previous.close();
+
+    // The cursor skips answers meant for an earlier link.
+    const baseline = await request<{ seq: number }>(
+      '/api/stream/broadcast/signal?after=0',
+    );
+    let cursor = baseline.seq;
+
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+    });
+    pcRef.current = pc;
+    videoSenderRef.current = pc.addTrack(picture, stream);
+    const audio = stream.getAudioTracks()[0];
+    if (audio) pc.addTrack(audio, stream);
+
+    const detach = (): void => {
+      if (pcRef.current !== pc) return;
+      pcRef.current = null;
+      videoSenderRef.current = null;
+      setAttached(false);
+      try {
+        pc.close();
+      } catch {
+        // The connection is already closed.
+      }
+    };
+    pc.addEventListener('connectionstatechange', () => {
+      if (pcRef.current !== pc) return;
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        detach();
+        if (!leavingRef.current) {
+          setNotice(
+            'The capture left the stream. The stream is still live on the server; choose a source to put it back.',
+          );
+        }
+      }
+    });
+
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await waitForIce(pc, 3_000);
+      const sdp = pc.localDescription?.sdp ?? offer.sdp ?? '';
+      await request('/api/stream/broadcast/signal', {
+        method: 'POST',
+        body: JSON.stringify({ data: { offer: sdp } }),
+      });
+
+      const deadline = Date.now() + 25_000;
+      let answer = '';
+      while (Date.now() < deadline && pcRef.current === pc) {
+        const next = await request<{
+          seq: number;
+          messages: Array<{ seq: number; data?: { answer?: string } }>;
+        }>(`/api/stream/broadcast/signal?after=${cursor}`);
+        cursor = Math.max(cursor, next.seq);
+        for (const message of next.messages) {
+          if (typeof message.data?.answer === 'string') {
+            answer = message.data.answer;
+          }
+        }
+        if (answer) break;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      if (pcRef.current !== pc) return;
+      if (!answer) {
+        throw new Error('The stream page did not answer. Try Go live again.');
+      }
+      await pc.setRemoteDescription({ type: 'answer', sdp: answer });
+      await waitForConnection(
+        pc,
+        15_000,
+        'The stream page could not take the capture.',
+        'The capture did not reach the stream in time.',
+      );
+      if (pcRef.current !== pc) return;
+      setAttached(true);
+    } catch (err) {
+      detach();
+      throw err;
+    }
+  }, []);
 
   /** Turn one overlay on or off; the OBS source follows on its next poll. */
   const toggleOverlay = async (
@@ -1080,8 +1189,24 @@ const StudioPage = () => {
 
       const [video] = next.getVideoTracks();
       // A screen share ends from the browser's own bar; the camera does not.
+      // Unloading the page stops tracks too, and must not stop the broadcast.
       if (video && source === 'screen') {
-        video.onended = () => void stopRef.current();
+        video.onended = () => {
+          if (!leavingRef.current) void stopRef.current();
+        };
+      }
+
+      // While a broadcast is running, a new capture goes straight onto it.
+      const info = await request<BroadcastInfo>('/api/stream/broadcast').catch(
+        () => null,
+      );
+      if (info?.active) {
+        try {
+          await attach(next);
+          setNotice('The capture is on the stream.');
+        } catch (err) {
+          setError(errorText(err));
+        }
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
@@ -1125,9 +1250,9 @@ const StudioPage = () => {
   };
 
   /**
-   * Turn the camera off without ending the broadcast: stop the hardware track
-   * and tell the peer connection to send no video. Turning it back on acquires
-   * a new track and swaps it into the same sender.
+   * Turn the camera off without ending the broadcast: stop the hardware track,
+   * so the stage draws black in its place. Turning it back on acquires a new
+   * track and hands it to the preview, which the stage reads from.
    */
   const toggleCamera = async (): Promise<void> => {
     if (!cameraInStream) {
@@ -1145,7 +1270,7 @@ const StudioPage = () => {
       try {
         await videoSenderRef.current?.replaceTrack(null);
       } catch {
-        // A browser without replaceTrack still stops the hardware track.
+        // A stopped track tells the stream the same thing.
       }
       setCameraOn(false);
       setNotice('Camera off. The stream keeps running.');
@@ -1171,13 +1296,17 @@ const StudioPage = () => {
       if (!track) throw new Error('The camera returned no video');
 
       videoTrackRef.current = track;
-      const sender = videoSenderRef.current;
-      if (sender) await sender.replaceTrack(track);
-
       const audio = mediaRef.current?.getAudioTracks() ?? [];
       const next = new MediaStream([track, ...audio]);
       mediaRef.current = next;
       setMedia(next);
+      if (pcRef.current && videoSenderRef.current) {
+        try {
+          await videoSenderRef.current.replaceTrack(track);
+        } catch {
+          // The next Go live sends the new camera track.
+        }
+      }
       setCameraOn(true);
       setNotice('Camera on.');
     } catch (err) {
@@ -1187,73 +1316,63 @@ const StudioPage = () => {
     }
   };
 
+  /**
+   * Go live: the server starts the broadcast browser if it is not already on,
+   * then this tab links its capture to that page. After that the stream lives
+   * on the server: reloading or closing this page only drops the capture.
+   */
   const goLive = async (): Promise<void> => {
     const stream = mediaRef.current;
     if (!stream) {
       setError('Choose a screen or camera first.');
       return;
     }
+    const video = videoTrackRef.current;
+    if (!video || video.readyState !== 'live') {
+      setError(
+        'No video is going out. Turn the camera on, or choose a screen, then press Go live.',
+      );
+      return;
+    }
 
     setBusy('live');
     setError(null);
-    const pc = new RTCPeerConnection({
-      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-    });
-    pcRef.current = pc;
-
+    let startedHere = false;
     try {
-      for (const track of stream.getTracks()) {
-        const sender = pc.addTrack(track, stream);
-        if (track.kind === 'video') {
-          videoSenderRef.current = sender;
-          videoTrackRef.current = track;
-        }
-        if (track.kind === 'audio') {
-          audioTrackRef.current = track;
-        }
-      }
-      preferH264(pc);
-
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      await waitForIce(pc, 3_000);
-
-      const sdp = pc.localDescription?.sdp ?? offer.sdp ?? '';
-      const response = await fetch('/api/stream/whip', {
-        method: 'POST',
-        cache: 'no-store',
-        headers: { 'content-type': 'application/sdp' },
-        body: sdp,
-      });
-      const answer = await response.text();
-      if (!response.ok) {
-        let reason = `Twitch refused the stream (HTTP ${response.status})`;
-        try {
-          const parsed = JSON.parse(answer) as { error?: string };
-          if (parsed.error) reason = parsed.error;
-        } catch {
-          // A plain text body still carries the status.
-        }
-        throw new Error(reason);
-      }
-
-      await pc.setRemoteDescription({ type: 'answer', sdp: answer });
-      setState(
-        await request<StreamState>('/api/stream/live', {
-          method: 'POST',
-          body: JSON.stringify({ live: true }),
-        }),
+      let info = await request<BroadcastInfo>('/api/stream/broadcast').catch(
+        () => null,
       );
-      setState(
-        await request<StreamState>('/api/stream/scene', {
+      if (!info?.active) {
+        info = await request<BroadcastInfo>('/api/stream/broadcast', {
           method: 'POST',
-          body: JSON.stringify({ scene: 'live' }),
-        }),
+          body: JSON.stringify({ action: 'start' }),
+        });
+        startedHere = true;
+        setBroadcast(info);
+        if (info.error) throw new Error(info.error);
+      }
+      await attach(stream);
+      setNotice(
+        startedHere
+          ? 'You are live. The stream runs on the server, so reloading or closing this page does not end it.'
+          : 'The capture is on the stream.',
       );
-      setNotice('You are live.');
+      const shared = await request<StreamState>('/api/stream/state').catch(
+        () => null,
+      );
+      if (shared) setState(shared);
     } catch (err) {
-      pc.close();
-      pcRef.current = null;
+      if (startedHere) {
+        try {
+          const next = await request<BroadcastInfo>('/api/stream/broadcast', {
+            method: 'POST',
+            body: JSON.stringify({ action: 'stop' }),
+          });
+          setBroadcast(next);
+        } catch {
+          // The status poll shows the server's view either way.
+        }
+      }
       setError(errorText(err));
     } finally {
       setBusy(null);
@@ -1499,7 +1618,11 @@ const StudioPage = () => {
                   live ? 'bg-error' : 'bg-base-content/30'
                 }`}
               />
-              {live ? 'Live' : 'Offline'}
+              {live
+                ? broadcast?.publishing
+                  ? 'Live'
+                  : 'Starting…'
+                : 'Offline'}
             </span>
             <span className="inline-flex h-9 items-center rounded-full bg-field px-3 text-xs tabular-nums text-base-content/60">
               {clock(elapsedMs)}
@@ -1700,13 +1823,26 @@ const StudioPage = () => {
             />
 
             {live ? (
-              <Control
-                label="Stop"
-                icon={<FaStop className="h-3 w-3" />}
-                tone="danger"
-                onClick={() => void stopStream()}
-                title="Stop the broadcast"
-              />
+              <>
+                {!attached ? (
+                  <Control
+                    label={
+                      busy === 'live' ? 'Connecting…' : 'Put capture on stream'
+                    }
+                    icon={<FaPlay className="h-3 w-3" />}
+                    onClick={() => void goLive()}
+                    disabled={!media || busy !== null}
+                    title="Send this tab's capture to the running stream"
+                  />
+                ) : null}
+                <Control
+                  label="Stop"
+                  icon={<FaStop className="h-3 w-3" />}
+                  tone="danger"
+                  onClick={() => void stopStream()}
+                  title="Stop the broadcast"
+                />
+              </>
             ) : (
               <Control
                 label={busy === 'live' ? 'Going live…' : 'Go live'}
@@ -1735,7 +1871,6 @@ const StudioPage = () => {
                     type="button"
                     aria-pressed={active}
                     disabled={
-                      live ||
                       busy !== null ||
                       (option.id === 'screen' ? !canShareScreen : !canUseCamera)
                     }
@@ -1756,7 +1891,7 @@ const StudioPage = () => {
             <button
               type="button"
               onClick={() => void capture()}
-              disabled={busy !== null || live}
+              disabled={busy !== null}
               className="inline-flex h-10 items-center gap-2 rounded-full bg-field px-4 text-xs font-semibold text-base-content/70 transition-colors hover:text-base-content disabled:opacity-40"
             >
               <FaDesktop className="h-3 w-3" />
@@ -1771,6 +1906,13 @@ const StudioPage = () => {
           {!media ? (
             <p className="text-[11px] leading-relaxed text-base-content/40">
               No source yet. Choose a screen or camera, then press Go live.
+            </p>
+          ) : null}
+          {live && !attached ? (
+            <p className="text-[11px] leading-relaxed text-base-content/40">
+              The stream is still live on the server. Choose a source to put
+              your screen or camera back on it; until then viewers see the
+              covers and overlays on a dark frame.
             </p>
           ) : null}
           {source === 'screen' && !canShareScreen ? (
@@ -2079,7 +2221,9 @@ const StudioPage = () => {
                   ? `${liveInfo.title || 'Untitled stream'}${
                       liveInfo.game ? ` · ${liveInfo.game}` : ''
                     }`
-                  : 'Twitch says the channel is offline.'
+                  : live
+                    ? 'Connected. Twitch does not show the channel as live yet.'
+                    : 'Twitch says the channel is offline.'
                 : 'Connect Twitch in the admin console to read the channel.'}
             </p>
 

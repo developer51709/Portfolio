@@ -8,6 +8,7 @@
  */
 import path from 'node:path';
 import type { Config } from './config.ts';
+import { createBroadcast } from './broadcast.ts';
 import { ResponseCache } from './http/cache.ts';
 import { bytes, HttpError, json, type RouteContext } from './http/response.ts';
 import { Router } from './http/router.ts';
@@ -53,6 +54,8 @@ export interface App {
   handle(request: Request): Promise<Response>;
   /** Fill caches that would otherwise make the first page load slow. */
   warm(): Promise<void>;
+  /** Stop the headless broadcast browser when the host shuts down. */
+  shutdown(): void;
 }
 
 const log = (message: string, extra?: Record<string, unknown>): void => {
@@ -167,8 +170,11 @@ export function createApp(config: Config): App {
   // The browser studio: the stream subdomain's page, its broadcast proxy and
   // the invite links. It reuses the admin session when it can, so the owner is
   // not asked to sign in twice on the main domain.
-  const stream = createStreamRoutes(config, (context) =>
-    admin.ownerOf(context),
+  const broadcast = createBroadcast(config, log);
+  const stream = createStreamRoutes(
+    config,
+    (context) => admin.ownerOf(context),
+    broadcast,
   );
   api.get('/api/stream/session', stream.session, { ttlSeconds: 0 });
   api.get('/api/stream/state', stream.state, { ttlSeconds: 0 });
@@ -186,6 +192,19 @@ export function createApp(config: Config): App {
   api.post('/api/stream/live', stream.setLive, { ttlSeconds: 0 });
   api.post('/api/stream/whip', stream.whipPublish, { ttlSeconds: 0 });
   api.delete('/api/stream/whip', stream.whipStop, { ttlSeconds: 0 });
+  api.get('/api/stream/broadcast', stream.broadcastStatus, { ttlSeconds: 0 });
+  api.post('/api/stream/broadcast', stream.broadcastControl, {
+    ttlSeconds: 0,
+  });
+  api.post('/api/stream/broadcast/report', stream.broadcastReport, {
+    ttlSeconds: 0,
+  });
+  api.post('/api/stream/broadcast/signal', stream.broadcastSignalPost, {
+    ttlSeconds: 0,
+  });
+  api.get('/api/stream/broadcast/signal', stream.broadcastSignalGet, {
+    ttlSeconds: 0,
+  });
   api.get('/api/stream/invites', stream.listInvites, { ttlSeconds: 0 });
   api.post('/api/stream/invites', stream.createInvite, { ttlSeconds: 0 });
   api.delete('/api/stream/invites/:id', stream.revokeInvite, {
@@ -309,6 +328,7 @@ export function createApp(config: Config): App {
     config,
     stats,
     warm,
+    shutdown: () => broadcast.shutdown(),
     async handle(request: Request): Promise<Response> {
       const url = new URL(request.url);
       const method = request.method.toUpperCase();

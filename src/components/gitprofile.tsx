@@ -33,6 +33,7 @@ import AdminPage from './admin-page';
 import EvolutionPage from './evolution-page';
 import LegalPage, { PRIVACY_DOC, TERMS_DOC } from './legal-page';
 import OverlayPage from './overlay-page';
+import BroadcastPage from './broadcast-page';
 import ExtensionPanelPage from './extension-page';
 import TwitchPage from './twitch-page';
 import StudioPage from './studio-page';
@@ -261,6 +262,10 @@ const GitProfile = ({ config }: { config: Config }) => {
   // The Twitch panel extension: Twitch loads it in an iframe below the
   // stream, so it fills the frame and shows no site chrome.
   if (route === 'extension/panel') return <ExtensionPanelPage />;
+
+  // The server-side broadcast page: the headless browser on the VM loads it
+  // with a one-time token, so it fills the frame and shows no site chrome.
+  if (route === 'broadcast') return <BroadcastPage />;
 
   // Overlays are OBS browser sources: no site chrome, no background, and no
   // mouse. An unknown overlay name falls through to the 404 page.
