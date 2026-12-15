@@ -28,6 +28,8 @@ export interface Config {
   invoiceOrigin: string | null;
   /** Hostnames that serve the invoice view; `*` matches one label. */
   invoiceHosts: string[];
+  /** Public base of the browser studio, e.g. https://stream.nyxen.dev. */
+  streamOrigin: string | null;
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -64,6 +66,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!invoiceHosts.length && invoiceOrigin) {
     invoiceHosts.push(hostnameOf(invoiceOrigin));
   }
+  const streamInput = env.STREAM_ORIGIN?.trim() ?? '';
+  const streamOrigin = streamInput
+    ? streamInput.startsWith('http')
+      ? streamInput.replace(/\/+$/, '')
+      : `https://${streamInput.replace(/\/+$/, '')}`
+    : null;
 
   return {
     host: env.HOST ?? '127.0.0.1',
@@ -79,5 +87,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxBodyBytes: number(env.MAX_BODY_BYTES, 4_000_000),
     invoiceOrigin,
     invoiceHosts,
+    streamOrigin,
   };
 }

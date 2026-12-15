@@ -22,6 +22,8 @@ export type PageRoute =
   | 'admin'
   /** Stream donations; also the root of a `twitch.` host. */
   | 'twitch'
+  /** The browser studio; also the root of a `stream.` host. */
+  | 'stream'
   /** Hidden page: not in NAV_ITEMS, reached only by its URL. */
   | 'evolve';
 

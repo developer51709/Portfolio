@@ -76,20 +76,22 @@ sudo systemctl restart nyxen
 nyxen status
 ```
 
-| Variable                                      | Purpose                                        |
-| --------------------------------------------- | ---------------------------------------------- |
-| `PORT`                                        | Local port, default `8787`                     |
-| `DATA_DIR`                                    | Persistent cache, default `/var/lib/nyxen`     |
-| `GITHUB_TOKEN`                                | GitHub stats, contributions and cards          |
-| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | Spotify profile card                           |
-| `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`   | Twitch profile                                 |
-| `TWITCH_EXTENSION_CLIENT_ID` / `TWITCH_EXTENSION_SECRET` | Twitch panel extension             |
-| `OXAPAY_MERCHANT_API_KEY` / `OXAPAY_SANDBOX`  | Sponsor checkout                               |
-| `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | Admin sign-in (`/admin`)                       |
-| `ADMIN_DISCORD_ID`                            | The only Discord account allowed into `/admin` |
-| `LANYARD_API_KEY`                             | Lanyard KV management from `/admin`            |
-| `ALLOWED_ORIGINS`                             | Origins allowed to call `/api` directly        |
-| `PUBLIC_URL`                                  | Used by `nyxen tunnel test`                    |
+| Variable                                                 | Purpose                                                    |
+| -------------------------------------------------------- | ---------------------------------------------------------- |
+| `PORT`                                                   | Local port, default `8787`                                 |
+| `DATA_DIR`                                               | Persistent cache, default `/var/lib/nyxen`                 |
+| `GITHUB_TOKEN`                                           | GitHub stats, contributions and cards                      |
+| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET`            | Spotify profile card                                       |
+| `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`              | Twitch profile                                             |
+| `TWITCH_EXTENSION_CLIENT_ID` / `TWITCH_EXTENSION_SECRET` | Twitch panel extension                                     |
+| `OXAPAY_MERCHANT_API_KEY` / `OXAPAY_SANDBOX`             | Sponsor checkout                                           |
+| `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET`            | Admin sign-in (`/admin`)                                   |
+| `ADMIN_DISCORD_ID`                                       | The only Discord account allowed into `/admin`             |
+| `LANYARD_API_KEY`                                        | Lanyard KV management from `/admin`                        |
+| `ALLOWED_ORIGINS`                                        | Origins allowed to call `/api` directly                    |
+| `STREAM_ORIGIN`                                          | Public base of the studio, e.g. `https://stream.nyxen.dev` |
+| `TWITCH_WHIP_URL`                                        | Optional relay override; default is Twitch's WHIP ingest   |
+| `PUBLIC_URL`                                             | Used by `nyxen tunnel test`                                |
 
 Keep this file root-owned (`chmod 600 .env`); the service reads it via
 `EnvironmentFile`.
@@ -178,6 +180,51 @@ so `client.invoices.nyxen.dev` works without listing it. On those hosts
 small portal note instead of the portfolio. Unset the variables to keep links on
 the main domain (`/invoice/<id>`); the console's copy button follows
 `INVOICE_ORIGIN` when it is set.
+
+### Stream studio
+
+The studio lives at `/stream` and at the root of a `stream.` subdomain. It
+starts the broadcast from the browser: the page captures a screen or camera and
+sends it to Twitch over WHIP (WebRTC), Twitch's low-latency ingest. Media goes
+straight from the browser to Twitch; only the SDP offer passes through this
+server, so the stream key stays in `DATA_DIR/stream.json` and never reaches a
+page.
+
+1. Point a tunnel hostname at the site: add `stream.nyxen.dev` →
+   `http://localhost:8787` in Zero Trust → Networks → Tunnels.
+2. Set `STREAM_ORIGIN=https://stream.nyxen.dev` in `.env`, then restart.
+3. The studio signs in with the same Discord application as `/admin`, so add
+   `https://stream.nyxen.dev/api/stream/callback` (and
+   `http://127.0.0.1:8787/api/stream/callback` for local use) to its OAuth2
+   redirects.
+4. Open the studio and paste the channel's stream key from the Twitch dashboard
+   (Settings → Stream). It is stored with the other server data, file mode 0600.
+
+OBS is then optional for the broadcast: pick a screen or camera in the studio
+and press **Go live**. Keep OBS open only for camera and scene composition, and
+add `/overlay/scene` as a browser source — that one source follows the scene
+buttons in the studio, so a phone can switch to the starting or break screen.
+
+Publishing needs HTTPS (or `localhost`), about 6 Mbit/s of upload for 1080p, and
+a browser that offers H.264. If Twitch refuses the connection, the studio shows
+its reason; a rejected key is reported as such on the next try.
+
+### Stream invites
+
+Collaborators join without an account. The owner creates a link in the studio
+for one role and sends it however they like. A link is single use, expires
+(1–168 hours), and is stored only as a SHA-256 hash, so the file on disk cannot
+recreate it. Redeeming a link sets an HttpOnly, same-site session cookie for 12
+hours; revoking the invite ends that session too.
+
+| Role         | Can do                                                   |
+| ------------ | -------------------------------------------------------- |
+| Producer     | Start and stop the broadcast, switch scenes, send alerts |
+| Overlay crew | Switch scenes and send alerts                            |
+| Owner        | Everything, plus the stream key and the invites          |
+
+An invite grants the studio only. It cannot open `/admin`, read the stream key
+or change site settings.
 
 ### Twitch panel extension
 

@@ -22,6 +22,7 @@ import { listening } from './routes/listening.ts';
 import niko from './routes/niko.ts';
 import { createReviewRoutes } from './routes/reviews.ts';
 import { siteSettings } from './routes/site-settings.ts';
+import { createStreamRoutes } from './routes/stream.ts';
 import { readSettings } from './settings.ts';
 import socialProfile from './routes/social-profile.ts';
 import {
@@ -163,6 +164,36 @@ export function createApp(config: Config): App {
   api.post('/api/admin/invoices/:id/checkout', admin.invoiceCheckout, {
     ttlSeconds: 0,
   });
+  // The browser studio: the stream subdomain's page, its broadcast proxy and
+  // the invite links. It reuses the admin session when it can, so the owner is
+  // not asked to sign in twice on the main domain.
+  const stream = createStreamRoutes(config, (context) =>
+    admin.ownerOf(context),
+  );
+  api.get('/api/stream/session', stream.session, { ttlSeconds: 0 });
+  api.get('/api/stream/state', stream.state, { ttlSeconds: 0 });
+  api.get('/api/stream/login', stream.login, { ttlSeconds: 0 });
+  api.get('/api/stream/callback', stream.callback, { ttlSeconds: 0 });
+  api.post('/api/stream/logout', stream.logout, { ttlSeconds: 0 });
+  api.get('/api/stream/key', stream.getKey, { ttlSeconds: 0 });
+  api.put('/api/stream/key', stream.putKey, { ttlSeconds: 0 });
+  api.delete('/api/stream/key', stream.deleteKey, { ttlSeconds: 0 });
+  api.post('/api/stream/scene', stream.setScene, { ttlSeconds: 0 });
+  api.post('/api/stream/live', stream.setLive, { ttlSeconds: 0 });
+  api.post('/api/stream/whip', stream.whipPublish, { ttlSeconds: 0 });
+  api.delete('/api/stream/whip', stream.whipStop, { ttlSeconds: 0 });
+  api.get('/api/stream/invites', stream.listInvites, { ttlSeconds: 0 });
+  api.post('/api/stream/invites', stream.createInvite, { ttlSeconds: 0 });
+  api.delete('/api/stream/invites/:id', stream.revokeInvite, {
+    ttlSeconds: 0,
+  });
+  api.get('/api/stream/invite/:token', stream.invitePreview, {
+    ttlSeconds: 0,
+  });
+  api.post('/api/stream/invite/:token', stream.redeemInvite, {
+    ttlSeconds: 0,
+  });
+  api.post('/api/stream/alert', stream.alert, { ttlSeconds: 0 });
   api.get('/api/admin/twitch/login', admin.twitchLogin, { ttlSeconds: 0 });
   api.post('/api/admin/twitch/disconnect', admin.twitchDisconnect, {
     ttlSeconds: 0,

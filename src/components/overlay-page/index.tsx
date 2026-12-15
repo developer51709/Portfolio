@@ -3,7 +3,9 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { softSpring, spring } from '../../utils/motion';
 
 /**
- * The stream overlays: the alert box, the donation goal and the subathon clock.
+ * The stream overlays: the alert box, the donation goal, the subathon clock,
+ * the starting and break screens, and the scene overlay that switches between
+ * them as the studio changes scene.
  *
  * They are ordinary pages with the site's palette, added to OBS as a browser
  * source. The page is transparent (the `overlay-page` class on `body` removes
@@ -13,7 +15,10 @@ import { softSpring, spring } from '../../utils/motion';
  * streamer is still reading the donation.
  */
 
-type OverlayKind = 'alerts' | 'goal' | 'subathon' | 'starting' | 'brb';
+type OverlayKind =
+  'alerts' | 'goal' | 'subathon' | 'starting' | 'brb' | 'scene';
+
+type Scene = 'starting' | 'live' | 'brb';
 
 type EventKind = 'donation' | 'sub' | 'follow' | 'cheer' | 'test';
 
@@ -369,6 +374,52 @@ const BrbScreen = ({ state }: { state: TwitchState | null }) => {
   );
 };
 
+/** The scene the studio chose: one browser source draws the right screen. */
+function useScene(): Scene | null {
+  const [scene, setScene] = useState<Scene | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+
+    const load = async (): Promise<void> => {
+      try {
+        const response = await fetch('/api/stream/state', {
+          cache: 'no-store',
+        });
+        if (!response.ok) return;
+        const data = (await response.json()) as { scene?: string };
+        if (!alive) return;
+        if (
+          data.scene === 'starting' ||
+          data.scene === 'live' ||
+          data.scene === 'brb'
+        ) {
+          setScene(data.scene);
+        }
+      } catch {
+        // Keep the last scene; a dropped poll must not flash a cover.
+      }
+    };
+
+    void load();
+    const timer = window.setInterval(load, POLL_MS);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  return scene;
+}
+
+/** One browser source for all three scenes; live means no cover at all. */
+const SceneOverlay = ({ state }: { state: TwitchState | null }) => {
+  const scene = useScene();
+  if (scene === 'starting') return <StartingScreen state={state} />;
+  if (scene === 'brb') return <BrbScreen state={state} />;
+  return null;
+};
+
 const OverlayPage = ({ kind }: { kind: OverlayKind }) => {
   const state = useTwitchState();
 
@@ -391,6 +442,7 @@ const OverlayPage = ({ kind }: { kind: OverlayKind }) => {
       {kind === 'subathon' && <SubathonClock state={state} />}
       {kind === 'starting' && <StartingScreen state={state} />}
       {kind === 'brb' && <BrbScreen state={state} />}
+      {kind === 'scene' && <SceneOverlay state={state} />}
     </div>
   );
 };

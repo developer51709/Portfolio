@@ -35,6 +35,7 @@ import LegalPage, { PRIVACY_DOC, TERMS_DOC } from './legal-page';
 import OverlayPage from './overlay-page';
 import ExtensionPanelPage from './extension-page';
 import TwitchPage from './twitch-page';
+import StudioPage from './studio-page';
 
 /**
  * Multi-page GitProfile shell. Routes:
@@ -48,7 +49,8 @@ import TwitchPage from './twitch-page';
  *   privacy      -> Commission privacy policy
  *   admin        -> Owner-only console (Discord sign-in required)
  *   twitch       -> Stream donations, also served at the root of a `twitch.` host
- *   overlay/<kind> -> OBS browser sources: alerts, goal, subathon, starting and break screens
+ *   stream       -> The browser studio, also served at the root of a `stream.` host
+ *   overlay/<kind> -> OBS browser sources: alerts, goal, subathon, scene, starting and break screens
  *   extension/panel -> The Twitch panel extension, loaded in Twitch's iframe
  *   evolve       -> Hidden design history page, not listed in the nav
  *   anything else -> The site's 404 error page
@@ -63,6 +65,7 @@ const KNOWN_ROUTES: PageRoute[] = [
   'privacy',
   'admin',
   'twitch',
+  'stream',
   'evolve',
 ];
 
@@ -75,12 +78,14 @@ const GitProfile = ({ config }: { config: Config }) => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [githubProjects, setGithubProjects] = useState<GithubProject[]>([]);
   const [rawRoute, navigate] = usePathRoute();
-  // A `twitch.` subdomain serves the donation page at its root, so the stream
-  // can link to it without a path. Everything else keeps its normal route.
-  const twitchHost =
-    typeof window !== 'undefined' &&
-    window.location.hostname.startsWith('twitch.');
-  const route = twitchHost && rawRoute === '' ? 'twitch' : rawRoute;
+  // A `twitch.` subdomain serves the donation page at its root and a `stream.`
+  // subdomain the studio, so both need no path. Everything else keeps its own
+  // route.
+  const host = typeof window === 'undefined' ? '' : window.location.hostname;
+  const twitchHost = host.startsWith('twitch.');
+  const streamHost = host.startsWith('stream.');
+  const rootRoute = streamHost ? 'stream' : twitchHost ? 'twitch' : '';
+  const route = rawRoute === '' && rootRoute ? rootRoute : rawRoute;
   const [sponsorOpenState, setSponsorOpenState] = useState<boolean>(false);
   const {
     data: statsData,
@@ -267,7 +272,8 @@ const GitProfile = ({ config }: { config: Config }) => {
     overlayKind === 'goal' ||
     overlayKind === 'subathon' ||
     overlayKind === 'starting' ||
-    overlayKind === 'brb'
+    overlayKind === 'brb' ||
+    overlayKind === 'scene'
   ) {
     return <OverlayPage kind={overlayKind} />;
   }
@@ -287,7 +293,7 @@ const GitProfile = ({ config }: { config: Config }) => {
         />
       ) : (
         <>
-          {!['terms', 'privacy', 'admin'].includes(pageRoute) && (
+          {!['terms', 'privacy', 'admin', 'stream'].includes(pageRoute) && (
             <SponsorButton
               onClick={() => setSponsorOpenState(true)}
               hidden={sponsorOpen}
@@ -368,6 +374,8 @@ const GitProfile = ({ config }: { config: Config }) => {
             {pageRoute === 'admin' && <AdminPage />}
 
             {pageRoute === 'twitch' && <TwitchPage />}
+
+            {pageRoute === 'stream' && <StudioPage />}
           </PageLayout>
 
           {/* The popup overlays whatever page is mounted, which keeps it — and

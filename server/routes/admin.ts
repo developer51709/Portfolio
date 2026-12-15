@@ -23,6 +23,7 @@ import {
   SESSION_COOKIE,
   Sessions,
   STATE_COOKIE,
+  type AdminUser,
 } from '../auth.ts';
 import { rateLimiter } from '../http/rate-limit.ts';
 import {
@@ -115,6 +116,8 @@ const invoiceId = (context: RouteContext): string =>
   (context.params.id ?? '').trim();
 
 export interface AdminRoutes {
+  /** The signed-in owner, or null. The studio reuses the console's session. */
+  ownerOf(context: RouteContext): AdminUser | null;
   session(context: RouteContext): Promise<Response>;
   login(context: RouteContext): Promise<Response>;
   callback(context: RouteContext): Promise<Response>;
@@ -165,6 +168,10 @@ export function createAdminRoutes(config: Config): AdminRoutes {
   };
 
   return {
+    ownerOf(context) {
+      return sessionUser(context);
+    },
+
     async session(context) {
       const user = sessionUser(context);
       return noStore({

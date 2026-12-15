@@ -1,0 +1,499 @@
+/**
+ * The stream studio's API: sign-in, the scene, the browser broadcast and the
+ * invite links.
+ *
+ * Two kinds of caller reach these routes. The owner arrives through Discord and
+ * lands on an owner session; a collaborator arrives through a single-use link
+ * and gets a session for one role. Both are cookies that only this studio
+ * accepts — the admin console keeps its own session, and the stream key stays
+ * on the server.
+ *
+ * The broadcast itself is WebRTC. `POST /api/stream/whip` forwards the browser's
+ * SDP offer to Twitch's WHIP ingest with the saved stream key in the
+ * Authorization header, then hands the answer back. Media flows straight from
+ * the browser to Twitch; only the signalling passes through here, which is why
+ * the key never needs to reach a page.
+ */
+import {
+  buildCookie,
+  discordAuthorizeUrl,
+  discordConfig,
+  exchangeDiscordCode,
+  fetchDiscordUser,
+  isSameOrigin,
+  isSecureRequest,
+  OAuthStates,
+  parseCookies,
+  requestOrigin,
+  type AdminUser,
+} from '../auth.ts';
+import type { Config } from '../config.ts';
+import { rateLimiter } from '../http/rate-limit.ts';
+import {
+  HttpError,
+  json,
+  redirect,
+  type RouteContext,
+} from '../http/response.ts';
+import { readSettings } from '../settings.ts';
+import {
+  createInvite as mintInvite,
+  createOwnerSession,
+  destroyStreamSession,
+  INVITE_ROLES,
+  keyHint,
+  listInvites as readInvites,
+  peekInvite,
+  readStreamKey,
+  readStreamSession,
+  readStreamState,
+  redeemInvite as claimInvite,
+  revokeInvite as removeInvite,
+  saveStreamKey,
+  SCENES,
+  setStreamLive,
+  setStreamScene,
+  STREAM_COOKIE,
+  STREAM_STATE_COOKIE,
+  type InviteRole,
+  type StreamRole,
+  type StreamScene,
+} from '../stream.ts';
+import {
+  recordEvent,
+  TWITCH_EVENT_KINDS,
+  type TwitchEventKind,
+} from '../twitch.ts';
+
+/** Twitch's WebRTC ingest. Override with TWITCH_WHIP_URL for another relay. */
+const WHIP_URL = 'https://g.webrtc.live-video.net:4443/v2/offer';
+
+const SESSION_SECONDS = 12 * 60 * 60;
+
+const noStore = (data: unknown, status = 200): Response =>
+  json(data, { status, headers: { 'cache-control': 'no-store' } });
+
+/** Roles that may start and stop the broadcast. */
+const canBroadcast = (role: StreamRole): boolean =>
+  role === 'owner' || role === 'producer';
+
+/** The Twitch session a publisher opened, so `DELETE` can close it. */
+let activeWhip: { resource: string; key: string } | null = null;
+
+export interface StreamRoutes {
+  session(context: RouteContext): Promise<Response>;
+  state(context: RouteContext): Promise<Response>;
+  login(context: RouteContext): Promise<Response>;
+  callback(context: RouteContext): Promise<Response>;
+  logout(context: RouteContext): Promise<Response>;
+  getKey(context: RouteContext): Promise<Response>;
+  putKey(context: RouteContext): Promise<Response>;
+  deleteKey(context: RouteContext): Promise<Response>;
+  setScene(context: RouteContext): Promise<Response>;
+  setLive(context: RouteContext): Promise<Response>;
+  whipPublish(context: RouteContext): Promise<Response>;
+  whipStop(context: RouteContext): Promise<Response>;
+  listInvites(context: RouteContext): Promise<Response>;
+  createInvite(context: RouteContext): Promise<Response>;
+  revokeInvite(context: RouteContext): Promise<Response>;
+  invitePreview(context: RouteContext): Promise<Response>;
+  redeemInvite(context: RouteContext): Promise<Response>;
+  alert(context: RouteContext): Promise<Response>;
+}
+
+/**
+ * `ownerOf` reads the admin console's session. On the main domain the studio
+ * reuses it, so the owner is not asked to sign in twice; on the stream
+ * subdomain the cookie belongs to another host, and the Discord sign-in below
+ * mints a studio session instead.
+ */
+export function createStreamRoutes(
+  config: Config,
+  ownerOf: (context: RouteContext) => AdminUser | null,
+): StreamRoutes {
+  const states = new OAuthStates();
+  const loginLimited = rateLimiter(10, 60_000);
+  const redeemLimited = rateLimiter(20, 60_000);
+
+  const requireSameOrigin = (context: RouteContext): void => {
+    if (!isSameOrigin(context)) {
+      throw new HttpError(403, 'Cross-origin request rejected');
+    }
+  };
+
+  /** Who is asking: the owner's console session, or a redeemed studio cookie. */
+  const who = async (
+    context: RouteContext,
+  ): Promise<{ role: StreamRole; name: string } | null> => {
+    const owner = ownerOf(context);
+    if (owner) return { role: 'owner', name: owner.username };
+
+    const cookies = parseCookies(context.request.headers.get('cookie'));
+    const session = await readStreamSession(
+      config.dataDir,
+      cookies[STREAM_COOKIE],
+    );
+    return session ? { role: session.role, name: session.name } : null;
+  };
+
+  const requireSignedIn = async (
+    context: RouteContext,
+  ): Promise<{ role: StreamRole; name: string }> => {
+    const user = await who(context);
+    if (!user) throw new HttpError(401, 'Sign in to the studio first');
+    return user;
+  };
+
+  const requireOwner = async (
+    context: RouteContext,
+  ): Promise<{ role: StreamRole; name: string }> => {
+    const user = await requireSignedIn(context);
+    if (user.role !== 'owner') {
+      throw new HttpError(403, 'Only the site owner can do this');
+    }
+    return user;
+  };
+
+  const requireBroadcast = async (
+    context: RouteContext,
+  ): Promise<{ role: StreamRole; name: string }> => {
+    const user = await requireSignedIn(context);
+    if (!canBroadcast(user.role)) {
+      throw new HttpError(403, 'This role cannot start the stream');
+    }
+    return user;
+  };
+
+  return {
+    async session(context) {
+      const user = await who(context);
+      return noStore({ role: user?.role ?? null, name: user?.name ?? '' });
+    },
+
+    /** Public: the studio header and the scene overlay both read this. */
+    async state() {
+      return noStore(await readStreamState(config.dataDir));
+    },
+
+    async login(context) {
+      if (loginLimited(context)) {
+        throw new HttpError(
+          429,
+          'Too many sign-in attempts, try again shortly',
+        );
+      }
+      const origin = requestOrigin(context);
+      const discord = discordConfig(origin, '/api/stream/callback');
+      if (!discord) {
+        throw new HttpError(
+          503,
+          'DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET are not configured',
+        );
+      }
+      if (!discord.adminId) {
+        throw new HttpError(503, 'ADMIN_DISCORD_ID is not configured');
+      }
+
+      const state = states.create();
+      return redirect(discordAuthorizeUrl(discord, state, 'none'), [
+        buildCookie(STREAM_STATE_COOKIE, state, {
+          maxAgeSeconds: 600,
+          secure: isSecureRequest(context),
+        }),
+      ]);
+    },
+
+    async callback(context) {
+      const origin = requestOrigin(context);
+      const discord = discordConfig(origin, '/api/stream/callback');
+      if (!discord) {
+        throw new HttpError(503, 'Discord sign-in is not configured');
+      }
+
+      const cookies = parseCookies(context.request.headers.get('cookie'));
+      const state = context.url.searchParams.get('state');
+      if (
+        !state ||
+        cookies[STREAM_STATE_COOKIE] !== state ||
+        !states.consume(state)
+      ) {
+        throw new HttpError(400, 'This sign-in link is invalid or expired');
+      }
+      if (context.url.searchParams.get('error')) {
+        throw new HttpError(400, 'Discord denied the request');
+      }
+      const code = context.url.searchParams.get('code');
+      if (!code) throw new HttpError(400, 'Discord returned no code');
+
+      const token = await exchangeDiscordCode(discord, code);
+      if (!token) throw new HttpError(502, 'Discord sign-in failed');
+      const user = await fetchDiscordUser(token);
+      if (!user) throw new HttpError(502, 'Could not read the Discord profile');
+
+      if (!discord.adminId || user.id !== discord.adminId) {
+        throw new HttpError(403, 'This Discord account is not the site owner');
+      }
+
+      const session = await createOwnerSession(config.dataDir, user.username);
+      return redirect('/stream', [
+        buildCookie(STREAM_COOKIE, session, {
+          maxAgeSeconds: SESSION_SECONDS,
+          secure: isSecureRequest(context),
+        }),
+        buildCookie(STREAM_STATE_COOKIE, '', {
+          maxAgeSeconds: 0,
+          secure: isSecureRequest(context),
+        }),
+      ]);
+    },
+
+    async logout(context) {
+      requireSameOrigin(context);
+      const cookies = parseCookies(context.request.headers.get('cookie'));
+      await destroyStreamSession(config.dataDir, cookies[STREAM_COOKIE]);
+      const response = noStore({ ok: true });
+      response.headers.append(
+        'set-cookie',
+        buildCookie(STREAM_COOKIE, '', {
+          maxAgeSeconds: 0,
+          secure: isSecureRequest(context),
+        }),
+      );
+      return response;
+    },
+
+    async getKey(context) {
+      await requireOwner(context);
+      const key = await readStreamKey(config.dataDir);
+      return noStore({ configured: Boolean(key), hint: keyHint(key) });
+    },
+
+    async putKey(context) {
+      requireSameOrigin(context);
+      await requireOwner(context);
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const key = typeof body.key === 'string' ? body.key.trim() : '';
+      if (key.length < 8 || key.length > 200 || /\s/.test(key)) {
+        throw new HttpError(400, 'That does not look like a Twitch stream key');
+      }
+      await saveStreamKey(config.dataDir, key);
+      return noStore({ configured: true, hint: keyHint(key) });
+    },
+
+    async deleteKey(context) {
+      requireSameOrigin(context);
+      await requireOwner(context);
+      await saveStreamKey(config.dataDir, '');
+      return noStore({ configured: false, hint: '' });
+    },
+
+    async setScene(context) {
+      requireSameOrigin(context);
+      // The overlay crew exists to switch screens, so every role may do this.
+      await requireSignedIn(context);
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const scene = String(body.scene ?? '') as StreamScene;
+      if (!SCENES.includes(scene)) {
+        throw new HttpError(400, 'scene must be starting, live or brb');
+      }
+      return noStore(await setStreamScene(config.dataDir, scene));
+    },
+
+    async setLive(context) {
+      requireSameOrigin(context);
+      await requireBroadcast(context);
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      if (typeof body.live !== 'boolean') {
+        throw new HttpError(400, 'live must be true or false');
+      }
+      return noStore(await setStreamLive(config.dataDir, body.live));
+    },
+
+    /** Send the browser's SDP offer to Twitch with the key attached. */
+    async whipPublish(context) {
+      requireSameOrigin(context);
+      await requireBroadcast(context);
+
+      const offer =
+        typeof context.body === 'string' ? context.body : (context.raw ?? '');
+      if (!offer || offer.length > 1_000_000 || !offer.includes('v=0')) {
+        throw new HttpError(400, 'The browser sent no stream offer');
+      }
+
+      const key = await readStreamKey(config.dataDir);
+      if (!key) {
+        throw new HttpError(
+          400,
+          'Save your Twitch stream key in the studio first',
+        );
+      }
+
+      let response: Response;
+      try {
+        response = await fetch(
+          process.env.TWITCH_WHIP_URL?.trim() || WHIP_URL,
+          {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/sdp',
+              authorization: `Bearer ${key}`,
+            },
+            body: offer,
+            signal: AbortSignal.timeout(15_000),
+          },
+        );
+      } catch {
+        throw new HttpError(502, 'Could not reach Twitch to start the stream');
+      }
+
+      const answer = await response.text();
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          throw new HttpError(
+            400,
+            'Twitch rejected the stream key. Check it in the studio.',
+          );
+        }
+        throw new HttpError(
+          502,
+          `Twitch refused the stream (HTTP ${response.status})`,
+        );
+      }
+
+      activeWhip = { resource: response.headers.get('location') ?? '', key };
+      return new Response(answer, {
+        status: 201,
+        headers: {
+          'content-type': 'application/sdp',
+          'cache-control': 'no-store',
+        },
+      });
+    },
+
+    /** Close the Twitch session the publisher opened. */
+    async whipStop(context) {
+      requireSameOrigin(context);
+      await requireBroadcast(context);
+
+      const session = activeWhip;
+      activeWhip = null;
+      if (session?.resource) {
+        try {
+          await fetch(session.resource, {
+            method: 'DELETE',
+            headers: { authorization: `Bearer ${session.key}` },
+            signal: AbortSignal.timeout(10_000),
+          });
+        } catch {
+          // Twitch closes the session when the media stops; this is best effort.
+        }
+      }
+
+      await setStreamLive(config.dataDir, false);
+      return new Response(null, { status: 204 });
+    },
+
+    async listInvites(context) {
+      await requireOwner(context);
+      return noStore({ invites: await readInvites(config.dataDir) });
+    },
+
+    async createInvite(context) {
+      requireSameOrigin(context);
+      await requireOwner(context);
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const role = String(body.role ?? '') as InviteRole;
+      if (!INVITE_ROLES.includes(role)) {
+        throw new HttpError(400, 'role must be producer or overlay');
+      }
+      const label = typeof body.label === 'string' ? body.label.trim() : '';
+      if (label.length > 40) {
+        throw new HttpError(400, 'The name is longer than 40 characters');
+      }
+      const hours = Number(body.hours ?? 24);
+      if (!Number.isFinite(hours) || hours < 1 || hours > 168) {
+        throw new HttpError(400, 'An invite can last 1 to 168 hours');
+      }
+
+      const created = await mintInvite(config.dataDir, {
+        role,
+        label,
+        hours: Math.round(hours),
+      });
+      const base = config.streamOrigin ?? requestOrigin(context);
+      return noStore(
+        {
+          invite: created.invite,
+          url: `${base}/stream?invite=${encodeURIComponent(created.token)}`,
+        },
+        201,
+      );
+    },
+
+    async revokeInvite(context) {
+      requireSameOrigin(context);
+      await requireOwner(context);
+      const id = (context.params.id ?? '').trim();
+      if (!/^[a-f0-9]{4,32}$/.test(id)) {
+        throw new HttpError(400, 'That is not an invite id');
+      }
+      await removeInvite(config.dataDir, id);
+      return noStore({ ok: true });
+    },
+
+    /** Show what a link grants before the visitor accepts it. */
+    async invitePreview(context) {
+      const token = (context.params.token ?? '').trim();
+      const invite = token ? await peekInvite(config.dataDir, token) : null;
+      return noStore({ valid: Boolean(invite), ...invite });
+    },
+
+    async redeemInvite(context) {
+      requireSameOrigin(context);
+      if (redeemLimited(context)) {
+        throw new HttpError(429, 'Too many tries, wait a minute and try again');
+      }
+      const token = (context.params.token ?? '').trim();
+      if (!token) throw new HttpError(400, 'This invite link is incomplete');
+
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      const redeemed = await claimInvite(config.dataDir, token, name);
+      if (!redeemed) {
+        throw new HttpError(
+          400,
+          'This invite is not valid: it may be used already or expired',
+        );
+      }
+
+      const response = noStore({ ok: true, role: redeemed.session.role });
+      response.headers.append(
+        'set-cookie',
+        buildCookie(STREAM_COOKIE, redeemed.token, {
+          maxAgeSeconds: SESSION_SECONDS,
+          secure: isSecureRequest(context),
+        }),
+      );
+      return response;
+    },
+
+    /** A test alert, so the crew can check the alert overlay. */
+    async alert(context) {
+      requireSameOrigin(context);
+      await requireSignedIn(context);
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const kind = String(body.kind ?? 'test') as TwitchEventKind;
+      if (!TWITCH_EVENT_KINDS.includes(kind)) {
+        throw new HttpError(400, 'kind is not a Twitch event');
+      }
+      const settings = await readSettings(config.dataDir);
+      const event = await recordEvent(config.dataDir, settings.twitch, {
+        kind,
+        name: String(body.name ?? 'Test alert').slice(0, 40),
+        amount: 0,
+        message: String(body.message ?? '').slice(0, 140),
+      });
+      return noStore({ event });
+    },
+  };
+}

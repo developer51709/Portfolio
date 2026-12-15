@@ -67,6 +67,12 @@ type TwitchTab = (typeof TABS)[number]['id'];
 
 const OVERLAYS = [
   {
+    id: 'scene',
+    label: 'Scene',
+    path: '/overlay/scene',
+    hint: 'Follows the studio: starting, live or break from one source.',
+  },
+  {
     id: 'alerts',
     label: 'Alert box',
     path: '/overlay/alerts',
