@@ -54,6 +54,12 @@ export const stagger = (step = 0.045, delay = 0.02): Transition => ({
   delayChildren: delay,
 });
 
+/**
+ * The site's soft curve, for fades that enter or leave without a bounce. The
+ * stream's scene covers use it, so the switch to live looks eased, not cut.
+ */
+export const sceneEase: [number, number, number, number] = [0.22, 1, 0.36, 1];
+
 /** The standard press: a small, quick shrink. */
 export const press = { scale: 0.97 };
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { softSpring, spring } from '../../utils/motion';
+import { sceneEase, softSpring, spring } from '../../utils/motion';
 import SiteBackground from '../site-background';
 
 /**
@@ -462,6 +462,45 @@ function useSceneState(): SceneSnapshot {
   return snapshot;
 }
 
+/**
+ * The scene cover, animated. A cover settles in over the stream with a soft
+ * fade and a slight scale, and fades away when the scene goes live. Moving
+ * straight from one cover to the other crossfades, so there is never a hard
+ * cut.
+ */
+const SceneOverlay = ({
+  state,
+  scene,
+}: {
+  state: TwitchState | null;
+  scene: Scene | null;
+}) => {
+  const reduce = useReducedMotion();
+  const cover = scene === 'starting' || scene === 'brb' ? scene : null;
+  const enter = { duration: reduce ? 0 : 0.65, ease: sceneEase };
+  const leave = { duration: reduce ? 0 : 0.45, ease: sceneEase };
+
+  return (
+    <AnimatePresence>
+      {cover ? (
+        <motion.div
+          key={cover}
+          className="absolute inset-0"
+          initial={reduce ? false : { opacity: 0, scale: 1.04 }}
+          animate={{ opacity: 1, scale: 1, transition: enter }}
+          exit={{ opacity: 0, scale: 1.02, transition: leave }}
+        >
+          {cover === 'starting' ? (
+            <StartingScreen state={state} />
+          ) : (
+            <BrbScreen state={state} />
+          )}
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
+  );
+};
+
 const OverlayPage = ({ kind }: { kind: OverlayKind }) => {
   const state = useTwitchState();
   const { scene, overlays } = useSceneState();
@@ -487,10 +526,7 @@ const OverlayPage = ({ kind }: { kind: OverlayKind }) => {
       {kind === 'subathon' && on('subathon') && <SubathonClock state={state} />}
       {kind === 'starting' && <StartingScreen state={state} />}
       {kind === 'brb' && <BrbScreen state={state} />}
-      {kind === 'scene' && scene === 'starting' && (
-        <StartingScreen state={state} />
-      )}
-      {kind === 'scene' && scene === 'brb' && <BrbScreen state={state} />}
+      {kind === 'scene' && <SceneOverlay state={state} scene={scene} />}
     </div>
   );
 };

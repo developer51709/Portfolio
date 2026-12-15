@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   FaBan,
   FaBell,
@@ -29,7 +29,7 @@ import {
   FaVideo,
   FaVideoSlash,
 } from 'react-icons/fa';
-import { fadeUp, press, spring } from '../../utils/motion';
+import { fadeUp, press, sceneEase, spring } from '../../utils/motion';
 import { Sheet, Toasts, Toggle, type ToastItem } from '../admin-page/ui';
 import {
   AlertBox,
@@ -1544,15 +1544,59 @@ const StudioPage = () => {
             />
 
             {/* What viewers see: the scene screen, or the live overlays. */}
-            {state?.scene === 'starting' ? (
-              <div className="absolute inset-0 grid place-items-center">
-                <StartingScreen state={overlayState} />
-              </div>
-            ) : state?.scene === 'brb' ? (
-              <div className="absolute inset-0 grid place-items-center">
-                <BrbScreen state={overlayState} />
-              </div>
-            ) : (
+            {/* The covers animate in and out the same way the OBS source does. */}
+            <AnimatePresence>
+              {state?.scene === 'starting' ? (
+                <motion.div
+                  key="starting"
+                  className="absolute inset-0"
+                  initial={reduce ? false : { opacity: 0, scale: 1.04 }}
+                  animate={{
+                    opacity: 1,
+                    scale: 1,
+                    transition: {
+                      duration: reduce ? 0 : 0.65,
+                      ease: sceneEase,
+                    },
+                  }}
+                  exit={{
+                    opacity: 0,
+                    scale: 1.02,
+                    transition: {
+                      duration: reduce ? 0 : 0.45,
+                      ease: sceneEase,
+                    },
+                  }}
+                >
+                  <StartingScreen state={overlayState} />
+                </motion.div>
+              ) : state?.scene === 'brb' ? (
+                <motion.div
+                  key="brb"
+                  className="absolute inset-0"
+                  initial={reduce ? false : { opacity: 0, scale: 1.04 }}
+                  animate={{
+                    opacity: 1,
+                    scale: 1,
+                    transition: {
+                      duration: reduce ? 0 : 0.65,
+                      ease: sceneEase,
+                    },
+                  }}
+                  exit={{
+                    opacity: 0,
+                    scale: 1.02,
+                    transition: {
+                      duration: reduce ? 0 : 0.45,
+                      ease: sceneEase,
+                    },
+                  }}
+                >
+                  <BrbScreen state={overlayState} />
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
+            {state?.scene === 'live' ? (
               <>
                 {state?.overlays?.goal !== false ? (
                   <div className="absolute inset-x-0 bottom-10 flex justify-center">
@@ -1570,7 +1614,7 @@ const StudioPage = () => {
                   </div>
                 ) : null}
               </>
-            )}
+            ) : null}
           </div>
         </div>
 
