@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { createPortal } from 'react-dom';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   FaBan,
@@ -15,6 +14,7 @@ import {
   FaCheck,
   FaClipboard,
   FaClock,
+  FaCog,
   FaComment,
   FaDesktop,
   FaKey,
@@ -24,14 +24,13 @@ import {
   FaSignOutAlt,
   FaStop,
   FaTag,
-  FaTimes,
   FaTrash,
   FaUserFriends,
   FaVideo,
   FaVideoSlash,
 } from 'react-icons/fa';
 import { fadeUp, press, spring } from '../../utils/motion';
-import { Toasts, type ToastItem } from '../admin-page/ui';
+import { Sheet, Toasts, Toggle, type ToastItem } from '../admin-page/ui';
 import {
   AlertBox,
   BrbScreen,
@@ -52,6 +51,8 @@ interface StreamSession {
 }
 
 type OverlayId = 'alerts' | 'goal' | 'subathon' | 'starting' | 'brb';
+/** The overlays the studio can switch off. The covers follow the scene. */
+type ToggleOverlayId = 'alerts' | 'goal' | 'subathon';
 
 interface StreamState {
   live: boolean;
@@ -126,36 +127,43 @@ const OVERLAY_ITEMS: Array<{
   label: string;
   hint: string;
   path: string;
+  /** False for the cover screens: only the stream scene shows or hides them. */
+  toggleable: boolean;
 }> = [
   {
     id: 'alerts',
     label: 'Alert box',
     hint: 'Donations, subs, follows and cheers.',
     path: '/overlay/alerts',
+    toggleable: true,
   },
   {
     id: 'goal',
     label: 'Donation goal',
     hint: 'The bar, the amount raised and the target.',
     path: '/overlay/goal',
+    toggleable: true,
   },
   {
     id: 'subathon',
     label: 'Subathon clock',
     hint: 'The time left, counting down live.',
     path: '/overlay/subathon',
+    toggleable: true,
   },
   {
     id: 'starting',
     label: 'Starting soon screen',
-    hint: 'The cover before the show starts.',
+    hint: 'The cover shown while the scene is set to Starting soon.',
     path: '/overlay/starting',
+    toggleable: false,
   },
   {
     id: 'brb',
     label: 'Break screen',
-    hint: 'The cover for a break.',
+    hint: 'The cover shown while the scene is set to Be right back.',
     path: '/overlay/brb',
+    toggleable: false,
   },
 ];
 
@@ -287,6 +295,271 @@ const Control = ({
   </motion.button>
 );
 
+/** `2026-12-15T20:30` in local time, for a datetime-local input. */
+const toLocalInput = (iso: string): string => {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+
+const overlayInputClass =
+  'w-full rounded-[14px] border-0 bg-field px-3.5 py-2.5 text-sm text-base-content placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary';
+
+const OverlayField = ({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) => (
+  <label className="grid gap-1.5">
+    <span className="px-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-base-content/40">
+      {label}
+    </span>
+    {children}
+  </label>
+);
+
+/**
+ * One overlay's settings, in the same sheet the admin pages use for the README
+ * card. The values live in the site settings, so the admin console and the
+ * studio change the same numbers.
+ */
+const OverlaySettingsSheet = ({
+  id,
+  state,
+  copied,
+  busy,
+  onCopy,
+  onClose,
+  onSaved,
+  onTestAlert,
+}: {
+  id: OverlayId;
+  state: TwitchState | null;
+  copied: string | null;
+  busy: boolean;
+  onCopy: (text: string, key: string) => void;
+  onClose: () => void;
+  onSaved: (next: TwitchState) => void;
+  onTestAlert: () => void;
+}) => {
+  const item = OVERLAY_ITEMS.find((entry) => entry.id === id);
+  const [draft, setDraft] = useState<Record<string, string>>(
+    (): Record<string, string> => {
+      switch (id) {
+        case 'goal':
+          return {
+            title: state?.goal.title ?? '',
+            target: state?.goal.target ? String(state.goal.target) : '',
+          };
+        case 'subathon':
+          return { endsAt: toLocalInput(state?.subathon.endsAt ?? '') };
+        case 'starting':
+          return {
+            title: state?.screens.starting.title ?? '',
+            message: state?.screens.starting.message ?? '',
+            startsAt: toLocalInput(state?.screens.starting.startsAt ?? ''),
+          };
+        case 'brb':
+          return {
+            title: state?.screens.brb.title ?? '',
+            message: state?.screens.brb.message ?? '',
+          };
+        default:
+          return {};
+      }
+    },
+  );
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const set = (key: string, value: string): void =>
+    setDraft((current) => ({ ...current, [key]: value }));
+
+  const save = async (): Promise<void> => {
+    setSaving(true);
+    setProblem(null);
+    try {
+      const values: Record<string, unknown> = {};
+      if (id === 'goal') {
+        values.title = draft.title ?? '';
+        values.target = Number(draft.target || 0);
+      } else if (id === 'subathon') {
+        values.endsAt = draft.endsAt
+          ? new Date(draft.endsAt).toISOString()
+          : '';
+      } else if (id === 'starting') {
+        values.title = draft.title ?? '';
+        values.message = draft.message ?? '';
+        values.startsAt = draft.startsAt
+          ? new Date(draft.startsAt).toISOString()
+          : '';
+      } else if (id === 'brb') {
+        values.title = draft.title ?? '';
+        values.message = draft.message ?? '';
+      }
+      const next = await request<TwitchState>('/api/stream/overlay-settings', {
+        method: 'POST',
+        body: JSON.stringify({ id, values }),
+      });
+      onSaved(next);
+      onClose();
+    } catch (err) {
+      setProblem(errorText(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const url = `${window.location.origin}${item?.path ?? ''}`;
+
+  return (
+    <Sheet title={item?.label ?? 'Overlay'} onClose={onClose}>
+      <p className="text-[13px] leading-relaxed text-base-content/50">
+        {item?.hint}
+      </p>
+
+      {id === 'alerts' ? (
+        <div className="grid gap-3">
+          <p className="text-[13px] leading-relaxed text-base-content/50">
+            Alerts appear when a donation, sub, follow or cheer arrives. Send
+            one to check how it looks.
+          </p>
+          <button
+            type="button"
+            onClick={onTestAlert}
+            disabled={busy}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-content disabled:opacity-50"
+          >
+            <FaBell className="h-3 w-3" />
+            Send a test alert
+          </button>
+        </div>
+      ) : null}
+
+      {id === 'goal' ? (
+        <div className="grid gap-3">
+          <OverlayField label="Title">
+            <input
+              value={draft.title ?? ''}
+              onChange={(event) => set('title', event.target.value)}
+              maxLength={60}
+              placeholder="Donation goal"
+              className={overlayInputClass}
+            />
+          </OverlayField>
+          <OverlayField label="Target in dollars">
+            <input
+              value={draft.target ?? ''}
+              onChange={(event) => set('target', event.target.value)}
+              inputMode="decimal"
+              placeholder="100"
+              className={overlayInputClass}
+            />
+          </OverlayField>
+        </div>
+      ) : null}
+
+      {id === 'subathon' ? (
+        <OverlayField label="Ends at">
+          <input
+            type="datetime-local"
+            value={draft.endsAt ?? ''}
+            onChange={(event) => set('endsAt', event.target.value)}
+            className={overlayInputClass}
+          />
+        </OverlayField>
+      ) : null}
+
+      {id === 'starting' ? (
+        <div className="grid gap-3">
+          <OverlayField label="Title">
+            <input
+              value={draft.title ?? ''}
+              onChange={(event) => set('title', event.target.value)}
+              maxLength={60}
+              placeholder="Starting soon"
+              className={overlayInputClass}
+            />
+          </OverlayField>
+          <OverlayField label="Message">
+            <input
+              value={draft.message ?? ''}
+              onChange={(event) => set('message', event.target.value)}
+              maxLength={140}
+              placeholder="A short note for the wait"
+              className={overlayInputClass}
+            />
+          </OverlayField>
+          <OverlayField label="Starts at">
+            <input
+              type="datetime-local"
+              value={draft.startsAt ?? ''}
+              onChange={(event) => set('startsAt', event.target.value)}
+              className={overlayInputClass}
+            />
+          </OverlayField>
+        </div>
+      ) : null}
+
+      {id === 'brb' ? (
+        <div className="grid gap-3">
+          <OverlayField label="Title">
+            <input
+              value={draft.title ?? ''}
+              onChange={(event) => set('title', event.target.value)}
+              maxLength={60}
+              placeholder="Back in a moment"
+              className={overlayInputClass}
+            />
+          </OverlayField>
+          <OverlayField label="Message">
+            <input
+              value={draft.message ?? ''}
+              onChange={(event) => set('message', event.target.value)}
+              maxLength={140}
+              placeholder="A short note for the break"
+              className={overlayInputClass}
+            />
+          </OverlayField>
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => onCopy(url, id)}
+          className="inline-flex h-10 items-center gap-2 rounded-full bg-field px-4 text-xs font-semibold text-base-content/65 transition-colors hover:text-base-content"
+        >
+          {copied === id ? (
+            <FaCheck className="h-3 w-3 text-success" />
+          ) : (
+            <FaClipboard className="h-3 w-3" />
+          )}
+          Copy OBS link
+        </button>
+        {id !== 'alerts' ? (
+          <button
+            type="button"
+            onClick={() => void save()}
+            disabled={saving}
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-content disabled:opacity-50"
+          >
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+        ) : null}
+      </div>
+
+      {problem ? (
+        <p className="text-[12px] leading-relaxed text-error">{problem}</p>
+      ) : null}
+    </Sheet>
+  );
+};
+
 /**
  * The stream studio: one control room for a live show.
  *
@@ -306,7 +579,7 @@ const StudioPage = () => {
   const [busy, setBusy] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const [overlaysOpen, setOverlaysOpen] = useState(false);
+  const [settingsFor, setSettingsFor] = useState<OverlayId | null>(null);
 
   const [keyDraft, setKeyDraft] = useState('');
   const [keyInfo, setKeyInfo] = useState<KeyInfo>({
@@ -683,7 +956,7 @@ const StudioPage = () => {
 
   /** Turn one overlay on or off; the OBS source follows on its next poll. */
   const toggleOverlay = async (
-    id: OverlayId,
+    id: ToggleOverlayId,
     enabled: boolean,
   ): Promise<void> => {
     setBusy(`overlay:${id}`);
@@ -833,16 +1106,6 @@ const StudioPage = () => {
     if (track) track.enabled = false;
     setMicOn(false);
   }, [micLocked]);
-
-  // Escape closes the overlay settings, like any other popup on the site.
-  useEffect(() => {
-    if (!overlaysOpen) return;
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOverlaysOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [overlaysOpen]);
 
   const toggleMic = (): void => {
     if (micLocked) {
@@ -1282,17 +1545,13 @@ const StudioPage = () => {
 
             {/* What viewers see: the scene screen, or the live overlays. */}
             {state?.scene === 'starting' ? (
-              state?.overlays?.starting !== false ? (
-                <div className="absolute inset-0 grid place-items-center">
-                  <StartingScreen state={overlayState} />
-                </div>
-              ) : null
+              <div className="absolute inset-0 grid place-items-center">
+                <StartingScreen state={overlayState} />
+              </div>
             ) : state?.scene === 'brb' ? (
-              state?.overlays?.brb !== false ? (
-                <div className="absolute inset-0 grid place-items-center">
-                  <BrbScreen state={overlayState} />
-                </div>
-              ) : null
+              <div className="absolute inset-0 grid place-items-center">
+                <BrbScreen state={overlayState} />
+              </div>
             ) : (
               <>
                 {state?.overlays?.goal !== false ? (
@@ -1838,22 +2097,48 @@ const StudioPage = () => {
               </h2>
             </div>
             <p className="mt-1 text-[11px] leading-relaxed text-base-content/45">
-              {
-                OVERLAY_ITEMS.filter(
-                  (item) => state?.overlays?.[item.id] !== false,
-                ).length
-              }{' '}
-              of {OVERLAY_ITEMS.length} on. Turn each one on or off, and copy
-              its OBS link.
+              Switch one off and its OBS source draws nothing. The cover screens
+              follow the scene. The gear opens its settings.
             </p>
-            <button
-              type="button"
-              onClick={() => setOverlaysOpen(true)}
-              className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-full bg-field px-3 text-[11px] font-semibold text-base-content/65 transition-colors hover:text-base-content"
-            >
-              <FaClipboard className="h-2.5 w-2.5" />
-              Manage overlays
-            </button>
+            <ul className="mt-3 grid gap-1.5">
+              {OVERLAY_ITEMS.map((item) => {
+                const enabled = state?.overlays?.[item.id] !== false;
+                return (
+                  <li
+                    key={item.id}
+                    className="flex items-center gap-1 rounded-[16px] bg-field pl-3 pr-1.5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      {item.toggleable ? (
+                        <Toggle
+                          label={item.label}
+                          checked={enabled}
+                          onChange={(value) =>
+                            void toggleOverlay(
+                              item.id as ToggleOverlayId,
+                              value,
+                            )
+                          }
+                        />
+                      ) : (
+                        <p className="py-2 text-[15px] font-medium text-base-content">
+                          {item.label}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`${item.label} settings`}
+                      title={`${item.label} settings`}
+                      onClick={() => setSettingsFor(item.id)}
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-base-content/45 transition-colors hover:bg-tint hover:text-base-content"
+                    >
+                      <FaCog className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           </section>
 
           {role === 'owner' ? (
@@ -2048,95 +2333,18 @@ const StudioPage = () => {
         ) : null}
       </div>
 
-      {overlaysOpen
-        ? createPortal(
-            <div
-              className="fixed inset-0 z-[60] grid place-items-center bg-black/70 p-4"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Manage overlays"
-              onClick={(event) => {
-                if (event.target === event.currentTarget)
-                  setOverlaysOpen(false);
-              }}
-            >
-              <div className="w-full max-w-lg rounded-[var(--radius-box)] bg-panel p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h2 className="text-base font-semibold text-base-content">
-                      Overlays
-                    </h2>
-                    <p className="mt-1 text-[11px] leading-relaxed text-base-content/45">
-                      A switched-off overlay draws nothing in OBS. Copy a link
-                      into OBS as a browser source.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setOverlaysOpen(false)}
-                    aria-label="Close the overlay settings"
-                    className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-field text-base-content/55 transition-colors hover:text-base-content"
-                  >
-                    <FaTimes className="h-3 w-3" />
-                  </button>
-                </div>
-
-                <ul className="mt-4 grid gap-2">
-                  {OVERLAY_ITEMS.map((item) => {
-                    const enabled = state?.overlays?.[item.id] !== false;
-                    const url = `${window.location.origin}${item.path}`;
-                    return (
-                      <li
-                        key={item.id}
-                        className="flex items-center gap-3 rounded-[16px] bg-field p-3"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium text-base-content">
-                            {item.label}
-                          </p>
-                          <p className="mt-0.5 text-[11px] leading-relaxed text-base-content/45">
-                            {item.hint}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          aria-label={`Copy the ${item.label} link`}
-                          title={`Copy the ${item.label} link`}
-                          onClick={() => void copy(url, item.id)}
-                          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-base-content/45 transition-colors hover:bg-tint hover:text-base-content"
-                        >
-                          {copied === item.id ? (
-                            <FaCheck className="h-3 w-3 text-success" />
-                          ) : (
-                            <FaClipboard className="h-3 w-3" />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={enabled}
-                          aria-label={`${item.label} on`}
-                          disabled={busy !== null}
-                          onClick={() => void toggleOverlay(item.id, !enabled)}
-                          className={`flex h-6 w-11 shrink-0 items-center rounded-full p-1 transition-colors disabled:opacity-50 ${
-                            enabled ? 'bg-primary' : 'bg-row'
-                          }`}
-                        >
-                          <span
-                            className={`h-4 w-4 rounded-full bg-white transition-transform ${
-                              enabled ? 'translate-x-5' : 'translate-x-0'
-                            }`}
-                          />
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            </div>,
-            document.body,
-          )
-        : null}
+      {settingsFor ? (
+        <OverlaySettingsSheet
+          id={settingsFor}
+          state={overlayState}
+          copied={copied}
+          busy={busy !== null}
+          onCopy={(text, key) => void copy(text, key)}
+          onClose={() => setSettingsFor(null)}
+          onSaved={(next) => setOverlayState(next)}
+          onTestAlert={() => void sendTest()}
+        />
+      ) : null}
 
       <Toasts items={toasts} onDismiss={dismissToast} />
     </motion.div>

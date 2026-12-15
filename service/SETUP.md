@@ -222,10 +222,15 @@ Both cover screens fill the whole frame with the site background, and the
 studio keeps the microphone muted while either one is on screen. The preview
 shows the same picture the viewers get, overlays included.
 
-The studio's **Overlays** card opens a popup that lists every overlay with a
-switch and its OBS link. A switched-off overlay draws nothing, so a source can
-stay in OBS while it is hidden. The switches live on the server, so every
-device follows them on its next poll.
+The studio's **Overlays** card lists every overlay with a settings button. The
+alert box, donation goal and subathon clock also have a switch: turned off,
+their OBS source draws nothing, so it can stay in OBS while it is hidden. The
+starting soon and break screens have no switch; the stream scene alone shows
+or hides them. The switches live on the server, so every device follows them on
+its next poll. The settings button opens a sheet with that overlay's title,
+message, times or goal, plus its OBS link; the values live in the site settings,
+so the admin console and the studio change the same ones. Only the owner and a
+producer may save them.
 
 Publishing needs HTTPS (or `localhost`), about 6 Mbit/s of upload for 1080p, and
 a browser that offers H.264. If Twitch refuses the connection, the studio shows

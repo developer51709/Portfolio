@@ -180,6 +180,9 @@ export function createApp(config: Config): App {
   api.delete('/api/stream/key', stream.deleteKey, { ttlSeconds: 0 });
   api.post('/api/stream/scene', stream.setScene, { ttlSeconds: 0 });
   api.post('/api/stream/overlays', stream.setOverlay, { ttlSeconds: 0 });
+  api.post('/api/stream/overlay-settings', stream.saveOverlaySettings, {
+    ttlSeconds: 0,
+  });
   api.post('/api/stream/live', stream.setLive, { ttlSeconds: 0 });
   api.post('/api/stream/whip', stream.whipPublish, { ttlSeconds: 0 });
   api.delete('/api/stream/whip', stream.whipStop, { ttlSeconds: 0 });

@@ -35,7 +35,7 @@ import {
   redirect,
   type RouteContext,
 } from '../http/response.ts';
-import { readSettings } from '../settings.ts';
+import { readSettings, updateSettings } from '../settings.ts';
 import { helix, twitchSession, userIdForLogin } from '../twitch-api.ts';
 import {
   chatMessages,
@@ -71,6 +71,7 @@ import {
   type StreamScene,
 } from '../stream.ts';
 import {
+  readTwitchState,
   recordEvent,
   TWITCH_EVENT_KINDS,
   type TwitchEventKind,
@@ -102,6 +103,7 @@ export interface StreamRoutes {
   deleteKey(context: RouteContext): Promise<Response>;
   setScene(context: RouteContext): Promise<Response>;
   setOverlay(context: RouteContext): Promise<Response>;
+  saveOverlaySettings(context: RouteContext): Promise<Response>;
   setLive(context: RouteContext): Promise<Response>;
   whipPublish(context: RouteContext): Promise<Response>;
   whipStop(context: RouteContext): Promise<Response>;
@@ -322,15 +324,82 @@ export function createStreamRoutes(
       const body = (context.body ?? {}) as Record<string, unknown>;
       const id = String(body.id ?? '') as OverlayId;
       if (!OVERLAY_IDS.includes(id)) {
-        throw new HttpError(
-          400,
-          'id must be alerts, goal, subathon, starting or brb',
-        );
+        throw new HttpError(400, 'id must be alerts, goal or subathon');
       }
       if (typeof body.enabled !== 'boolean') {
         throw new HttpError(400, 'enabled must be true or false');
       }
       return noStore(await setStreamOverlay(config.dataDir, id, body.enabled));
+    },
+
+    /**
+     * The text and numbers one overlay draws. They live in the site settings,
+     * so the admin console and the studio edit the same values.
+     */
+    async saveOverlaySettings(context) {
+      requireSameOrigin(context);
+      const user = await requireSignedIn(context);
+      if (user.role === 'overlay') {
+        throw new HttpError(
+          403,
+          'Only the owner or a producer may change overlay settings',
+        );
+      }
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const id = String(body.id ?? '');
+      const values = body.values;
+      if (!values || typeof values !== 'object' || Array.isArray(values)) {
+        throw new HttpError(400, 'values must be an object');
+      }
+      const fields = values as Record<string, unknown>;
+      const text = (key: string, max: number): string | undefined => {
+        const value = fields[key];
+        return value === undefined ? undefined : String(value).slice(0, max);
+      };
+
+      let twitch: Record<string, unknown>;
+      switch (id) {
+        case 'goal': {
+          const goal: Record<string, unknown> = {};
+          const title = text('title', 60);
+          if (title !== undefined) goal.title = title;
+          if (fields.target !== undefined) goal.target = Number(fields.target);
+          twitch = { goal };
+          break;
+        }
+        case 'subathon': {
+          const endsAt = text('endsAt', 40);
+          twitch = { subathon: endsAt === undefined ? {} : { endsAt } };
+          break;
+        }
+        case 'starting': {
+          const starting: Record<string, unknown> = {};
+          const title = text('title', 60);
+          const message = text('message', 140);
+          const startsAt = text('startsAt', 40);
+          if (title !== undefined) starting.title = title;
+          if (message !== undefined) starting.message = message;
+          if (startsAt !== undefined) starting.startsAt = startsAt;
+          twitch = { screens: { starting } };
+          break;
+        }
+        case 'brb': {
+          const brb: Record<string, unknown> = {};
+          const title = text('title', 60);
+          const message = text('message', 140);
+          if (title !== undefined) brb.title = title;
+          if (message !== undefined) brb.message = message;
+          twitch = { screens: { brb } };
+          break;
+        }
+        case 'alerts':
+          throw new HttpError(400, 'The alert box has no settings to save');
+        default:
+          throw new HttpError(400, 'Unknown overlay');
+      }
+
+      const settings = await updateSettings(config.dataDir, { twitch });
+      return noStore(await readTwitchState(config.dataDir, settings.twitch));
     },
 
     async setLive(context) {

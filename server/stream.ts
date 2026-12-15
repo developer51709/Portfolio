@@ -25,14 +25,11 @@ export const STREAM_STATE_COOKIE = 'nyxen_stream_state';
 export const SCENES = ['starting', 'live', 'brb'] as const;
 export type StreamScene = (typeof SCENES)[number];
 
-/** The overlays the studio can turn on and off, one by one. */
-export const OVERLAY_IDS = [
-  'alerts',
-  'goal',
-  'subathon',
-  'starting',
-  'brb',
-] as const;
+/**
+ * The overlays the studio can turn on and off, one by one. The starting soon
+ * and break screens are not here: they follow the stream scene alone.
+ */
+export const OVERLAY_IDS = ['alerts', 'goal', 'subathon'] as const;
 export type OverlayId = (typeof OVERLAY_IDS)[number];
 
 /** Every overlay starts on, so a fresh install shows the whole set. */
@@ -40,8 +37,6 @@ const defaultOverlays = (): Record<OverlayId, boolean> => ({
   alerts: true,
   goal: true,
   subathon: true,
-  starting: true,
-  brb: true,
 });
 
 /** What a signed-in visitor may do. */
@@ -138,8 +133,13 @@ const publicState = (data: StreamData): StreamState => ({
   live: data.live,
   scene: data.scene,
   startedAt: data.startedAt,
-  // A file written before the switches existed has no keys; those stay on.
-  overlays: { ...defaultOverlays(), ...data.overlays },
+  // Only the switchable overlays are sent. A file written before the switches
+  // existed has no keys; those stay on, and old cover-screen keys are dropped.
+  overlays: {
+    alerts: data.overlays?.alerts !== false,
+    goal: data.overlays?.goal !== false,
+    subathon: data.overlays?.subathon !== false,
+  },
 });
 
 /** Drop expired sessions and old invites, so the file cannot grow forever. */

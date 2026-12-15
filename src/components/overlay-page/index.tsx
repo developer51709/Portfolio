@@ -404,8 +404,11 @@ export const BrbScreen = ({ state }: { state: TwitchState | null }) => {
   );
 };
 
-/** The overlays the studio can switch off, one by one. */
-type OverlayId = 'alerts' | 'goal' | 'subathon' | 'starting' | 'brb';
+/**
+ * The overlays the studio can switch off. The cover screens are not here: the
+ * stream scene alone decides when they draw.
+ */
+type OverlayId = 'alerts' | 'goal' | 'subathon';
 type OverlayFlags = Partial<Record<OverlayId, boolean>>;
 
 interface SceneSnapshot {
@@ -482,16 +485,12 @@ const OverlayPage = ({ kind }: { kind: OverlayKind }) => {
       {kind === 'alerts' && on('alerts') && <AlertBox state={state} />}
       {kind === 'goal' && on('goal') && <GoalBar state={state} />}
       {kind === 'subathon' && on('subathon') && <SubathonClock state={state} />}
-      {kind === 'starting' && on('starting') && (
+      {kind === 'starting' && <StartingScreen state={state} />}
+      {kind === 'brb' && <BrbScreen state={state} />}
+      {kind === 'scene' && scene === 'starting' && (
         <StartingScreen state={state} />
       )}
-      {kind === 'brb' && on('brb') && <BrbScreen state={state} />}
-      {kind === 'scene' && scene === 'starting' && on('starting') ? (
-        <StartingScreen state={state} />
-      ) : null}
-      {kind === 'scene' && scene === 'brb' && on('brb') ? (
-        <BrbScreen state={state} />
-      ) : null}
+      {kind === 'scene' && scene === 'brb' && <BrbScreen state={state} />}
     </div>
   );
 };
