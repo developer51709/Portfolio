@@ -32,7 +32,7 @@ interface TwitchEvent {
   at: string;
 }
 
-interface TwitchState {
+export interface TwitchState {
   channel: string;
   goal: {
     enabled: boolean;
@@ -150,7 +150,7 @@ const alertKicker = (event: TwitchEvent): string => {
   }
 };
 
-const AlertBox = ({ state }: { state: TwitchState | null }) => {
+export const AlertBox = ({ state }: { state: TwitchState | null }) => {
   const reduce = useReducedMotion();
   /** The newest id already on screen; set on the first load, so nothing replays. */
   const seen = useRef<number | null>(null);
@@ -203,7 +203,7 @@ const AlertBox = ({ state }: { state: TwitchState | null }) => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduce ? { opacity: 0 } : { opacity: 0, y: -18, scale: 0.98 }}
             transition={reduce ? { duration: 0 } : spring}
-            className="w-[min(560px,90vw)] rounded-[var(--radius-box)] bg-panel p-7 text-center"
+            className="w-[min(560px,90%)] rounded-[var(--radius-box)] bg-panel p-7 text-center"
           >
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
               {alertKicker(current)}
@@ -229,7 +229,7 @@ const AlertBox = ({ state }: { state: TwitchState | null }) => {
   );
 };
 
-const GoalBar = ({ state }: { state: TwitchState | null }) => {
+export const GoalBar = ({ state }: { state: TwitchState | null }) => {
   const reduce = useReducedMotion();
   const goal = state?.goal;
   if (!state || !goal || !goal.enabled || goal.target <= 0) return null;
@@ -237,7 +237,7 @@ const GoalBar = ({ state }: { state: TwitchState | null }) => {
   const percent = Math.min(100, Math.max(0, (goal.raised / goal.target) * 100));
 
   return (
-    <div className="w-[min(640px,90vw)] rounded-[var(--radius-box)] bg-panel p-6">
+    <div className="w-[min(640px,90%)] rounded-[var(--radius-box)] bg-panel p-6">
       <div className="flex items-baseline justify-between gap-4">
         <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-base-content/45">
           Donation goal
@@ -270,7 +270,7 @@ const GoalBar = ({ state }: { state: TwitchState | null }) => {
   );
 };
 
-const SubathonClock = ({ state }: { state: TwitchState | null }) => {
+export const SubathonClock = ({ state }: { state: TwitchState | null }) => {
   const [remaining, setRemaining] = useState(0);
 
   // The server is the clock; the local tick keeps the seconds moving between
@@ -291,7 +291,7 @@ const SubathonClock = ({ state }: { state: TwitchState | null }) => {
   if (!state || !state.subathon.enabled) return null;
 
   return (
-    <div className="w-[min(520px,90vw)] rounded-[var(--radius-box)] bg-panel p-7 text-center">
+    <div className="w-[min(520px,90%)] rounded-[var(--radius-box)] bg-panel p-7 text-center">
       <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-base-content/45">
         Subathon
       </p>
@@ -309,7 +309,7 @@ const SubathonClock = ({ state }: { state: TwitchState | null }) => {
  * The starting soon screen: the title, the note and the time left until the
  * start time the owner set. Without a start time it shows the title alone.
  */
-const StartingScreen = ({ state }: { state: TwitchState | null }) => {
+export const StartingScreen = ({ state }: { state: TwitchState | null }) => {
   const [left, setLeft] = useState<number | null>(null);
   const startsAt = state?.screens?.starting?.startsAt ?? '';
 
@@ -332,7 +332,7 @@ const StartingScreen = ({ state }: { state: TwitchState | null }) => {
   const screen = state?.screens?.starting;
 
   return (
-    <div className="w-[min(900px,92vw)] rounded-[var(--radius-box)] bg-panel p-12 text-center">
+    <div className="w-[min(900px,92%)] rounded-[var(--radius-box)] bg-panel p-12 text-center">
       <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
         Stream
       </p>
@@ -354,11 +354,11 @@ const StartingScreen = ({ state }: { state: TwitchState | null }) => {
 };
 
 /** The break screen: its own title and note, with nothing counting down. */
-const BrbScreen = ({ state }: { state: TwitchState | null }) => {
+export const BrbScreen = ({ state }: { state: TwitchState | null }) => {
   const screen = state?.screens?.brb;
 
   return (
-    <div className="w-[min(900px,92vw)] rounded-[var(--radius-box)] bg-panel p-12 text-center">
+    <div className="w-[min(900px,92%)] rounded-[var(--radius-box)] bg-panel p-12 text-center">
       <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
         Break
       </p>

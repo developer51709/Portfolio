@@ -17,7 +17,6 @@ import {
   FaComment,
   FaDesktop,
   FaKey,
-  FaLink,
   FaMicrophone,
   FaMicrophoneSlash,
   FaPlay,
@@ -31,6 +30,14 @@ import {
 } from 'react-icons/fa';
 import { fadeUp, press, spring } from '../../utils/motion';
 import { Toasts, type ToastItem } from '../admin-page/ui';
+import {
+  AlertBox,
+  BrbScreen,
+  GoalBar,
+  StartingScreen,
+  SubathonClock,
+  type TwitchState,
+} from '../overlay-page';
 
 type Role = 'owner' | 'producer' | 'overlay';
 type Scene = 'starting' | 'live' | 'brb';
@@ -235,48 +242,6 @@ const Control = ({
   </motion.button>
 );
 
-/** One overlay link with its own copy button. */
-const CopyLink = ({
-  path,
-  label,
-  hint,
-  copied,
-  onCopy,
-}: {
-  path: string;
-  label: string;
-  hint: string;
-  copied: string | null;
-  onCopy: (text: string, key: string) => void;
-}) => {
-  const origin = typeof window === 'undefined' ? '' : window.location.origin;
-  const url = `${origin}${path}`;
-  return (
-    <div className="flex min-w-0 items-center gap-3 rounded-[18px] bg-field p-3">
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-base-content">{label}</p>
-        <p className="mt-0.5 truncate text-xs text-base-content/45">{url}</p>
-        <p className="mt-1 text-[11px] leading-relaxed text-base-content/40">
-          {hint}
-        </p>
-      </div>
-      <button
-        type="button"
-        aria-label={`Copy the ${label} link`}
-        title={`Copy the ${label} link`}
-        onClick={() => onCopy(url, path)}
-        className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-base-content/50 transition-colors hover:bg-tint hover:text-base-content"
-      >
-        {copied === path ? (
-          <FaCheck className="h-3.5 w-3.5 text-success" />
-        ) : (
-          <FaClipboard className="h-3.5 w-3.5" />
-        )}
-      </button>
-    </div>
-  );
-};
-
 /**
  * The stream studio: one control room for a live show.
  *
@@ -336,6 +301,10 @@ const StudioPage = () => {
   const [composerText, setComposerText] = useState('');
 
   const [now, setNow] = useState(() => Date.now());
+  /** What the overlays draw, so the preview matches the viewers' screen. */
+  const [overlayState, setOverlayState] = useState<TwitchState | null>(null);
+  const [stageWidth, setStageWidth] = useState(0);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const previewRef = useRef<HTMLVideoElement | null>(null);
   const chatListRef = useRef<HTMLDivElement | null>(null);
   const atBottomRef = useRef(true);
@@ -484,6 +453,44 @@ const StudioPage = () => {
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  // The preview draws the same widgets as the OBS sources, so it needs the
+  // same state. Two seconds is quick enough to see an alert arrive.
+  useEffect(() => {
+    if (!role) return;
+    let alive = true;
+
+    const load = async (): Promise<void> => {
+      try {
+        const response = await fetch('/api/twitch/state', {
+          cache: 'no-store',
+        });
+        if (!response.ok) return;
+        const data = (await response.json()) as TwitchState;
+        if (alive) setOverlayState(data);
+      } catch {
+        // Keep the last snapshot; the next poll tries again.
+      }
+    };
+
+    void load();
+    const timer = window.setInterval(load, 2_000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [role]);
+
+  // The overlay stage is a fixed 1920 x 1080 canvas, scaled to the preview box.
+  useEffect(() => {
+    const element = stageRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver((entries) => {
+      setStageWidth(entries[0]?.contentRect.width ?? 0);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [role]);
 
   useEffect(() => {
     if (role !== 'owner') return;
@@ -1152,68 +1159,56 @@ const StudioPage = () => {
 
       {/* Preview and the controls used most during a show. */}
       <section className="overflow-hidden rounded-[var(--radius-box)] bg-panel">
-        <div className="relative aspect-video w-full bg-black">
-          <video
-            ref={previewRef}
-            muted
-            autoPlay
-            playsInline
-            className="h-full w-full object-contain"
-          />
+        <div
+          ref={stageRef}
+          className="relative aspect-video w-full overflow-hidden bg-black"
+        >
+          {/* A fixed 1920 x 1080 canvas, scaled down to the preview box, so
+              the overlays keep the size and place the viewers see. */}
+          <div
+            className="absolute left-0 top-0 origin-top-left"
+            style={{
+              width: 1920,
+              height: 1080,
+              transform: `scale(${stageWidth > 0 ? stageWidth / 1920 : 0})`,
+            }}
+          >
+            <video
+              ref={previewRef}
+              muted
+              autoPlay
+              playsInline
+              className="absolute inset-0 h-full w-full object-contain"
+            />
 
-          {!media ? (
-            <div className="absolute inset-0 grid place-items-center px-6 text-center">
-              <div>
-                <FaDesktop className="mx-auto h-7 w-7 text-white/30" />
-                <p className="mt-3 text-sm font-medium text-white/70">
-                  No source yet
-                </p>
-                <p className="mt-1 text-xs text-white/40">
-                  Choose a screen or camera, then press Go live.
-                </p>
+            {/* What viewers see: the scene screen, or the live overlays. */}
+            {state?.scene === 'starting' ? (
+              <div className="absolute inset-0 grid place-items-center">
+                <StartingScreen state={overlayState} />
               </div>
-            </div>
-          ) : null}
-
-          {media && cameraInStream && !cameraOn ? (
-            <div className="absolute inset-0 grid place-items-center bg-black">
-              <div className="text-center">
-                <FaVideoSlash className="mx-auto h-7 w-7 text-white/30" />
-                <p className="mt-3 text-sm font-medium text-white/70">
-                  Camera off
-                </p>
-                <p className="mt-1 text-xs text-white/40">
-                  The stream is still running.
-                </p>
+            ) : state?.scene === 'brb' ? (
+              <div className="absolute inset-0 grid place-items-center">
+                <BrbScreen state={overlayState} />
               </div>
-            </div>
-          ) : null}
-
-          <div className="absolute left-3 top-3 flex flex-wrap items-center gap-2">
-            <span
-              className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[10px] font-bold uppercase tracking-[0.14em] ${
-                live
-                  ? 'bg-error text-error-content'
-                  : 'bg-black/60 text-white/70'
-              }`}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  live ? 'bg-white' : 'bg-white/40'
-                }`}
-              />
-              {live ? 'Live' : 'Offline'}
-            </span>
-            <span className="inline-flex h-7 items-center rounded-full bg-black/60 px-2.5 text-[11px] font-medium tabular-nums text-white/80">
-              {clock(elapsedMs)}
-            </span>
-            <span className="inline-flex h-7 items-center rounded-full bg-black/60 px-2.5 text-[11px] font-medium tabular-nums text-white/80">
-              {viewers.toLocaleString('en-US')} watching
-            </span>
+            ) : (
+              <>
+                <div className="absolute inset-x-0 bottom-10 flex justify-center">
+                  <GoalBar state={overlayState} />
+                </div>
+                <div className="absolute right-8 top-8">
+                  <SubathonClock state={overlayState} />
+                </div>
+                <div className="absolute inset-0 grid place-items-center">
+                  <AlertBox state={overlayState} />
+                </div>
+              </>
+            )}
           </div>
+        </div>
 
-          <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-end justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5 rounded-full bg-black/60 p-1">
+        <div className="grid gap-3 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 rounded-full bg-field p-1">
               {SCENE_OPTIONS.map((option) => {
                 const active = state?.scene === option.id;
                 return (
@@ -1226,7 +1221,7 @@ const StudioPage = () => {
                     className={`h-8 rounded-full px-3 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
                       active
                         ? 'bg-primary text-primary-content'
-                        : 'text-white/70 hover:bg-white/10 hover:text-white'
+                        : 'text-base-content/60 hover:text-base-content'
                     }`}
                   >
                     {option.label}
@@ -1234,7 +1229,7 @@ const StudioPage = () => {
                 );
               })}
             </div>
-            <span className="rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/50">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-base-content/40">
               {micOn ? 'Mic on' : 'Muted'} ·{' '}
               {cameraInStream
                 ? cameraOn
@@ -1245,9 +1240,7 @@ const StudioPage = () => {
                   : 'No source'}
             </span>
           </div>
-        </div>
 
-        <div className="grid gap-3 p-4 sm:p-5">
           <div className="flex flex-wrap items-center gap-2">
             <Control
               label={micOn ? 'Mic on' : 'Muted'}
@@ -1361,6 +1354,11 @@ const StudioPage = () => {
             </button>
           </div>
 
+          {!media ? (
+            <p className="text-[11px] leading-relaxed text-base-content/40">
+              No source yet. Choose a screen or camera, then press Go live.
+            </p>
+          ) : null}
           {source === 'screen' && !canShareScreen ? (
             <p className="text-[11px] leading-relaxed text-base-content/40">
               {embedded
@@ -1773,54 +1771,7 @@ const StudioPage = () => {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="min-w-0 rounded-[var(--radius-box)] bg-panel p-6 sm:p-8">
-          <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 place-items-center rounded-[var(--radius-field)] bg-primary-soft text-primary">
-              <FaLink className="h-4 w-4" />
-            </span>
-            <div>
-              <h2 className="text-lg font-semibold text-base-content">
-                Overlays
-              </h2>
-              <p className="text-xs text-base-content/50">
-                Add these to OBS as browser sources.
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-4 grid gap-2">
-            <CopyLink
-              path="/overlay/scene"
-              label="Scene"
-              hint="Starting, live and break from one browser source."
-              copied={copied}
-              onCopy={(text, key) => void copy(text, key)}
-            />
-            <CopyLink
-              path="/overlay/alerts"
-              label="Alert box"
-              hint="Donations, subs, follows and cheers."
-              copied={copied}
-              onCopy={(text, key) => void copy(text, key)}
-            />
-            <CopyLink
-              path="/overlay/goal"
-              label="Donation goal"
-              hint="The bar, the amount raised and the target."
-              copied={copied}
-              onCopy={(text, key) => void copy(text, key)}
-            />
-            <CopyLink
-              path="/overlay/subathon"
-              label="Subathon clock"
-              hint="The time left, counting down live."
-              copied={copied}
-              onCopy={(text, key) => void copy(text, key)}
-            />
-          </div>
-        </section>
-
+      <div className="grid gap-6">
         {role === 'owner' ? (
           <section className="min-w-0 rounded-[var(--radius-box)] bg-panel p-6 sm:p-8">
             <div className="flex items-center gap-3">
