@@ -200,6 +200,19 @@ page.
 4. Open the studio and paste the channel's stream key from the Twitch dashboard
    (Settings → Stream). It is stored with the other server data, file mode 0600.
 
+Once `STREAM_ORIGIN` is set, `/stream` on every other host redirects to the
+subdomain, so the studio has one address. Invite links point there too.
+
+The studio is the control room: a preview of the captured source at the top, the
+scene buttons on it, mic mute, camera on/off (the camera stops and restarts
+while the broadcast keeps running), viewer count and uptime, a live chat panel
+with delete, timeout and ban, plus quick actions: clear chat, announce, create
+a clip, add a stream marker and change the stream title. Chat and those actions
+use Twitch's API with the owner's token, so reconnect Twitch in the admin
+console once after upgrading: the connection now asks for chat, moderation and
+broadcast permissions. A saved connection from before that lacks them, and the
+studio will say so.
+
 OBS is then optional for the broadcast: pick a screen or camera in the studio
 and press **Go live**. Keep OBS open only for camera and scene composition, and
 add `/overlay/scene` as a browser source — that one source follows the scene

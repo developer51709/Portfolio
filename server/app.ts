@@ -194,6 +194,9 @@ export function createApp(config: Config): App {
     ttlSeconds: 0,
   });
   api.post('/api/stream/alert', stream.alert, { ttlSeconds: 0 });
+  api.get('/api/stream/chat', stream.chat, { ttlSeconds: 0 });
+  api.post('/api/stream/chat', stream.sendChat, { ttlSeconds: 0 });
+  api.post('/api/stream/moderation', stream.moderate, { ttlSeconds: 0 });
   api.get('/api/admin/twitch/login', admin.twitchLogin, { ttlSeconds: 0 });
   api.post('/api/admin/twitch/disconnect', admin.twitchDisconnect, {
     ttlSeconds: 0,
@@ -333,6 +336,25 @@ export function createApp(config: Config): App {
             static: config.distDir,
           }),
         );
+      }
+
+      // The studio lives on its own subdomain. A `/stream` request anywhere else
+      // goes there, so a bookmark or a shared link always lands on the studio.
+      if (
+        (method === 'GET' || method === 'HEAD') &&
+        config.streamOrigin &&
+        url.pathname.replace(/\/+$/, '') === '/stream'
+      ) {
+        const streamHost = new URL(config.streamOrigin).hostname.toLowerCase();
+        if (url.hostname.toLowerCase() !== streamHost) {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location: `${config.streamOrigin}/${url.search}`,
+              'cache-control': 'no-store',
+            },
+          });
+        }
       }
 
       // Invoice subdomains get folder-style links: `/<inv_...>` is redirected

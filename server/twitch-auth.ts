@@ -16,8 +16,20 @@ const TOKEN_URL = 'https://id.twitch.tv/oauth2/token';
 const VALIDATE_URL = 'https://id.twitch.tv/oauth2/validate';
 const HELIX = 'https://api.twitch.tv/helix';
 
-/** Public data only; no scope is needed to read a channel's stream. */
-const SCOPES = '';
+/**
+ * What the studio needs from the owner's connection: chat, moderation and
+ * stream management. Twitch asks for consent once; a connection saved before
+ * a scope was added must be reconnected before that action works.
+ */
+const SCOPES = [
+  'chat:read',
+  'chat:edit',
+  'moderator:manage:chat_messages',
+  'moderator:manage:banned_users',
+  'moderator:manage:announcements',
+  'channel:manage:broadcast',
+  'clips:edit',
+].join(' ');
 
 /** Holds the sign-in state between the redirect to Twitch and the callback. */
 export const TWITCH_STATE_COOKIE = 'twitch_state';

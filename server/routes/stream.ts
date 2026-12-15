@@ -36,6 +36,14 @@ import {
   type RouteContext,
 } from '../http/response.ts';
 import { readSettings } from '../settings.ts';
+import { helix, twitchSession, userIdForLogin } from '../twitch-api.ts';
+import {
+  chatMessages,
+  clearChatMessages,
+  dropChatMessage,
+  sendChatMessage,
+  startChat,
+} from '../twitch-chat.ts';
 import {
   createInvite as mintInvite,
   createOwnerSession,
@@ -99,6 +107,9 @@ export interface StreamRoutes {
   invitePreview(context: RouteContext): Promise<Response>;
   redeemInvite(context: RouteContext): Promise<Response>;
   alert(context: RouteContext): Promise<Response>;
+  chat(context: RouteContext): Promise<Response>;
+  sendChat(context: RouteContext): Promise<Response>;
+  moderate(context: RouteContext): Promise<Response>;
 }
 
 /**
@@ -494,6 +505,192 @@ export function createStreamRoutes(
         message: String(body.message ?? '').slice(0, 140),
       });
       return noStore({ event });
+    },
+
+    /** What the studio's chat panel polls: new messages since its cursor. */
+    async chat(context) {
+      await requireSignedIn(context);
+      const settings = await readSettings(config.dataDir);
+      const channel = settings.twitch.channel;
+      if (!channel) {
+        throw new HttpError(
+          400,
+          'Set your Twitch channel in the admin console first',
+        );
+      }
+      const state = await startChat(config.dataDir, channel);
+      const after = Number(context.url.searchParams.get('after') ?? 0);
+      return noStore({
+        ...state,
+        messages: chatMessages(
+          config.dataDir,
+          Number.isFinite(after) && after > 0 ? after : 0,
+        ),
+      });
+    },
+
+    async sendChat(context) {
+      requireSameOrigin(context);
+      await requireSignedIn(context);
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const text = typeof body.text === 'string' ? body.text.trim() : '';
+      if (!text) throw new HttpError(400, 'Write a message first');
+      if (text.length > 500) {
+        throw new HttpError(400, 'Chat messages are at most 500 characters');
+      }
+      if (!sendChatMessage(config.dataDir, text)) {
+        throw new HttpError(400, 'Chat is not connected yet');
+      }
+      return noStore({ ok: true });
+    },
+
+    /** Chat moderation and the stream actions that need Twitch's API. */
+    async moderate(context) {
+      requireSameOrigin(context);
+      const user = await requireSignedIn(context);
+      if (user.role === 'overlay') {
+        throw new HttpError(403, 'This role cannot moderate the chat');
+      }
+
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const action = String(body.action ?? '');
+      const session = await twitchSession(config.dataDir);
+      const broadcasterId = session.auth.userId;
+      if (!broadcasterId) {
+        throw new HttpError(400, 'Twitch did not report a channel id');
+      }
+      const scope = {
+        broadcaster_id: broadcasterId,
+        moderator_id: broadcasterId,
+      };
+
+      switch (action) {
+        case 'delete': {
+          const messageId = String(body.messageId ?? '').trim();
+          if (!messageId) throw new HttpError(400, 'messageId is required');
+          await helix(session, {
+            method: 'DELETE',
+            path: '/moderation/chat',
+            query: { ...scope, message_id: messageId },
+          });
+          dropChatMessage(config.dataDir, messageId);
+          return noStore({ ok: true });
+        }
+        case 'clear': {
+          await helix(session, {
+            method: 'DELETE',
+            path: '/moderation/chat',
+            query: scope,
+          });
+          clearChatMessages(config.dataDir);
+          return noStore({ ok: true });
+        }
+        case 'timeout':
+        case 'ban': {
+          const login = String(body.user ?? '')
+            .trim()
+            .toLowerCase();
+          if (!/^[a-z0-9_]{1,40}$/.test(login)) {
+            throw new HttpError(400, 'user is not a Twitch login name');
+          }
+          const userId = await userIdForLogin(session, login);
+          if (userId === broadcasterId) {
+            throw new HttpError(400, 'You cannot moderate your own account');
+          }
+          const seconds =
+            action === 'timeout' ? Number(body.seconds ?? 600) : 0;
+          if (
+            action === 'timeout' &&
+            (!Number.isFinite(seconds) || seconds < 1 || seconds > 1_209_600)
+          ) {
+            throw new HttpError(
+              400,
+              'A timeout lasts between 1 second and 14 days',
+            );
+          }
+          const reason =
+            typeof body.reason === 'string'
+              ? body.reason.trim().slice(0, 200)
+              : '';
+          await helix(session, {
+            method: 'POST',
+            path: '/moderation/bans',
+            query: scope,
+            body: {
+              data: {
+                user_id: userId,
+                ...(reason ? { reason } : {}),
+                ...(action === 'timeout'
+                  ? { duration: Math.round(seconds) }
+                  : {}),
+              },
+            },
+          });
+          return noStore({ ok: true });
+        }
+        case 'unban': {
+          const login = String(body.user ?? '')
+            .trim()
+            .toLowerCase();
+          if (!/^[a-z0-9_]{1,40}$/.test(login)) {
+            throw new HttpError(400, 'user is not a Twitch login name');
+          }
+          const userId = await userIdForLogin(session, login);
+          await helix(session, {
+            method: 'DELETE',
+            path: '/moderation/bans',
+            query: { ...scope, user_id: userId },
+          });
+          return noStore({ ok: true });
+        }
+        case 'announce': {
+          const message = String(body.message ?? '').trim();
+          if (!message) throw new HttpError(400, 'Write a message to announce');
+          await helix(session, {
+            method: 'POST',
+            path: '/chat/announcements',
+            query: scope,
+            body: { message: message.slice(0, 500), color: 'primary' },
+          });
+          return noStore({ ok: true });
+        }
+        case 'clip': {
+          const result = await helix<{
+            data?: Array<{ edit_url?: string }>;
+          }>(session, {
+            method: 'POST',
+            path: '/clips',
+            query: { broadcaster_id: broadcasterId },
+          });
+          return noStore({ ok: true, url: result.data?.[0]?.edit_url ?? '' });
+        }
+        case 'marker': {
+          const description =
+            typeof body.description === 'string'
+              ? body.description.trim().slice(0, 140)
+              : '';
+          await helix(session, {
+            method: 'POST',
+            path: '/streams/markers',
+            query: { user_id: broadcasterId },
+            body: description ? { description } : {},
+          });
+          return noStore({ ok: true });
+        }
+        case 'title': {
+          const title = String(body.title ?? '').trim();
+          if (!title) throw new HttpError(400, 'The title cannot be empty');
+          await helix(session, {
+            method: 'PATCH',
+            path: '/channels',
+            query: { broadcaster_id: broadcasterId },
+            body: { title: title.slice(0, 140) },
+          });
+          return noStore({ ok: true });
+        }
+        default:
+          throw new HttpError(400, 'Unknown moderation action');
+      }
     },
   };
 }

@@ -1,18 +1,33 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  FormEvent,
+  ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
+  FaBan,
   FaBell,
   FaBroadcastTower,
   FaCheck,
   FaClipboard,
+  FaClock,
+  FaComment,
   FaDesktop,
   FaKey,
   FaLink,
+  FaMicrophone,
+  FaMicrophoneSlash,
   FaPlay,
   FaSignOutAlt,
   FaStop,
+  FaTag,
+  FaTrash,
   FaUserFriends,
   FaVideo,
+  FaVideoSlash,
 } from 'react-icons/fa';
 import { fadeUp, press, spring } from '../../utils/motion';
 import { Toasts, type ToastItem } from '../admin-page/ui';
@@ -20,6 +35,7 @@ import { Toasts, type ToastItem } from '../admin-page/ui';
 type Role = 'owner' | 'producer' | 'overlay';
 type Scene = 'starting' | 'live' | 'brb';
 type InviteRole = 'producer' | 'overlay';
+type Composer = 'announce' | 'title';
 
 interface StreamSession {
   role: Role | null;
@@ -47,21 +63,54 @@ interface KeyInfo {
   hint: string;
 }
 
+/** What `/api/twitch/live` sends: the channel's own view of the stream. */
+interface TwitchLive {
+  connected: boolean;
+  live: boolean;
+  channel: string;
+  title: string;
+  game: string;
+  viewers: number;
+  startedAt: string | null;
+}
+
+/** One line of Twitch chat, as the server's IRC bridge saw it. */
+interface ChatMessage {
+  seq: number;
+  id: string;
+  user: string;
+  name: string;
+  text: string;
+  color: string;
+  at: string;
+  mod: boolean;
+  sub: boolean;
+  broadcaster: boolean;
+}
+
+interface ChatPayload {
+  connected: boolean;
+  channel: string;
+  error: string;
+  messages: ChatMessage[];
+}
+
 const ROLE_LABELS: Record<Role, string> = {
   owner: 'Owner',
   producer: 'Producer',
   overlay: 'Overlay crew',
 };
 
-const SCENE_OPTIONS: Array<{ id: Scene; label: string; hint: string }> = [
-  {
-    id: 'starting',
-    label: 'Starting soon',
-    hint: 'The countdown before the stream starts.',
-  },
-  { id: 'live', label: 'Live', hint: 'The live scene, with no cover.' },
-  { id: 'brb', label: 'Be right back', hint: 'The break screen.' },
+const SCENE_OPTIONS: Array<{ id: Scene; label: string }> = [
+  { id: 'starting', label: 'Starting soon' },
+  { id: 'live', label: 'Live' },
+  { id: 'brb', label: 'Be right back' },
 ];
+
+const CHAT_POLL_MS = 2_500;
+const LIVE_POLL_MS = 15_000;
+const MAX_CHAT = 200;
+const CHAT_LIMIT = 500;
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : 'Something went wrong';
@@ -146,6 +195,46 @@ const preferH264 = (pc: RTCPeerConnection): void => {
   }
 };
 
+/** Small round control under the preview: icon, label and its own state. */
+const Control = ({
+  label,
+  icon,
+  onClick,
+  active = true,
+  disabled = false,
+  tone = 'field',
+  title,
+}: {
+  label: string;
+  icon: ReactNode;
+  onClick: () => void;
+  /** False draws the control in its "off" look, e.g. a muted microphone. */
+  active?: boolean;
+  disabled?: boolean;
+  tone?: 'field' | 'danger';
+  title?: string;
+}) => (
+  <motion.button
+    type="button"
+    onClick={onClick}
+    disabled={disabled}
+    aria-pressed={active}
+    title={title ?? label}
+    whileTap={disabled ? undefined : press}
+    transition={spring}
+    className={`inline-flex h-10 items-center gap-2 rounded-full px-4 text-xs font-semibold transition-colors disabled:opacity-40 ${
+      tone === 'danger'
+        ? 'bg-error text-error-content'
+        : active
+          ? 'bg-primary text-primary-content'
+          : 'bg-field text-base-content/55 ring-1 ring-inset ring-line hover:text-base-content'
+    }`}
+  >
+    {icon}
+    {label}
+  </motion.button>
+);
+
 /** One overlay link with its own copy button. */
 const CopyLink = ({
   path,
@@ -189,12 +278,13 @@ const CopyLink = ({
 };
 
 /**
- * The stream studio: one page to start the broadcast from the browser, switch
- * the scene overlay, invite people and hand out the overlay links.
+ * The stream studio: one control room for a live show.
  *
- * The browser sends media to Twitch over WHIP through `/api/stream/whip`, so
- * the stream key stays on the server. The scene is stored on the server too, so
- * the overlay follows a switch made on a phone or by a collaborator.
+ * The preview, the microphone and the camera controls act on the local capture
+ * that is sent to Twitch over WHIP through `/api/stream/whip`, so the stream
+ * key stays on the server. Switching the scene changes what `/overlay/scene`
+ * draws on every device. Chat and moderation go through the server, which holds
+ * the Twitch token and its IRC connection.
  */
 const StudioPage = () => {
   const reduce = useReducedMotion();
@@ -222,6 +312,13 @@ const StudioPage = () => {
       : 'camera',
   );
   const [media, setMedia] = useState<MediaStream | null>(null);
+  /** The kind of capture currently held locally; the picker is for the next. */
+  const [capturedSource, setCapturedSource] = useState<
+    'screen' | 'camera' | null
+  >(null);
+  const [micOn, setMicOn] = useState(true);
+  const [cameraOn, setCameraOn] = useState(false);
+  const [liveInfo, setLiveInfo] = useState<TwitchLive | null>(null);
 
   const [invites, setInvites] = useState<Invite[]>([]);
   const [inviteRole, setInviteRole] = useState<InviteRole>('producer');
@@ -229,17 +326,33 @@ const StudioPage = () => {
   const [inviteHours, setInviteHours] = useState('24');
   const [inviteUrl, setInviteUrl] = useState('');
 
+  const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [chatConnected, setChatConnected] = useState(false);
+  const [chatProblem, setChatProblem] = useState('');
+  const [chatChannel, setChatChannel] = useState('');
+  const [chatDraft, setChatDraft] = useState('');
+  const [chatOpen, setChatOpen] = useState(true);
+  const [composer, setComposer] = useState<Composer | null>(null);
+  const [composerText, setComposerText] = useState('');
+
   const [now, setNow] = useState(() => Date.now());
   const previewRef = useRef<HTMLVideoElement | null>(null);
+  const chatListRef = useRef<HTMLDivElement | null>(null);
+  const atBottomRef = useRef(true);
   const mediaRef = useRef<MediaStream | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
+  const videoSenderRef = useRef<RTCRtpSender | null>(null);
+  const videoTrackRef = useRef<MediaStreamTrack | null>(null);
+  const audioTrackRef = useRef<MediaStreamTrack | null>(null);
   const stopRef = useRef<() => Promise<void>>(async () => undefined);
+  const chatCursor = useRef(0);
+  const chatChannelRef = useRef('');
 
   const toastId = useRef(0);
   const toastTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
 
   const role = session?.role ?? null;
-  const canBroadcast = role === 'owner' || role === 'producer';
+  const canModerate = role === 'owner' || role === 'producer';
   const live = Boolean(state?.live);
 
   const devices =
@@ -248,6 +361,8 @@ const StudioPage = () => {
   const embedded = typeof window !== 'undefined' && window.self !== window.top;
   const canShareScreen = typeof devices?.getDisplayMedia === 'function';
   const canUseCamera = typeof devices?.getUserMedia === 'function';
+  const hasMicrophone = Boolean(media?.getAudioTracks().length);
+  const cameraInStream = capturedSource === 'camera';
 
   const dismissToast = useCallback((id: number) => {
     const timer = toastTimers.current.get(id);
@@ -343,6 +458,28 @@ const StudioPage = () => {
     return () => window.clearInterval(timer);
   }, [role]);
 
+  // Twitch's own view: viewers, the live flag and the current title.
+  useEffect(() => {
+    if (!role) return;
+    let alive = true;
+
+    const load = async (): Promise<void> => {
+      try {
+        const next = await request<TwitchLive>('/api/twitch/live');
+        if (alive) setLiveInfo(next);
+      } catch {
+        // Keep the last answer; the next poll tries again.
+      }
+    };
+
+    void load();
+    const timer = window.setInterval(load, LIVE_POLL_MS);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [role]);
+
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
@@ -358,6 +495,47 @@ const StudioPage = () => {
       .catch(() => undefined);
   }, [role]);
 
+  // Chat is polled with a cursor, so a slow network never repeats messages.
+  useEffect(() => {
+    if (!role) return;
+    let alive = true;
+
+    const load = async (): Promise<void> => {
+      try {
+        const data = await request<ChatPayload>(
+          `/api/stream/chat?after=${chatCursor.current}`,
+        );
+        if (!alive) return;
+
+        if (data.channel && data.channel !== chatChannelRef.current) {
+          chatChannelRef.current = data.channel;
+          chatCursor.current = 0;
+          setChat([]);
+          setChatChannel(data.channel);
+        }
+
+        setChatConnected(data.connected);
+        setChatProblem(data.error ?? '');
+        if (data.messages.length > 0) {
+          chatCursor.current = Math.max(
+            chatCursor.current,
+            ...data.messages.map((message) => message.seq),
+          );
+          setChat((current) => [...current, ...data.messages].slice(-MAX_CHAT));
+        }
+      } catch {
+        // Keep the last messages; the next poll tries again.
+      }
+    };
+
+    void load();
+    const timer = window.setInterval(load, CHAT_POLL_MS);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [role]);
+
   useEffect(() => {
     const element = previewRef.current;
     if (!element) return;
@@ -366,6 +544,13 @@ const StudioPage = () => {
       element.srcObject = null;
     };
   }, [media]);
+
+  // Follow new chat lines only when the reader is already at the bottom.
+  useEffect(() => {
+    const element = chatListRef.current;
+    if (!element || !atBottomRef.current) return;
+    element.scrollTop = element.scrollHeight;
+  }, [chat]);
 
   const copy = async (text: string, key: string): Promise<void> => {
     try {
@@ -385,9 +570,15 @@ const StudioPage = () => {
     pcRef.current = null;
     if (pc) pc.close();
 
+    videoSenderRef.current = null;
+    videoTrackRef.current = null;
+    audioTrackRef.current = null;
     mediaRef.current?.getTracks().forEach((track) => track.stop());
     mediaRef.current = null;
     setMedia(null);
+    setCapturedSource(null);
+    setCameraOn(false);
+    setMicOn(true);
 
     try {
       await fetch('/api/stream/whip', {
@@ -403,6 +594,7 @@ const StudioPage = () => {
         body: JSON.stringify({ live: false }),
       });
       setState(next);
+      setNotice('Stream stopped.');
     } catch {
       // The next poll shows the server's view either way.
     }
@@ -529,16 +721,98 @@ const StudioPage = () => {
 
       mediaRef.current?.getTracks().forEach((track) => track.stop());
       mediaRef.current = next;
+      videoTrackRef.current = next.getVideoTracks()[0] ?? null;
+      audioTrackRef.current = next.getAudioTracks()[0] ?? null;
       setMedia(next);
+      setCapturedSource(source);
+      setMicOn(Boolean(audioTrackRef.current?.enabled ?? true));
+      setCameraOn(source === 'camera');
 
       const [video] = next.getVideoTracks();
-      if (video) video.onended = () => void stopRef.current();
+      // A screen share ends from the browser's own bar; the camera does not.
+      if (video && source === 'screen') {
+        video.onended = () => void stopRef.current();
+      }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
         setError('Screen or camera access was cancelled.');
       } else {
         setError(errorText(err));
       }
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggleMic = (): void => {
+    const track = audioTrackRef.current;
+    if (!track) {
+      setError('This capture has no microphone to mute.');
+      return;
+    }
+    track.enabled = !track.enabled;
+    setMicOn(track.enabled);
+    setNotice(track.enabled ? 'Microphone on.' : 'Microphone muted.');
+  };
+
+  /**
+   * Turn the camera off without ending the broadcast: stop the hardware track
+   * and tell the peer connection to send no video. Turning it back on acquires
+   * a new track and swaps it into the same sender.
+   */
+  const toggleCamera = async (): Promise<void> => {
+    if (!cameraInStream) {
+      setError('The screen capture has no camera. Choose the camera source.');
+      return;
+    }
+
+    if (cameraOn) {
+      const track = videoTrackRef.current;
+      videoTrackRef.current = null;
+      if (track) {
+        track.onended = null;
+        track.stop();
+      }
+      try {
+        await videoSenderRef.current?.replaceTrack(null);
+      } catch {
+        // A browser without replaceTrack still stops the hardware track.
+      }
+      setCameraOn(false);
+      setNotice('Camera off. The stream keeps running.');
+      return;
+    }
+
+    if (!devices?.getUserMedia) {
+      setError(
+        embedded
+          ? 'Camera access is blocked inside an embedded preview. Open the studio in its own browser tab.'
+          : 'This browser does not offer camera access here.',
+      );
+      return;
+    }
+
+    setBusy('camera');
+    setError(null);
+    try {
+      const stream = await devices.getUserMedia({
+        video: { width: 1280, height: 720 },
+      });
+      const [track] = stream.getVideoTracks();
+      if (!track) throw new Error('The camera returned no video');
+
+      videoTrackRef.current = track;
+      const sender = videoSenderRef.current;
+      if (sender) await sender.replaceTrack(track);
+
+      const audio = mediaRef.current?.getAudioTracks() ?? [];
+      const next = new MediaStream([track, ...audio]);
+      mediaRef.current = next;
+      setMedia(next);
+      setCameraOn(true);
+      setNotice('Camera on.');
+    } catch (err) {
+      setError(errorText(err));
     } finally {
       setBusy(null);
     }
@@ -559,7 +833,16 @@ const StudioPage = () => {
     pcRef.current = pc;
 
     try {
-      for (const track of stream.getTracks()) pc.addTrack(track, stream);
+      for (const track of stream.getTracks()) {
+        const sender = pc.addTrack(track, stream);
+        if (track.kind === 'video') {
+          videoSenderRef.current = sender;
+          videoTrackRef.current = track;
+        }
+        if (track.kind === 'audio') {
+          audioTrackRef.current = track;
+        }
+      }
       preferH264(pc);
 
       const offer = await pc.createOffer();
@@ -606,6 +889,87 @@ const StudioPage = () => {
     } finally {
       setBusy(null);
     }
+  };
+
+  const sendChat = async (event: FormEvent): Promise<void> => {
+    event.preventDefault();
+    const text = chatDraft.trim();
+    if (!text) return;
+    setBusy('chat');
+    try {
+      await request('/api/stream/chat', {
+        method: 'POST',
+        body: JSON.stringify({ text }),
+      });
+      setChatDraft('');
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** One moderation call; a clip answers with the URL to show. */
+  const moderate = async (
+    payload: Record<string, unknown>,
+    success: string,
+  ): Promise<void> => {
+    const action = String(payload.action ?? 'action');
+    setBusy(`mod:${action}`);
+    setError(null);
+    try {
+      const result = await request<{ ok: boolean; url?: string }>(
+        '/api/stream/moderation',
+        { method: 'POST', body: JSON.stringify(payload) },
+      );
+      setNotice(result.url ? `${success} ${result.url}` : success);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const deleteMessage = async (message: ChatMessage): Promise<void> => {
+    setChat((current) => current.filter((entry) => entry.id !== message.id));
+    await moderate(
+      { action: 'delete', messageId: message.id },
+      'Message deleted.',
+    );
+  };
+
+  const timeoutUser = async (message: ChatMessage): Promise<void> => {
+    await moderate(
+      { action: 'timeout', user: message.user, seconds: 600 },
+      `${message.name} timed out for 10 minutes.`,
+    );
+  };
+
+  const banUser = async (message: ChatMessage): Promise<void> => {
+    if (!window.confirm(`Ban ${message.name} from the chat?`)) return;
+    await moderate(
+      { action: 'ban', user: message.user },
+      `${message.name} banned.`,
+    );
+  };
+
+  const runComposer = async (event: FormEvent): Promise<void> => {
+    event.preventDefault();
+    const text = composerText.trim();
+    if (!text) return;
+    if (composer === 'title') {
+      await moderate({ action: 'title', title: text }, 'Stream title updated.');
+      setLiveInfo((current) =>
+        current ? { ...current, title: text } : current,
+      );
+    } else if (composer === 'announce') {
+      await moderate(
+        { action: 'announce', message: text },
+        'Announcement sent.',
+      );
+    }
+    setComposer(null);
+    setComposerText('');
   };
 
   const sendTest = async (): Promise<void> => {
@@ -684,13 +1048,15 @@ const StudioPage = () => {
     window.location.href = '/';
   };
 
-  const elapsedMs = state?.startedAt
-    ? Math.max(0, now - new Date(state.startedAt).getTime())
+  const startedAt = state?.startedAt ?? liveInfo?.startedAt ?? null;
+  const elapsedMs = startedAt
+    ? Math.max(0, now - new Date(startedAt).getTime())
     : 0;
+  const viewers = liveInfo?.viewers ?? 0;
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-5xl">
+      <div className="mx-auto max-w-6xl">
         <p className="text-sm text-base-content/50">Opening the studio…</p>
       </div>
     );
@@ -707,8 +1073,8 @@ const StudioPage = () => {
             Stream studio
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-base-content/60">
-            Go live from this browser, switch the scene and hand out the overlay
-            links.
+            Go live from this browser, run the overlays, and keep the chat and
+            the stream controls in one place.
           </p>
 
           <a
@@ -733,155 +1099,657 @@ const StudioPage = () => {
       variants={fadeUp}
       initial={reduce ? false : 'hidden'}
       animate="show"
-      className="mx-auto max-w-5xl space-y-6"
+      className="mx-auto max-w-6xl space-y-6"
     >
-      <section className="rounded-[var(--radius-box)] bg-panel p-6 sm:p-8">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-4">
-            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-[var(--radius-field)] bg-primary-soft text-primary">
-              <FaBroadcastTower className="h-5 w-5" />
+      <header className="rounded-[var(--radius-box)] bg-panel p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[var(--radius-field)] bg-primary-soft text-primary">
+              <FaBroadcastTower className="h-4 w-4" />
             </span>
             <div className="min-w-0">
-              <h1 className="text-2xl font-semibold leading-tight tracking-[-0.02em] text-base-content sm:text-3xl">
+              <h1 className="text-xl font-semibold leading-tight tracking-[-0.02em] text-base-content sm:text-2xl">
                 Stream studio
               </h1>
-              <p className="mt-1.5 text-sm text-base-content/60">
-                {session.name || 'Signed in'}
+              <p className="mt-0.5 truncate text-xs text-base-content/50">
+                {session.name || 'Signed in'} · {ROLE_LABELS[session.role]}
               </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className="inline-flex h-8 items-center rounded-full bg-field px-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-base-content/60">
-                  {ROLE_LABELS[session.role]}
-                </span>
-                <span
-                  className={`inline-flex h-8 items-center gap-2 rounded-full px-3 text-xs font-medium ${
-                    live
-                      ? 'bg-error-soft text-error'
-                      : 'bg-field text-base-content/55'
-                  }`}
-                >
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      live ? 'bg-error' : 'bg-base-content/30'
-                    }`}
-                  />
-                  {live ? 'Live' : 'Offline'}
-                </span>
-              </div>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void signOut()}
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-field px-4 text-sm font-medium text-base-content/60 transition-colors hover:text-base-content"
-          >
-            <FaSignOutAlt className="h-3.5 w-3.5" />
-            Sign out
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex h-9 items-center gap-2 rounded-full px-3 text-xs font-semibold ${
+                live
+                  ? 'bg-error-soft text-error'
+                  : 'bg-field text-base-content/55'
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  live ? 'bg-error' : 'bg-base-content/30'
+                }`}
+              />
+              {live ? 'Live' : 'Offline'}
+            </span>
+            <span className="inline-flex h-9 items-center rounded-full bg-field px-3 text-xs tabular-nums text-base-content/60">
+              {clock(elapsedMs)}
+            </span>
+            <span className="inline-flex h-9 items-center rounded-full bg-field px-3 text-xs tabular-nums text-base-content/60">
+              {viewers.toLocaleString('en-US')} watching
+            </span>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="inline-flex h-9 items-center gap-2 rounded-full bg-field px-3.5 text-xs font-medium text-base-content/60 transition-colors hover:text-base-content"
+            >
+              <FaSignOutAlt className="h-3 w-3" />
+              Sign out
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Preview and the controls used most during a show. */}
+      <section className="overflow-hidden rounded-[var(--radius-box)] bg-panel">
+        <div className="relative aspect-video w-full bg-black">
+          <video
+            ref={previewRef}
+            muted
+            autoPlay
+            playsInline
+            className="h-full w-full object-contain"
+          />
+
+          {!media ? (
+            <div className="absolute inset-0 grid place-items-center px-6 text-center">
+              <div>
+                <FaDesktop className="mx-auto h-7 w-7 text-white/30" />
+                <p className="mt-3 text-sm font-medium text-white/70">
+                  No source yet
+                </p>
+                <p className="mt-1 text-xs text-white/40">
+                  Choose a screen or camera, then press Go live.
+                </p>
+              </div>
+            </div>
+          ) : null}
+
+          {media && cameraInStream && !cameraOn ? (
+            <div className="absolute inset-0 grid place-items-center bg-black">
+              <div className="text-center">
+                <FaVideoSlash className="mx-auto h-7 w-7 text-white/30" />
+                <p className="mt-3 text-sm font-medium text-white/70">
+                  Camera off
+                </p>
+                <p className="mt-1 text-xs text-white/40">
+                  The stream is still running.
+                </p>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="absolute left-3 top-3 flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[10px] font-bold uppercase tracking-[0.14em] ${
+                live
+                  ? 'bg-error text-error-content'
+                  : 'bg-black/60 text-white/70'
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  live ? 'bg-white' : 'bg-white/40'
+                }`}
+              />
+              {live ? 'Live' : 'Offline'}
+            </span>
+            <span className="inline-flex h-7 items-center rounded-full bg-black/60 px-2.5 text-[11px] font-medium tabular-nums text-white/80">
+              {clock(elapsedMs)}
+            </span>
+            <span className="inline-flex h-7 items-center rounded-full bg-black/60 px-2.5 text-[11px] font-medium tabular-nums text-white/80">
+              {viewers.toLocaleString('en-US')} watching
+            </span>
+          </div>
+
+          <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-end justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 rounded-full bg-black/60 p-1">
+              {SCENE_OPTIONS.map((option) => {
+                const active = state?.scene === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={active}
+                    disabled={busy !== null}
+                    onClick={() => void chooseScene(option.id)}
+                    className={`h-8 rounded-full px-3 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                      active
+                        ? 'bg-primary text-primary-content'
+                        : 'text-white/70 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/50">
+              {micOn ? 'Mic on' : 'Muted'} ·{' '}
+              {cameraInStream
+                ? cameraOn
+                  ? 'Camera on'
+                  : 'Camera off'
+                : capturedSource === 'screen'
+                  ? 'Screen'
+                  : 'No source'}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid gap-3 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Control
+              label={micOn ? 'Mic on' : 'Muted'}
+              icon={
+                micOn ? (
+                  <FaMicrophone className="h-3.5 w-3.5" />
+                ) : (
+                  <FaMicrophoneSlash className="h-3.5 w-3.5" />
+                )
+              }
+              active={micOn}
+              disabled={!hasMicrophone}
+              onClick={toggleMic}
+              title={
+                hasMicrophone
+                  ? 'Mute or unmute the microphone without stopping the stream'
+                  : 'This capture has no microphone'
+              }
+            />
+            <Control
+              label={
+                cameraInStream
+                  ? cameraOn
+                    ? 'Camera on'
+                    : 'Camera off'
+                  : 'Camera'
+              }
+              icon={
+                cameraOn ? (
+                  <FaVideo className="h-3.5 w-3.5" />
+                ) : (
+                  <FaVideoSlash className="h-3.5 w-3.5" />
+                )
+              }
+              active={cameraOn}
+              disabled={busy !== null || !canUseCamera || !cameraInStream}
+              onClick={() => void toggleCamera()}
+              title={
+                cameraInStream
+                  ? 'Turn the camera off without stopping the stream'
+                  : 'The screen capture has no camera'
+              }
+            />
+
+            {live ? (
+              <Control
+                label="Stop"
+                icon={<FaStop className="h-3 w-3" />}
+                tone="danger"
+                onClick={() => void stopStream()}
+                title="Stop the broadcast"
+              />
+            ) : (
+              <Control
+                label={busy === 'live' ? 'Going live…' : 'Go live'}
+                icon={<FaPlay className="h-3 w-3" />}
+                onClick={() => void goLive()}
+                disabled={
+                  !media ||
+                  busy !== null ||
+                  (role === 'owner' && !keyInfo.configured)
+                }
+              />
+            )}
+
+            <div className="flex rounded-full bg-field p-1">
+              {(
+                [
+                  { id: 'screen', label: 'Screen', icon: FaDesktop },
+                  { id: 'camera', label: 'Camera', icon: FaVideo },
+                ] as const
+              ).map((option) => {
+                const Icon = option.icon;
+                const active = source === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={active}
+                    disabled={
+                      live ||
+                      busy !== null ||
+                      (option.id === 'screen' ? !canShareScreen : !canUseCamera)
+                    }
+                    onClick={() => setSource(option.id)}
+                    className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold transition-colors disabled:opacity-40 ${
+                      active
+                        ? 'bg-primary text-primary-content'
+                        : 'text-base-content/60 hover:text-base-content'
+                    }`}
+                  >
+                    <Icon className="h-3 w-3" />
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void capture()}
+              disabled={busy !== null || live}
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-field px-4 text-xs font-semibold text-base-content/70 transition-colors hover:text-base-content disabled:opacity-40"
+            >
+              <FaDesktop className="h-3 w-3" />
+              {busy === 'capture'
+                ? 'Opening…'
+                : media
+                  ? 'Change source'
+                  : 'Choose a source'}
+            </button>
+          </div>
+
+          {source === 'screen' && !canShareScreen ? (
+            <p className="text-[11px] leading-relaxed text-base-content/40">
+              {embedded
+                ? 'Screen capture is blocked inside an embedded preview. Open the studio in its own browser tab, or use the camera.'
+                : 'This browser does not offer screen sharing. Use the camera, or open the studio in Chrome, Edge or Firefox.'}
+            </p>
+          ) : null}
+          {source === 'camera' && !canUseCamera ? (
+            <p className="text-[11px] leading-relaxed text-base-content/40">
+              This browser does not offer a camera here. Open the studio in its
+              own browser tab over HTTPS.
+            </p>
+          ) : null}
+          {role === 'owner' && !keyInfo.configured ? (
+            <p className="text-[11px] leading-relaxed text-base-content/40">
+              Save your Twitch stream key below to turn on the Go live button.
+            </p>
+          ) : null}
         </div>
       </section>
 
-      <section className="rounded-[var(--radius-box)] bg-panel p-6 sm:p-8">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 className="text-lg font-semibold text-base-content">Scene</h2>
-          <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-base-content/40">
-            Now: {state?.scene ?? 'starting'}
-          </span>
-        </div>
-        <p className="mt-1.5 text-sm leading-relaxed text-base-content/55">
-          The scene overlay at <code>/overlay/scene</code> follows this from any
-          device, so a phone can switch the screen.
-        </p>
-
-        <div className="mt-4 grid gap-2 sm:grid-cols-3">
-          {SCENE_OPTIONS.map((option) => {
-            const active = state?.scene === option.id;
-            return (
-              <motion.button
-                key={option.id}
-                type="button"
-                aria-pressed={active}
-                disabled={busy !== null}
-                whileTap={reduce ? undefined : press}
-                transition={spring}
-                onClick={() => void chooseScene(option.id)}
-                className={`relative overflow-hidden rounded-[var(--radius-field)] px-4 py-4 text-left transition-colors disabled:opacity-50 ${
-                  active
-                    ? 'text-primary-content'
-                    : 'bg-field text-base-content/70 hover:text-base-content'
+      <div className="grid gap-6 lg:grid-cols-3">
+        {/* Chat and moderation, the busiest part of a live show. */}
+        <section className="rounded-[var(--radius-box)] bg-panel p-4 sm:p-5 lg:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <FaComment className="h-3.5 w-3.5 text-primary" />
+              <h2 className="text-sm font-semibold text-base-content">Chat</h2>
+              {chatChannel ? (
+                <span className="text-[11px] text-base-content/40">
+                  #{chatChannel}
+                </span>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-2">
+              <span
+                className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2 text-[10px] font-semibold uppercase tracking-[0.1em] ${
+                  chatConnected
+                    ? 'bg-success-soft text-success'
+                    : 'bg-field text-base-content/45'
                 }`}
               >
-                {active ? (
-                  <motion.span
-                    layoutId="studio-scene"
-                    transition={reduce ? { duration: 0 } : spring}
-                    className="absolute inset-0 rounded-[var(--radius-field)] bg-primary"
-                  />
-                ) : null}
-                <span className="relative block text-sm font-semibold">
-                  {option.label}
-                </span>
                 <span
-                  className={`relative mt-1 block text-[11px] leading-relaxed ${
-                    active ? 'text-primary-content/70' : 'text-base-content/40'
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    chatConnected ? 'bg-success' : 'bg-base-content/30'
                   }`}
-                >
-                  {option.hint}
-                </span>
-              </motion.button>
-            );
-          })}
-        </div>
-      </section>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        {canBroadcast ? (
-          <section className="min-w-0 rounded-[var(--radius-box)] bg-panel p-6 sm:p-8">
-            <div className="flex items-center gap-3">
-              <span className="grid h-10 w-10 place-items-center rounded-[var(--radius-field)] bg-primary-soft text-primary">
-                <FaPlay className="h-4 w-4" />
+                />
+                {chatConnected ? 'Connected' : 'Offline'}
               </span>
-              <div>
-                <h2 className="text-lg font-semibold text-base-content">
-                  Go live
-                </h2>
-                <p className="text-xs text-base-content/50">
-                  Send this browser's screen or camera to Twitch.
+              <button
+                type="button"
+                onClick={() => setChatOpen((current) => !current)}
+                aria-expanded={chatOpen}
+                className="inline-flex h-7 items-center rounded-full bg-field px-2.5 text-[11px] font-medium text-base-content/55 transition-colors hover:text-base-content"
+              >
+                {chatOpen ? 'Hide' : 'Show'}
+              </button>
+            </div>
+          </div>
+
+          {canModerate ? (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!window.confirm('Clear the chat for everyone?')) return;
+                  void moderate({ action: 'clear' }, 'Chat cleared.');
+                }}
+                disabled={busy !== null}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-field px-3 text-[11px] font-semibold text-base-content/60 transition-colors hover:text-base-content disabled:opacity-40"
+              >
+                <FaTrash className="h-2.5 w-2.5" />
+                Clear chat
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setComposer('announce');
+                  setComposerText('');
+                }}
+                disabled={busy !== null}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-field px-3 text-[11px] font-semibold text-base-content/60 transition-colors hover:text-base-content disabled:opacity-40"
+              >
+                <FaBell className="h-2.5 w-2.5" />
+                Announce
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void moderate({ action: 'clip' }, 'Clip created:')
+                }
+                disabled={busy !== null || !live}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-field px-3 text-[11px] font-semibold text-base-content/60 transition-colors hover:text-base-content disabled:opacity-40"
+              >
+                <FaVideo className="h-2.5 w-2.5" />
+                Clip
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void moderate(
+                    { action: 'marker', description: 'Highlight' },
+                    'Stream marker added.',
+                  )
+                }
+                disabled={busy !== null || !live}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-field px-3 text-[11px] font-semibold text-base-content/60 transition-colors hover:text-base-content disabled:opacity-40"
+              >
+                <FaTag className="h-2.5 w-2.5" />
+                Marker
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setComposer('title');
+                  setComposerText(liveInfo?.title ?? '');
+                }}
+                disabled={busy !== null}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-field px-3 text-[11px] font-semibold text-base-content/60 transition-colors hover:text-base-content disabled:opacity-40"
+              >
+                <FaTag className="h-2.5 w-2.5" />
+                Set title
+              </button>
+            </div>
+          ) : null}
+
+          {composer ? (
+            <form
+              onSubmit={(event) => void runComposer(event)}
+              className="mt-3 flex flex-wrap items-center gap-2 rounded-[16px] bg-field p-2"
+            >
+              <input
+                value={composerText}
+                onChange={(event) => setComposerText(event.target.value)}
+                maxLength={composer === 'title' ? 140 : 500}
+                placeholder={
+                  composer === 'title'
+                    ? 'New stream title'
+                    : 'Announcement to highlight in chat'
+                }
+                className="h-9 min-w-0 flex-1 rounded-full bg-panel px-3.5 text-sm text-base-content placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
+              />
+              <button
+                type="submit"
+                disabled={!composerText.trim() || busy !== null}
+                className="h-9 rounded-full bg-primary px-4 text-xs font-semibold text-primary-content disabled:opacity-50"
+              >
+                {composer === 'title' ? 'Save title' : 'Send'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setComposer(null)}
+                className="h-9 rounded-full px-3 text-xs font-medium text-base-content/50 hover:text-base-content"
+              >
+                Cancel
+              </button>
+            </form>
+          ) : null}
+
+          {chatOpen ? (
+            <>
+              <div
+                ref={chatListRef}
+                onScroll={(event) => {
+                  const box = event.currentTarget;
+                  atBottomRef.current =
+                    box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+                }}
+                className="mt-3 h-[min(52vh,460px)] overflow-y-auto overscroll-contain rounded-[16px] bg-field p-3"
+              >
+                {!chatConnected ? (
+                  <p className="rounded-[12px] bg-panel px-3 py-2 text-[11px] leading-relaxed text-base-content/50">
+                    {chatProblem ||
+                      'Chat connects through Twitch. Reconnect Twitch in the admin console so the site is granted chat and moderation permissions.'}
+                  </p>
+                ) : null}
+
+                {chat.length === 0 ? (
+                  <p className="px-1 py-6 text-center text-xs text-base-content/40">
+                    {chatConnected
+                      ? 'No messages yet. Say hello below.'
+                      : 'Messages appear here once chat connects.'}
+                  </p>
+                ) : (
+                  <ul className="grid gap-1.5">
+                    {chat.map((message) => (
+                      <li
+                        key={`${message.id}-${message.seq}`}
+                        className="group flex items-start gap-2 rounded-[10px] px-1.5 py-1 hover:bg-row"
+                      >
+                        <div className="min-w-0 flex-1 text-[13px] leading-snug">
+                          <span className="mr-1.5 inline-flex translate-y-[1px] items-center gap-1">
+                            {message.broadcaster ? (
+                              <span className="rounded-full bg-primary-soft px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-primary">
+                                Host
+                              </span>
+                            ) : message.mod ? (
+                              <span className="rounded-full bg-success-soft px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-success">
+                                Mod
+                              </span>
+                            ) : message.sub ? (
+                              <span className="rounded-full bg-field px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-base-content/45">
+                                Sub
+                              </span>
+                            ) : null}
+                          </span>
+                          <span
+                            className="font-semibold"
+                            style={
+                              message.color
+                                ? { color: message.color }
+                                : undefined
+                            }
+                          >
+                            {message.name || message.user}
+                          </span>
+                          <span className="text-base-content/40">: </span>
+                          <span className="break-words text-base-content/80">
+                            {message.text}
+                          </span>
+                        </div>
+
+                        {canModerate ? (
+                          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                            <button
+                              type="button"
+                              title={`Delete the message from ${message.name}`}
+                              aria-label={`Delete the message from ${message.name}`}
+                              disabled={busy !== null}
+                              onClick={() => void deleteMessage(message)}
+                              className="grid h-6 w-6 place-items-center rounded-full text-base-content/40 hover:bg-tint hover:text-error disabled:opacity-40"
+                            >
+                              <FaTrash className="h-2.5 w-2.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title={`Time out ${message.name} for 10 minutes`}
+                              aria-label={`Time out ${message.name} for 10 minutes`}
+                              disabled={busy !== null}
+                              onClick={() => void timeoutUser(message)}
+                              className="grid h-6 w-6 place-items-center rounded-full text-base-content/40 hover:bg-tint hover:text-base-content disabled:opacity-40"
+                            >
+                              <FaClock className="h-2.5 w-2.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title={`Ban ${message.name}`}
+                              aria-label={`Ban ${message.name}`}
+                              disabled={busy !== null}
+                              onClick={() => void banUser(message)}
+                              className="grid h-6 w-6 place-items-center rounded-full text-base-content/40 hover:bg-tint hover:text-error disabled:opacity-40"
+                            >
+                              <FaBan className="h-2.5 w-2.5" />
+                            </button>
+                          </div>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <form
+                onSubmit={(event) => void sendChat(event)}
+                className="mt-2 flex items-end gap-2"
+              >
+                <label className="min-w-0 flex-1">
+                  <span className="sr-only">Chat message</span>
+                  <input
+                    value={chatDraft}
+                    onChange={(event) => setChatDraft(event.target.value)}
+                    maxLength={CHAT_LIMIT}
+                    placeholder={
+                      chatConnected ? 'Send a message' : 'Chat is not connected'
+                    }
+                    disabled={!chatConnected}
+                    className="w-full rounded-[14px] border-0 bg-field px-3.5 py-2.5 text-sm text-base-content placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary disabled:opacity-50"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={
+                    !chatConnected || !chatDraft.trim() || busy === 'chat'
+                  }
+                  className="h-10 shrink-0 rounded-full bg-primary px-4 text-xs font-semibold text-primary-content disabled:opacity-40"
+                >
+                  Send
+                </button>
+                <span className="hidden shrink-0 pb-3 text-[10px] tabular-nums text-base-content/30 sm:inline">
+                  {chatDraft.length}/{CHAT_LIMIT}
+                </span>
+              </form>
+            </>
+          ) : null}
+        </section>
+
+        {/* Quick actions and the stream key. */}
+        <div className="grid content-start gap-6">
+          <section className="min-w-0 rounded-[var(--radius-box)] bg-panel p-4 sm:p-5">
+            <h2 className="text-sm font-semibold text-base-content">Stream</h2>
+            <p className="mt-1 text-[11px] leading-relaxed text-base-content/45">
+              {liveInfo?.connected
+                ? liveInfo.live
+                  ? `${liveInfo.title || 'Untitled stream'}${
+                      liveInfo.game ? ` · ${liveInfo.game}` : ''
+                    }`
+                  : 'Twitch says the channel is offline.'
+                : 'Connect Twitch in the admin console to read the channel.'}
+            </p>
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <div className="rounded-[14px] bg-field px-3 py-2">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
+                  Viewers
+                </p>
+                <p className="text-lg font-semibold tabular-nums text-base-content">
+                  {viewers.toLocaleString('en-US')}
+                </p>
+              </div>
+              <div className="rounded-[14px] bg-field px-3 py-2">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
+                  Uptime
+                </p>
+                <p className="text-lg font-semibold tabular-nums text-base-content">
+                  {clock(elapsedMs)}
                 </p>
               </div>
             </div>
 
-            {role === 'owner' ? (
-              <div className="mt-5 grid gap-3">
-                <label className="grid gap-1.5">
-                  <span className="px-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-base-content/40">
-                    Twitch stream key
-                  </span>
-                  <input
-                    type="password"
-                    value={keyDraft}
-                    onChange={(event) => setKeyDraft(event.target.value)}
-                    placeholder={
-                      keyInfo.configured
-                        ? `Saved: ${keyInfo.hint}`
-                        : 'Paste the stream key from Twitch'
-                    }
-                    autoComplete="off"
-                    className="w-full rounded-[14px] border-0 bg-field px-3.5 py-3 text-[15px] text-base-content placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
-                  />
-                  <span className="px-1 text-[11px] leading-relaxed text-base-content/40">
-                    Twitch dashboard, Settings → Stream. It stays on the server
-                    and never reaches this page.
-                  </span>
-                </label>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void sendTest()}
+                disabled={busy !== null}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-field px-3 text-[11px] font-semibold text-base-content/65 transition-colors hover:text-base-content disabled:opacity-40"
+              >
+                <FaBell className="h-2.5 w-2.5" />
+                Test alert
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void copy(
+                    `${window.location.origin}/overlay/alerts`,
+                    'overlay',
+                  )
+                }
+                disabled={busy !== null}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-field px-3 text-[11px] font-semibold text-base-content/65 transition-colors hover:text-base-content disabled:opacity-40"
+              >
+                {copied === 'overlay' ? (
+                  <FaCheck className="h-2.5 w-2.5 text-success" />
+                ) : (
+                  <FaClipboard className="h-2.5 w-2.5" />
+                )}
+                Copy overlay link
+              </button>
+            </div>
+          </section>
+
+          {role === 'owner' ? (
+            <section className="min-w-0 rounded-[var(--radius-box)] bg-panel p-4 sm:p-5">
+              <div className="flex items-center gap-2">
+                <FaKey className="h-3.5 w-3.5 text-primary" />
+                <h2 className="text-sm font-semibold text-base-content">
+                  Stream key
+                </h2>
+              </div>
+              <div className="mt-3 grid gap-2">
+                <input
+                  type="password"
+                  value={keyDraft}
+                  onChange={(event) => setKeyDraft(event.target.value)}
+                  placeholder={
+                    keyInfo.configured
+                      ? `Saved: ${keyInfo.hint}`
+                      : 'Paste the stream key from Twitch'
+                  }
+                  autoComplete="off"
+                  className="w-full rounded-[14px] border-0 bg-field px-3.5 py-2.5 text-sm text-base-content placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
+                />
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => void saveKey()}
                     disabled={!keyDraft.trim() || busy !== null}
-                    className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-content disabled:opacity-50"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-content disabled:opacity-50"
                   >
-                    <FaKey className="h-3.5 w-3.5" />
+                    <FaKey className="h-2.5 w-2.5" />
                     {busy === 'key' ? 'Saving…' : 'Save key'}
                   </button>
                   {keyInfo.configured ? (
@@ -889,126 +1757,23 @@ const StudioPage = () => {
                       type="button"
                       onClick={() => void removeKey()}
                       disabled={busy !== null}
-                      className="inline-flex h-10 items-center rounded-full bg-field px-4 text-sm font-medium text-base-content/60 transition-colors hover:text-base-content disabled:opacity-50"
+                      className="inline-flex h-9 items-center rounded-full bg-field px-3.5 text-xs font-medium text-base-content/60 transition-colors hover:text-base-content disabled:opacity-50"
                     >
                       Remove
                     </button>
                   ) : null}
                 </div>
+                <p className="text-[11px] leading-relaxed text-base-content/40">
+                  Twitch dashboard, Settings → Stream. It stays on the server
+                  and never reaches this page.
+                </p>
               </div>
-            ) : null}
+            </section>
+          ) : null}
+        </div>
+      </div>
 
-            <div className="mt-5 grid gap-2">
-              <div className="flex rounded-full bg-field p-1">
-                {(
-                  [
-                    { id: 'screen', label: 'Screen', icon: FaDesktop },
-                    { id: 'camera', label: 'Camera', icon: FaVideo },
-                  ] as const
-                ).map((option) => {
-                  const Icon = option.icon;
-                  const active = source === option.id;
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      aria-pressed={active}
-                      disabled={
-                        live ||
-                        busy !== null ||
-                        (option.id === 'screen'
-                          ? !canShareScreen
-                          : !canUseCamera)
-                      }
-                      onClick={() => setSource(option.id)}
-                      className={`flex h-9 flex-1 items-center justify-center gap-2 rounded-full text-xs font-semibold transition-colors disabled:opacity-50 ${
-                        active
-                          ? 'bg-primary text-primary-content'
-                          : 'text-base-content/60 hover:text-base-content'
-                      }`}
-                    >
-                      <Icon className="h-3 w-3" />
-                      {option.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {source === 'screen' && !canShareScreen ? (
-                <p className="text-[11px] leading-relaxed text-base-content/40">
-                  {embedded
-                    ? 'Screen capture is blocked inside an embedded preview. Open the studio in its own browser tab, or use the camera.'
-                    : 'This browser does not offer screen sharing. Use the camera, or open the studio in Chrome, Edge or Firefox.'}
-                </p>
-              ) : null}
-              {source === 'camera' && !canUseCamera ? (
-                <p className="text-[11px] leading-relaxed text-base-content/40">
-                  This browser does not offer a camera here. Open the studio in
-                  its own browser tab over HTTPS.
-                </p>
-              ) : null}
-
-              <video
-                ref={previewRef}
-                muted
-                autoPlay
-                playsInline
-                className={`aspect-video w-full rounded-[var(--radius-box)] bg-black object-contain ${
-                  media ? '' : 'hidden'
-                }`}
-              />
-
-              {!media ? (
-                <button
-                  type="button"
-                  onClick={() => void capture()}
-                  disabled={busy !== null || live}
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-field px-5 text-sm font-semibold text-base-content/70 transition-colors hover:text-base-content disabled:opacity-50"
-                >
-                  <FaDesktop className="h-4 w-4" />
-                  {busy === 'capture' ? 'Opening…' : 'Choose a source'}
-                </button>
-              ) : null}
-
-              {live ? (
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="text-2xl font-bold tabular-nums text-base-content">
-                    {clock(elapsedMs)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void stopStream()}
-                    className="inline-flex h-11 items-center gap-2 rounded-full bg-error px-5 text-sm font-semibold text-error-content"
-                  >
-                    <FaStop className="h-3.5 w-3.5" />
-                    Stop stream
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void goLive()}
-                  disabled={
-                    !media ||
-                    busy !== null ||
-                    (role === 'owner' && !keyInfo.configured)
-                  }
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-content disabled:opacity-50"
-                >
-                  <FaPlay className="h-3.5 w-3.5" />
-                  {busy === 'live' ? 'Going live…' : 'Go live'}
-                </button>
-              )}
-
-              {role === 'owner' && !keyInfo.configured ? (
-                <p className="text-[11px] leading-relaxed text-base-content/40">
-                  Save your Twitch stream key to turn on the Go live button.
-                </p>
-              ) : null}
-            </div>
-          </section>
-        ) : null}
-
+      <div className="grid gap-6 lg:grid-cols-2">
         <section className="min-w-0 rounded-[var(--radius-box)] bg-panel p-6 sm:p-8">
           <div className="flex items-center gap-3">
             <span className="grid h-10 w-10 place-items-center rounded-[var(--radius-field)] bg-primary-soft text-primary">
@@ -1054,154 +1819,146 @@ const StudioPage = () => {
               onCopy={(text, key) => void copy(text, key)}
             />
           </div>
-
-          <button
-            type="button"
-            onClick={() => void sendTest()}
-            disabled={busy !== null}
-            className="mt-4 inline-flex h-10 items-center gap-2 rounded-full bg-field px-4 text-sm font-medium text-base-content/70 transition-colors hover:text-base-content disabled:opacity-50"
-          >
-            <FaBell className="h-3.5 w-3.5" />
-            {busy === 'alert' ? 'Sending…' : 'Send test alert'}
-          </button>
         </section>
-      </div>
 
-      {role === 'owner' ? (
-        <section className="rounded-[var(--radius-box)] bg-panel p-6 sm:p-8">
-          <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 place-items-center rounded-[var(--radius-field)] bg-primary-soft text-primary">
-              <FaUserFriends className="h-4 w-4" />
-            </span>
-            <div>
-              <h2 className="text-lg font-semibold text-base-content">
-                Collaborators
-              </h2>
-              <p className="text-xs text-base-content/50">
-                Invite links let someone help without an account.
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            <label className="grid gap-1.5">
-              <span className="px-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-base-content/40">
-                Role
+        {role === 'owner' ? (
+          <section className="min-w-0 rounded-[var(--radius-box)] bg-panel p-6 sm:p-8">
+            <div className="flex items-center gap-3">
+              <span className="grid h-10 w-10 place-items-center rounded-[var(--radius-field)] bg-primary-soft text-primary">
+                <FaUserFriends className="h-4 w-4" />
               </span>
-              <select
-                value={inviteRole}
-                onChange={(event) =>
-                  setInviteRole(event.target.value as InviteRole)
-                }
-                className="h-11 rounded-[14px] border-0 bg-field px-3.5 text-[15px] text-base-content focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
-              >
-                <option value="producer">
-                  Producer: start and stop, switch scenes
-                </option>
-                <option value="overlay">
-                  Overlay crew: switch scenes and send alerts
-                </option>
-              </select>
-            </label>
-
-            <label className="grid gap-1.5">
-              <span className="px-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-base-content/40">
-                Name (optional)
-              </span>
-              <input
-                value={inviteLabel}
-                onChange={(event) => setInviteLabel(event.target.value)}
-                placeholder="Who is this for?"
-                maxLength={40}
-                className="h-11 rounded-[14px] border-0 bg-field px-3.5 text-[15px] text-base-content placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
-              />
-            </label>
-
-            <label className="grid gap-1.5">
-              <span className="px-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-base-content/40">
-                Expires in hours
-              </span>
-              <input
-                value={inviteHours}
-                onChange={(event) => setInviteHours(event.target.value)}
-                inputMode="numeric"
-                className="h-11 rounded-[14px] border-0 bg-field px-3.5 text-[15px] text-base-content focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
-              />
-            </label>
-
-            <div className="flex items-end">
-              <button
-                type="button"
-                onClick={() => void createInvite()}
-                disabled={busy !== null}
-                className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-content disabled:opacity-50"
-              >
-                <FaUserFriends className="h-3.5 w-3.5" />
-                {busy === 'invite' ? 'Creating…' : 'Create invite'}
-              </button>
+              <div>
+                <h2 className="text-lg font-semibold text-base-content">
+                  Collaborators
+                </h2>
+                <p className="text-xs text-base-content/50">
+                  Invite links let someone help without an account.
+                </p>
+              </div>
             </div>
-          </div>
 
-          {inviteUrl ? (
-            <div className="mt-4 flex min-w-0 items-center gap-3 rounded-[18px] bg-field p-3">
-              <p className="min-w-0 flex-1 truncate text-xs text-base-content/60">
-                {inviteUrl}
-              </p>
-              <button
-                type="button"
-                aria-label="Copy the invite link"
-                title="Copy the invite link"
-                onClick={() => void copy(inviteUrl, 'invite')}
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-base-content/50 transition-colors hover:bg-tint hover:text-base-content"
-              >
-                {copied === 'invite' ? (
-                  <FaCheck className="h-3.5 w-3.5 text-success" />
-                ) : (
-                  <FaClipboard className="h-3.5 w-3.5" />
-                )}
-              </button>
-            </div>
-          ) : null}
-
-          <p className="mt-3 text-[11px] leading-relaxed text-base-content/40">
-            The link works once and expires on its own. Revoke it and it stops
-            working at once.
-            <br />
-            An invite opens this studio only. It never grants the admin console
-            or the stream key.
-          </p>
-
-          {invites.length > 0 ? (
-            <ul className="mt-4 grid gap-2">
-              {invites.map((invite) => (
-                <li
-                  key={invite.id}
-                  className="flex flex-wrap items-center gap-3 rounded-[18px] bg-field p-3"
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              <label className="grid gap-1.5">
+                <span className="px-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-base-content/40">
+                  Role
+                </span>
+                <select
+                  value={inviteRole}
+                  onChange={(event) =>
+                    setInviteRole(event.target.value as InviteRole)
+                  }
+                  className="h-11 rounded-[14px] border-0 bg-field px-3.5 text-[15px] text-base-content focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
                 >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-base-content">
-                      {invite.label || 'Unnamed'} · {ROLE_LABELS[invite.role]}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-base-content/45">
-                      {inviteDetail(invite)}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void revokeInvite(invite.id)}
-                    disabled={busy !== null}
-                    className="inline-flex h-8 items-center rounded-full bg-row px-3 text-xs font-medium text-base-content/60 transition-colors hover:text-base-content disabled:opacity-50"
+                  <option value="producer">
+                    Producer: start and stop, switch scenes
+                  </option>
+                  <option value="overlay">
+                    Overlay crew: switch scenes and send alerts
+                  </option>
+                </select>
+              </label>
+
+              <label className="grid gap-1.5">
+                <span className="px-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-base-content/40">
+                  Name (optional)
+                </span>
+                <input
+                  value={inviteLabel}
+                  onChange={(event) => setInviteLabel(event.target.value)}
+                  placeholder="Who is this for?"
+                  maxLength={40}
+                  className="h-11 rounded-[14px] border-0 bg-field px-3.5 text-[15px] text-base-content placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
+                />
+              </label>
+
+              <label className="grid gap-1.5">
+                <span className="px-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-base-content/40">
+                  Expires in hours
+                </span>
+                <input
+                  value={inviteHours}
+                  onChange={(event) => setInviteHours(event.target.value)}
+                  inputMode="numeric"
+                  className="h-11 rounded-[14px] border-0 bg-field px-3.5 text-[15px] text-base-content focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
+                />
+              </label>
+
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  onClick={() => void createInvite()}
+                  disabled={busy !== null}
+                  className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-content disabled:opacity-50"
+                >
+                  <FaUserFriends className="h-3.5 w-3.5" />
+                  {busy === 'invite' ? 'Creating…' : 'Create invite'}
+                </button>
+              </div>
+            </div>
+
+            {inviteUrl ? (
+              <div className="mt-4 flex min-w-0 items-center gap-3 rounded-[18px] bg-field p-3">
+                <p className="min-w-0 flex-1 truncate text-xs text-base-content/60">
+                  {inviteUrl}
+                </p>
+                <button
+                  type="button"
+                  aria-label="Copy the invite link"
+                  title="Copy the invite link"
+                  onClick={() => void copy(inviteUrl, 'invite')}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-base-content/50 transition-colors hover:bg-tint hover:text-base-content"
+                >
+                  {copied === 'invite' ? (
+                    <FaCheck className="h-3.5 w-3.5 text-success" />
+                  ) : (
+                    <FaClipboard className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
+            ) : null}
+
+            <p className="mt-3 text-[11px] leading-relaxed text-base-content/40">
+              The link works once and expires on its own. Revoke it and it stops
+              working at once.
+              <br />
+              An invite opens this studio only. It never grants the admin
+              console or the stream key.
+            </p>
+
+            {invites.length > 0 ? (
+              <ul className="mt-4 grid gap-2">
+                {invites.map((invite) => (
+                  <li
+                    key={invite.id}
+                    className="flex flex-wrap items-center gap-3 rounded-[18px] bg-field p-3"
                   >
-                    Revoke
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-4 text-sm text-base-content/45">No invites yet.</p>
-          )}
-        </section>
-      ) : null}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-base-content">
+                        {invite.label || 'Unnamed'} · {ROLE_LABELS[invite.role]}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-base-content/45">
+                        {inviteDetail(invite)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void revokeInvite(invite.id)}
+                      disabled={busy !== null}
+                      className="inline-flex h-8 items-center rounded-full bg-row px-3 text-xs font-medium text-base-content/60 transition-colors hover:text-base-content disabled:opacity-50"
+                    >
+                      Revoke
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-4 text-sm text-base-content/45">
+                No invites yet.
+              </p>
+            )}
+          </section>
+        ) : null}
+      </div>
 
       <Toasts items={toasts} onDismiss={dismissToast} />
     </motion.div>

@@ -282,6 +282,19 @@ const GitProfile = ({ config }: { config: Config }) => {
   // The design history fills the window and keeps the site chrome out of it.
   if (pageRoute === 'evolve') return <EvolutionPage />;
 
+  // On the stream subdomain the studio is the whole site: no portfolio nav,
+  // no footer, just the control room.
+  if (streamHost && pageRoute === 'stream') {
+    return (
+      <div className="fade-in min-h-dvh px-4 pb-10 pt-6 lg:px-10 lg:pt-10">
+        <SiteBackground />
+        <div className="relative z-10">
+          <StudioPage />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="fade-in min-h-dvh">
       <SiteBackground />
