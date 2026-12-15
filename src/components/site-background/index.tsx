@@ -79,8 +79,15 @@ const MorphShape = ({
   );
 };
 
-const SiteBackground = () => (
-  <div className="site-bg" aria-hidden="true">
+/**
+ * `absolute` pins the shapes to a sized parent instead of the window. The
+ * studio preview is a fixed 1920 x 1080 stage, so the shapes must follow it.
+ */
+const SiteBackground = ({ absolute = false }: { absolute?: boolean }) => (
+  <div
+    className={absolute ? 'site-bg site-bg-absolute' : 'site-bg'}
+    aria-hidden="true"
+  >
     <MorphShape shapes={SHAPE_CYCLE} className="site-bg-blob site-bg-blob-a" />
     <MorphShape
       shapes={[...SHAPE_CYCLE].reverse()}

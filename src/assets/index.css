@@ -858,6 +858,11 @@ body.overlay-page {
   background-color: var(--color-base-100);
 }
 
+/* Inside a sized stage (the studio preview) the shapes follow the stage. */
+.site-bg-absolute {
+  position: absolute;
+}
+
 .site-bg-blob {
   position: absolute;
   display: block;

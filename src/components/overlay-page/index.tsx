@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { softSpring, spring } from '../../utils/motion';
+import SiteBackground from '../site-background';
 
 /**
  * The stream overlays: the alert box, the donation goal, the subathon clock,
@@ -306,6 +307,48 @@ export const SubathonClock = ({ state }: { state: TwitchState | null }) => {
 };
 
 /**
+ * The full-frame cover the viewers see between scenes. It fills the whole
+ * 1920 x 1080 frame with the site background, so the stream keeps the site's
+ * look instead of showing a small panel over the desktop.
+ */
+const ScreenShell = ({
+  eyebrow,
+  title,
+  message,
+  footer,
+  children,
+}: {
+  eyebrow: string;
+  title: string;
+  message?: string;
+  footer?: string;
+  children?: ReactNode;
+}) => (
+  <div className="absolute inset-0 overflow-hidden bg-base-100">
+    <SiteBackground absolute />
+    <div className="relative z-10 flex h-full flex-col items-center justify-center px-24 text-center">
+      <span className="rounded-full bg-primary-soft px-5 py-2 text-[15px] font-semibold uppercase tracking-[0.22em] text-primary">
+        {eyebrow}
+      </span>
+      <p className="mt-10 max-w-[1400px] text-[96px] font-bold leading-[1.05] tracking-[-0.03em] text-base-content">
+        {title}
+      </p>
+      {message ? (
+        <p className="mt-8 max-w-[1100px] text-[32px] leading-relaxed text-base-content/65">
+          {message}
+        </p>
+      ) : null}
+      {children}
+      {footer ? (
+        <p className="absolute bottom-16 text-[20px] font-medium text-base-content/40">
+          {footer}
+        </p>
+      ) : null}
+    </div>
+  </div>
+);
+
+/**
  * The starting soon screen: the title, the note and the time left until the
  * start time the owner set. Without a start time it shows the title alone.
  */
@@ -332,24 +375,18 @@ export const StartingScreen = ({ state }: { state: TwitchState | null }) => {
   const screen = state?.screens?.starting;
 
   return (
-    <div className="w-[min(900px,92%)] rounded-[var(--radius-box)] bg-panel p-12 text-center">
-      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
-        Stream
-      </p>
-      <p className="mt-3 text-5xl font-bold leading-tight tracking-[-0.02em] text-base-content">
-        {screen?.title || 'Starting soon'}
-      </p>
-      {screen?.message ? (
-        <p className="mt-4 text-xl leading-relaxed text-base-content/70">
-          {screen.message}
-        </p>
-      ) : null}
+    <ScreenShell
+      eyebrow="Stream"
+      title={screen?.title || 'Starting soon'}
+      message={screen?.message}
+      footer={state?.channel ? `twitch.tv/${state.channel}` : undefined}
+    >
       {left !== null ? (
-        <p className="mt-8 text-4xl font-semibold tabular-nums text-base-content">
+        <p className="mt-12 text-[56px] font-semibold tabular-nums text-base-content">
           {left > 0 ? `Starts in ${clock(left)}` : 'Starting now'}
         </p>
       ) : null}
-    </div>
+    </ScreenShell>
   );
 };
 
@@ -358,19 +395,12 @@ export const BrbScreen = ({ state }: { state: TwitchState | null }) => {
   const screen = state?.screens?.brb;
 
   return (
-    <div className="w-[min(900px,92%)] rounded-[var(--radius-box)] bg-panel p-12 text-center">
-      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
-        Break
-      </p>
-      <p className="mt-3 text-5xl font-bold leading-tight tracking-[-0.02em] text-base-content">
-        {screen?.title || 'Back in a moment'}
-      </p>
-      {screen?.message ? (
-        <p className="mt-4 text-xl leading-relaxed text-base-content/70">
-          {screen.message}
-        </p>
-      ) : null}
-    </div>
+    <ScreenShell
+      eyebrow="Break"
+      title={screen?.title || 'Back in a moment'}
+      message={screen?.message}
+      footer={state?.channel ? `twitch.tv/${state.channel}` : undefined}
+    />
   );
 };
 

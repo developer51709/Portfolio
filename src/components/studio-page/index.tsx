@@ -732,6 +732,9 @@ const StudioPage = () => {
       audioTrackRef.current = next.getAudioTracks()[0] ?? null;
       setMedia(next);
       setCapturedSource(source);
+      if (micLocked && audioTrackRef.current) {
+        audioTrackRef.current.enabled = false;
+      }
       setMicOn(Boolean(audioTrackRef.current?.enabled ?? true));
       setCameraOn(source === 'camera');
 
@@ -751,7 +754,26 @@ const StudioPage = () => {
     }
   };
 
+  /**
+   * The starting soon and break screens carry no live audio, so the mic stays
+   * muted while either one is on screen. A new capture is muted the same way.
+   */
+  const micLocked = state?.scene === 'starting' || state?.scene === 'brb';
+
+  useEffect(() => {
+    if (!micLocked) return;
+    const track = audioTrackRef.current;
+    if (track) track.enabled = false;
+    setMicOn(false);
+  }, [micLocked]);
+
   const toggleMic = (): void => {
+    if (micLocked) {
+      setError(
+        'The microphone stays muted on the starting soon and break screens.',
+      );
+      return;
+    }
     const track = audioTrackRef.current;
     if (!track) {
       setError('This capture has no microphone to mute.');
@@ -1230,7 +1252,7 @@ const StudioPage = () => {
               })}
             </div>
             <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-base-content/40">
-              {micOn ? 'Mic on' : 'Muted'} ·{' '}
+              {micOn && !micLocked ? 'Mic on' : 'Muted'} ·{' '}
               {cameraInStream
                 ? cameraOn
                   ? 'Camera on'
@@ -1243,21 +1265,23 @@ const StudioPage = () => {
 
           <div className="flex flex-wrap items-center gap-2">
             <Control
-              label={micOn ? 'Mic on' : 'Muted'}
+              label={micOn && !micLocked ? 'Mic on' : 'Muted'}
               icon={
-                micOn ? (
+                micOn && !micLocked ? (
                   <FaMicrophone className="h-3.5 w-3.5" />
                 ) : (
                   <FaMicrophoneSlash className="h-3.5 w-3.5" />
                 )
               }
-              active={micOn}
-              disabled={!hasMicrophone}
+              active={micOn && !micLocked}
+              disabled={!hasMicrophone || micLocked}
               onClick={toggleMic}
               title={
-                hasMicrophone
-                  ? 'Mute or unmute the microphone without stopping the stream'
-                  : 'This capture has no microphone'
+                micLocked
+                  ? 'The microphone stays muted on the starting soon and break screens'
+                  : hasMicrophone
+                    ? 'Mute or unmute the microphone without stopping the stream'
+                    : 'This capture has no microphone'
               }
             />
             <Control

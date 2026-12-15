@@ -203,9 +203,10 @@ page.
 Once `STREAM_ORIGIN` is set, `/stream` on every other host redirects to the
 subdomain, so the studio has one address. Invite links point there too.
 
-The studio is the control room: a preview of the captured source at the top, the
-scene buttons on it, mic mute, camera on/off (the camera stops and restarts
-while the broadcast keeps running), viewer count and uptime, a live chat panel
+The studio is the control room: a preview of the captured source at the top,
+the scene buttons under it, mic mute, camera on/off (the camera stops and
+restarts while the broadcast keeps running), viewer count and uptime, a live
+chat panel
 with delete, timeout and ban, plus quick actions: clear chat, announce, create
 a clip, add a stream marker and change the stream title. Chat and those actions
 use Twitch's API with the owner's token, so reconnect Twitch in the admin
@@ -217,6 +218,9 @@ OBS is then optional for the broadcast: pick a screen or camera in the studio
 and press **Go live**. Keep OBS open only for camera and scene composition, and
 add `/overlay/scene` as a browser source — that one source follows the scene
 buttons in the studio, so a phone can switch to the starting or break screen.
+Both cover screens fill the whole frame with the site background, and the
+studio keeps the microphone muted while either one is on screen. The preview
+shows the same picture the viewers get, overlays included.
 
 Publishing needs HTTPS (or `localhost`), about 6 Mbit/s of upload for 1080p, and
 a browser that offers H.264. If Twitch refuses the connection, the studio shows
