@@ -404,9 +404,21 @@ export const BrbScreen = ({ state }: { state: TwitchState | null }) => {
   );
 };
 
-/** The scene the studio chose: one browser source draws the right screen. */
-function useScene(): Scene | null {
-  const [scene, setScene] = useState<Scene | null>(null);
+/** The overlays the studio can switch off, one by one. */
+type OverlayId = 'alerts' | 'goal' | 'subathon' | 'starting' | 'brb';
+type OverlayFlags = Partial<Record<OverlayId, boolean>>;
+
+interface SceneSnapshot {
+  scene: Scene | null;
+  overlays: OverlayFlags;
+}
+
+/** The scene and the switches the studio chose; one poll serves both. */
+function useSceneState(): SceneSnapshot {
+  const [snapshot, setSnapshot] = useState<SceneSnapshot>({
+    scene: null,
+    overlays: {},
+  });
 
   useEffect(() => {
     let alive = true;
@@ -417,17 +429,22 @@ function useScene(): Scene | null {
           cache: 'no-store',
         });
         if (!response.ok) return;
-        const data = (await response.json()) as { scene?: string };
+        const data = (await response.json()) as {
+          scene?: string;
+          overlays?: OverlayFlags;
+        };
         if (!alive) return;
-        if (
-          data.scene === 'starting' ||
-          data.scene === 'live' ||
-          data.scene === 'brb'
-        ) {
-          setScene(data.scene);
-        }
+        setSnapshot((current) => ({
+          scene:
+            data.scene === 'starting' ||
+            data.scene === 'live' ||
+            data.scene === 'brb'
+              ? data.scene
+              : current.scene,
+          overlays: data.overlays ?? current.overlays,
+        }));
       } catch {
-        // Keep the last scene; a dropped poll must not flash a cover.
+        // Keep the last snapshot; a dropped poll must not flash a cover.
       }
     };
 
@@ -439,19 +456,14 @@ function useScene(): Scene | null {
     };
   }, []);
 
-  return scene;
+  return snapshot;
 }
-
-/** One browser source for all three scenes; live means no cover at all. */
-const SceneOverlay = ({ state }: { state: TwitchState | null }) => {
-  const scene = useScene();
-  if (scene === 'starting') return <StartingScreen state={state} />;
-  if (scene === 'brb') return <BrbScreen state={state} />;
-  return null;
-};
 
 const OverlayPage = ({ kind }: { kind: OverlayKind }) => {
   const state = useTwitchState();
+  const { scene, overlays } = useSceneState();
+  /** A switch that was never set counts as on. */
+  const on = (id: OverlayId): boolean => overlays[id] !== false;
 
   // The page must be see-through for OBS. The class removes the site fill on
   // both elements: the canvas takes its colour from the root element, so the
@@ -467,12 +479,19 @@ const OverlayPage = ({ kind }: { kind: OverlayKind }) => {
 
   return (
     <div className="pointer-events-none fixed inset-0 grid place-items-center p-8">
-      {kind === 'alerts' && <AlertBox state={state} />}
-      {kind === 'goal' && <GoalBar state={state} />}
-      {kind === 'subathon' && <SubathonClock state={state} />}
-      {kind === 'starting' && <StartingScreen state={state} />}
-      {kind === 'brb' && <BrbScreen state={state} />}
-      {kind === 'scene' && <SceneOverlay state={state} />}
+      {kind === 'alerts' && on('alerts') && <AlertBox state={state} />}
+      {kind === 'goal' && on('goal') && <GoalBar state={state} />}
+      {kind === 'subathon' && on('subathon') && <SubathonClock state={state} />}
+      {kind === 'starting' && on('starting') && (
+        <StartingScreen state={state} />
+      )}
+      {kind === 'brb' && on('brb') && <BrbScreen state={state} />}
+      {kind === 'scene' && scene === 'starting' && on('starting') ? (
+        <StartingScreen state={state} />
+      ) : null}
+      {kind === 'scene' && scene === 'brb' && on('brb') ? (
+        <BrbScreen state={state} />
+      ) : null}
     </div>
   );
 };

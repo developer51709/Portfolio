@@ -222,6 +222,11 @@ Both cover screens fill the whole frame with the site background, and the
 studio keeps the microphone muted while either one is on screen. The preview
 shows the same picture the viewers get, overlays included.
 
+The studio's **Overlays** card opens a popup that lists every overlay with a
+switch and its OBS link. A switched-off overlay draws nothing, so a source can
+stay in OBS while it is hidden. The switches live on the server, so every
+device follows them on its next poll.
+
 Publishing needs HTTPS (or `localhost`), about 6 Mbit/s of upload for 1080p, and
 a browser that offers H.264. If Twitch refuses the connection, the studio shows
 its reason; a rejected key is reported as such on the next try.

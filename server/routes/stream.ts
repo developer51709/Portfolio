@@ -51,6 +51,7 @@ import {
   INVITE_ROLES,
   keyHint,
   listInvites as readInvites,
+  OVERLAY_IDS,
   peekInvite,
   readStreamKey,
   readStreamSession,
@@ -60,10 +61,12 @@ import {
   saveStreamKey,
   SCENES,
   setStreamLive,
+  setStreamOverlay,
   setStreamScene,
   STREAM_COOKIE,
   STREAM_STATE_COOKIE,
   type InviteRole,
+  type OverlayId,
   type StreamRole,
   type StreamScene,
 } from '../stream.ts';
@@ -98,6 +101,7 @@ export interface StreamRoutes {
   putKey(context: RouteContext): Promise<Response>;
   deleteKey(context: RouteContext): Promise<Response>;
   setScene(context: RouteContext): Promise<Response>;
+  setOverlay(context: RouteContext): Promise<Response>;
   setLive(context: RouteContext): Promise<Response>;
   whipPublish(context: RouteContext): Promise<Response>;
   whipStop(context: RouteContext): Promise<Response>;
@@ -308,6 +312,25 @@ export function createStreamRoutes(
         throw new HttpError(400, 'scene must be starting, live or brb');
       }
       return noStore(await setStreamScene(config.dataDir, scene));
+    },
+
+    async setOverlay(context) {
+      requireSameOrigin(context);
+      // The overlay crew looks after what the stream draws, so every role may
+      // turn an overlay on or off.
+      await requireSignedIn(context);
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const id = String(body.id ?? '') as OverlayId;
+      if (!OVERLAY_IDS.includes(id)) {
+        throw new HttpError(
+          400,
+          'id must be alerts, goal, subathon, starting or brb',
+        );
+      }
+      if (typeof body.enabled !== 'boolean') {
+        throw new HttpError(400, 'enabled must be true or false');
+      }
+      return noStore(await setStreamOverlay(config.dataDir, id, body.enabled));
     },
 
     async setLive(context) {

@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   FaBan,
@@ -23,6 +24,7 @@ import {
   FaSignOutAlt,
   FaStop,
   FaTag,
+  FaTimes,
   FaTrash,
   FaUserFriends,
   FaVideo,
@@ -49,10 +51,14 @@ interface StreamSession {
   name: string;
 }
 
+type OverlayId = 'alerts' | 'goal' | 'subathon' | 'starting' | 'brb';
+
 interface StreamState {
   live: boolean;
   scene: Scene;
   startedAt: string | null;
+  /** Which overlays draw. A missing key means on. */
+  overlays?: Record<OverlayId, boolean>;
 }
 
 interface Invite {
@@ -112,6 +118,45 @@ const SCENE_OPTIONS: Array<{ id: Scene; label: string }> = [
   { id: 'starting', label: 'Starting soon' },
   { id: 'live', label: 'Live' },
   { id: 'brb', label: 'Be right back' },
+];
+
+/** The overlays the studio manages, with the OBS link each one uses. */
+const OVERLAY_ITEMS: Array<{
+  id: OverlayId;
+  label: string;
+  hint: string;
+  path: string;
+}> = [
+  {
+    id: 'alerts',
+    label: 'Alert box',
+    hint: 'Donations, subs, follows and cheers.',
+    path: '/overlay/alerts',
+  },
+  {
+    id: 'goal',
+    label: 'Donation goal',
+    hint: 'The bar, the amount raised and the target.',
+    path: '/overlay/goal',
+  },
+  {
+    id: 'subathon',
+    label: 'Subathon clock',
+    hint: 'The time left, counting down live.',
+    path: '/overlay/subathon',
+  },
+  {
+    id: 'starting',
+    label: 'Starting soon screen',
+    hint: 'The cover before the show starts.',
+    path: '/overlay/starting',
+  },
+  {
+    id: 'brb',
+    label: 'Break screen',
+    hint: 'The cover for a break.',
+    path: '/overlay/brb',
+  },
 ];
 
 const CHAT_POLL_MS = 2_500;
@@ -261,6 +306,7 @@ const StudioPage = () => {
   const [busy, setBusy] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [overlaysOpen, setOverlaysOpen] = useState(false);
 
   const [keyDraft, setKeyDraft] = useState('');
   const [keyInfo, setKeyInfo] = useState<KeyInfo>({
@@ -635,6 +681,27 @@ const StudioPage = () => {
     return () => window.removeEventListener('pagehide', onHide);
   }, [stopStream]);
 
+  /** Turn one overlay on or off; the OBS source follows on its next poll. */
+  const toggleOverlay = async (
+    id: OverlayId,
+    enabled: boolean,
+  ): Promise<void> => {
+    setBusy(`overlay:${id}`);
+    setError(null);
+    try {
+      const next = await request<StreamState>('/api/stream/overlays', {
+        method: 'POST',
+        body: JSON.stringify({ id, enabled }),
+      });
+      setState(next);
+      setNotice(`${enabled ? 'Turned on' : 'Turned off'} the ${id} overlay.`);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const chooseScene = async (scene: Scene): Promise<void> => {
     setBusy(`scene:${scene}`);
     setError(null);
@@ -766,6 +833,16 @@ const StudioPage = () => {
     if (track) track.enabled = false;
     setMicOn(false);
   }, [micLocked]);
+
+  // Escape closes the overlay settings, like any other popup on the site.
+  useEffect(() => {
+    if (!overlaysOpen) return;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setOverlaysOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [overlaysOpen]);
 
   const toggleMic = (): void => {
     if (micLocked) {
@@ -1205,24 +1282,34 @@ const StudioPage = () => {
 
             {/* What viewers see: the scene screen, or the live overlays. */}
             {state?.scene === 'starting' ? (
-              <div className="absolute inset-0 grid place-items-center">
-                <StartingScreen state={overlayState} />
-              </div>
+              state?.overlays?.starting !== false ? (
+                <div className="absolute inset-0 grid place-items-center">
+                  <StartingScreen state={overlayState} />
+                </div>
+              ) : null
             ) : state?.scene === 'brb' ? (
-              <div className="absolute inset-0 grid place-items-center">
-                <BrbScreen state={overlayState} />
-              </div>
+              state?.overlays?.brb !== false ? (
+                <div className="absolute inset-0 grid place-items-center">
+                  <BrbScreen state={overlayState} />
+                </div>
+              ) : null
             ) : (
               <>
-                <div className="absolute inset-x-0 bottom-10 flex justify-center">
-                  <GoalBar state={overlayState} />
-                </div>
-                <div className="absolute right-8 top-8">
-                  <SubathonClock state={overlayState} />
-                </div>
-                <div className="absolute inset-0 grid place-items-center">
-                  <AlertBox state={overlayState} />
-                </div>
+                {state?.overlays?.goal !== false ? (
+                  <div className="absolute inset-x-0 bottom-10 flex justify-center">
+                    <GoalBar state={overlayState} />
+                  </div>
+                ) : null}
+                {state?.overlays?.subathon !== false ? (
+                  <div className="absolute right-8 top-8">
+                    <SubathonClock state={overlayState} />
+                  </div>
+                ) : null}
+                {state?.overlays?.alerts !== false ? (
+                  <div className="absolute inset-0 grid place-items-center">
+                    <AlertBox state={overlayState} />
+                  </div>
+                ) : null}
               </>
             )}
           </div>
@@ -1743,6 +1830,32 @@ const StudioPage = () => {
             </div>
           </section>
 
+          <section className="min-w-0 rounded-[var(--radius-box)] bg-panel p-4 sm:p-5">
+            <div className="flex items-center gap-2">
+              <FaBell className="h-3.5 w-3.5 text-primary" />
+              <h2 className="text-sm font-semibold text-base-content">
+                Overlays
+              </h2>
+            </div>
+            <p className="mt-1 text-[11px] leading-relaxed text-base-content/45">
+              {
+                OVERLAY_ITEMS.filter(
+                  (item) => state?.overlays?.[item.id] !== false,
+                ).length
+              }{' '}
+              of {OVERLAY_ITEMS.length} on. Turn each one on or off, and copy
+              its OBS link.
+            </p>
+            <button
+              type="button"
+              onClick={() => setOverlaysOpen(true)}
+              className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-full bg-field px-3 text-[11px] font-semibold text-base-content/65 transition-colors hover:text-base-content"
+            >
+              <FaClipboard className="h-2.5 w-2.5" />
+              Manage overlays
+            </button>
+          </section>
+
           {role === 'owner' ? (
             <section className="min-w-0 rounded-[var(--radius-box)] bg-panel p-4 sm:p-5">
               <div className="flex items-center gap-2">
@@ -1934,6 +2047,96 @@ const StudioPage = () => {
           </section>
         ) : null}
       </div>
+
+      {overlaysOpen
+        ? createPortal(
+            <div
+              className="fixed inset-0 z-[60] grid place-items-center bg-black/70 p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Manage overlays"
+              onClick={(event) => {
+                if (event.target === event.currentTarget)
+                  setOverlaysOpen(false);
+              }}
+            >
+              <div className="w-full max-w-lg rounded-[var(--radius-box)] bg-panel p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-semibold text-base-content">
+                      Overlays
+                    </h2>
+                    <p className="mt-1 text-[11px] leading-relaxed text-base-content/45">
+                      A switched-off overlay draws nothing in OBS. Copy a link
+                      into OBS as a browser source.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setOverlaysOpen(false)}
+                    aria-label="Close the overlay settings"
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-field text-base-content/55 transition-colors hover:text-base-content"
+                  >
+                    <FaTimes className="h-3 w-3" />
+                  </button>
+                </div>
+
+                <ul className="mt-4 grid gap-2">
+                  {OVERLAY_ITEMS.map((item) => {
+                    const enabled = state?.overlays?.[item.id] !== false;
+                    const url = `${window.location.origin}${item.path}`;
+                    return (
+                      <li
+                        key={item.id}
+                        className="flex items-center gap-3 rounded-[16px] bg-field p-3"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-medium text-base-content">
+                            {item.label}
+                          </p>
+                          <p className="mt-0.5 text-[11px] leading-relaxed text-base-content/45">
+                            {item.hint}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`Copy the ${item.label} link`}
+                          title={`Copy the ${item.label} link`}
+                          onClick={() => void copy(url, item.id)}
+                          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-base-content/45 transition-colors hover:bg-tint hover:text-base-content"
+                        >
+                          {copied === item.id ? (
+                            <FaCheck className="h-3 w-3 text-success" />
+                          ) : (
+                            <FaClipboard className="h-3 w-3" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={enabled}
+                          aria-label={`${item.label} on`}
+                          disabled={busy !== null}
+                          onClick={() => void toggleOverlay(item.id, !enabled)}
+                          className={`flex h-6 w-11 shrink-0 items-center rounded-full p-1 transition-colors disabled:opacity-50 ${
+                            enabled ? 'bg-primary' : 'bg-row'
+                          }`}
+                        >
+                          <span
+                            className={`h-4 w-4 rounded-full bg-white transition-transform ${
+                              enabled ? 'translate-x-5' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
 
       <Toasts items={toasts} onDismiss={dismissToast} />
     </motion.div>

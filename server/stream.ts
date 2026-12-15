@@ -25,6 +25,25 @@ export const STREAM_STATE_COOKIE = 'nyxen_stream_state';
 export const SCENES = ['starting', 'live', 'brb'] as const;
 export type StreamScene = (typeof SCENES)[number];
 
+/** The overlays the studio can turn on and off, one by one. */
+export const OVERLAY_IDS = [
+  'alerts',
+  'goal',
+  'subathon',
+  'starting',
+  'brb',
+] as const;
+export type OverlayId = (typeof OVERLAY_IDS)[number];
+
+/** Every overlay starts on, so a fresh install shows the whole set. */
+const defaultOverlays = (): Record<OverlayId, boolean> => ({
+  alerts: true,
+  goal: true,
+  subathon: true,
+  starting: true,
+  brb: true,
+});
+
 /** What a signed-in visitor may do. */
 export const STREAM_ROLES = ['owner', 'producer', 'overlay'] as const;
 export type StreamRole = (typeof STREAM_ROLES)[number];
@@ -66,6 +85,8 @@ export interface StreamState {
   live: boolean;
   scene: StreamScene;
   startedAt: string | null;
+  /** Which overlays draw. A missing key means on. */
+  overlays: Record<OverlayId, boolean>;
 }
 
 interface StoredSession extends StreamSession {
@@ -76,6 +97,7 @@ interface StreamData {
   live: boolean;
   scene: StreamScene;
   startedAt: string | null;
+  overlays: Record<OverlayId, boolean>;
   /** The Twitch stream key. A server secret; never sent to a browser. */
   key: string;
   invites: Array<StreamInvite & { tokenHash: string }>;
@@ -86,6 +108,7 @@ const defaults = (): StreamData => ({
   live: false,
   scene: 'starting',
   startedAt: null,
+  overlays: defaultOverlays(),
   key: '',
   invites: [],
   sessions: [],
@@ -115,6 +138,8 @@ const publicState = (data: StreamData): StreamState => ({
   live: data.live,
   scene: data.scene,
   startedAt: data.startedAt,
+  // A file written before the switches existed has no keys; those stay on.
+  overlays: { ...defaultOverlays(), ...data.overlays },
 });
 
 /** Drop expired sessions and old invites, so the file cannot grow forever. */
@@ -145,6 +170,19 @@ export async function setStreamScene(
   const data = await storeFor(dataDir).update((current) => ({
     ...current,
     scene,
+  }));
+  return publicState(data);
+}
+
+/** Turn one overlay on or off; every device sees it on its next poll. */
+export async function setStreamOverlay(
+  dataDir: string,
+  id: OverlayId,
+  enabled: boolean,
+): Promise<StreamState> {
+  const data = await storeFor(dataDir).update((current) => ({
+    ...current,
+    overlays: { ...defaultOverlays(), ...current.overlays, [id]: enabled },
   }));
   return publicState(data);
 }
