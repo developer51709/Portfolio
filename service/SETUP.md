@@ -235,7 +235,9 @@ overlays keep their full frame rate whatever the studio tab does.
 
 `service/setup.sh` installs `chrome-headless-shell` into
 `/usr/local/lib/chrome-headless-shell` (about 280 MB on disk) together with
-its shared libraries. The browser starts only when a broadcast starts and
+its shared libraries. It also checks and installs missing libraries when the
+browser is already present; `service/update.sh` does the same. The browser
+starts only when a broadcast starts and
 stops when it ends, so an offline studio costs no memory; a live broadcast
 uses about 200 MB of RAM without a capture and about 270-360 MB with one
 attached, plus part of one CPU core. Chrome runs in low-end mode so its
@@ -359,5 +361,9 @@ is now the only copy.
   `curl -sI http://127.0.0.1:8787/projects`.
 - **API 502** — the server logs the failing route; usually a missing credential
   for that route (`/health` and the log line name it).
+- **Broadcast fails with `libgbm.so.1: cannot open shared object file`** — the
+  broadcast browser is missing a system library. Run
+  `sudo ./service/setup.sh --no-build` (or `nyxen update`) to install the
+  browser libraries, then press **Go live** again.
 - **Tunnel is up but 502** — the host is down or on a different port; run
   `nyxen status`.

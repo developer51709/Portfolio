@@ -93,6 +93,7 @@ if [ -d "$NYXEN_WORKDIR/dist-api" ] && [ "${NYXEN_DRY_RUN:-0}" != "1" ]; then
     nyxen_remove "$NYXEN_WORKDIR/dist-api" || warn "could not remove $NYXEN_WORKDIR/dist-api"
 fi
 
+nyxen_install_broadcast_browser
 nyxen_install_unit
 nyxen_install_cli
 nyxen_reload
