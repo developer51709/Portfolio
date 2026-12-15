@@ -11,11 +11,11 @@ import {
   FaPlay,
   FaSignOutAlt,
   FaStop,
-  FaTimes,
   FaUserFriends,
   FaVideo,
 } from 'react-icons/fa';
 import { fadeUp, press, spring } from '../../utils/motion';
+import { Toasts, type ToastItem } from '../admin-page/ui';
 
 type Role = 'owner' | 'producer' | 'overlay';
 type Scene = 'starting' | 'live' | 'brb';
@@ -163,7 +163,7 @@ const CopyLink = ({
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
   const url = `${origin}${path}`;
   return (
-    <div className="flex items-center gap-3 rounded-[18px] bg-field p-3">
+    <div className="flex min-w-0 items-center gap-3 rounded-[18px] bg-field p-3">
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-base-content">{label}</p>
         <p className="mt-0.5 truncate text-xs text-base-content/45">{url}</p>
@@ -205,6 +205,7 @@ const StudioPage = () => {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const [keyDraft, setKeyDraft] = useState('');
   const [keyInfo, setKeyInfo] = useState<KeyInfo>({
@@ -212,7 +213,14 @@ const StudioPage = () => {
     hint: '',
   });
 
-  const [source, setSource] = useState<'screen' | 'camera'>('screen');
+  // Start on a source the browser can actually open; an embedded preview
+  // usually has no screen capture, and some browsers have no camera either.
+  const [source, setSource] = useState<'screen' | 'camera'>(() =>
+    typeof navigator !== 'undefined' &&
+    typeof navigator.mediaDevices?.getDisplayMedia === 'function'
+      ? 'screen'
+      : 'camera',
+  );
   const [media, setMedia] = useState<MediaStream | null>(null);
 
   const [invites, setInvites] = useState<Invite[]>([]);
@@ -227,9 +235,60 @@ const StudioPage = () => {
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const stopRef = useRef<() => Promise<void>>(async () => undefined);
 
+  const toastId = useRef(0);
+  const toastTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+
   const role = session?.role ?? null;
   const canBroadcast = role === 'owner' || role === 'producer';
   const live = Boolean(state?.live);
+
+  const devices =
+    typeof navigator === 'undefined' ? undefined : navigator.mediaDevices;
+  /** An iframe without screen or camera permission hides both methods. */
+  const embedded = typeof window !== 'undefined' && window.self !== window.top;
+  const canShareScreen = typeof devices?.getDisplayMedia === 'function';
+  const canUseCamera = typeof devices?.getUserMedia === 'function';
+
+  const dismissToast = useCallback((id: number) => {
+    const timer = toastTimers.current.get(id);
+    if (timer) clearTimeout(timer);
+    toastTimers.current.delete(id);
+    setToasts((current) => current.filter((toast) => toast.id !== id));
+  }, []);
+
+  const notify = useCallback(
+    (tone: ToastItem['tone'], text: string) => {
+      const id = (toastId.current += 1);
+      setToasts((current) => [...current, { id, tone, text }]);
+      toastTimers.current.set(
+        id,
+        setTimeout(() => dismissToast(id), 4000),
+      );
+    },
+    [dismissToast],
+  );
+
+  // A message is a toast, not a card at the top. Clearing the state lets the
+  // same sentence show again the next time it happens.
+  useEffect(() => {
+    if (!error) return;
+    notify('error', error);
+    setError(null);
+  }, [error, notify]);
+
+  useEffect(() => {
+    if (!notice) return;
+    notify('success', notice);
+    setNotice(null);
+  }, [notice, notify]);
+
+  useEffect(() => {
+    const timers = toastTimers.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
 
   /** Accept an invite link, then load the session it minted. */
   useEffect(() => {
@@ -434,13 +493,36 @@ const StudioPage = () => {
     setBusy('capture');
     setError(null);
     try {
+      if (!devices) {
+        setError(
+          'This page cannot open a screen or camera. Open the studio over HTTPS in Chrome, Edge or Firefox.',
+        );
+        return;
+      }
+      if (source === 'screen' && !canShareScreen) {
+        setError(
+          embedded
+            ? 'Screen capture is blocked inside an embedded preview. Open the studio in its own browser tab.'
+            : 'This browser does not offer screen sharing. Choose the camera, or use Chrome, Edge or Firefox.',
+        );
+        return;
+      }
+      if (source === 'camera' && !canUseCamera) {
+        setError(
+          embedded
+            ? 'Camera access is blocked inside an embedded preview. Open the studio in its own browser tab.'
+            : 'This browser does not offer camera access here. Open the studio over HTTPS in Chrome, Edge or Firefox.',
+        );
+        return;
+      }
+
       const next =
-        source === 'screen'
-          ? await navigator.mediaDevices.getDisplayMedia({
+        source === 'screen' && devices.getDisplayMedia
+          ? await devices.getDisplayMedia({
               video: { frameRate: 30 },
               audio: true,
             })
-          : await navigator.mediaDevices.getUserMedia({
+          : await devices.getUserMedia({
               video: { width: 1280, height: 720 },
               audio: true,
             });
@@ -629,15 +711,6 @@ const StudioPage = () => {
             links.
           </p>
 
-          {error ? (
-            <p
-              role="alert"
-              className="mt-4 rounded-[18px] bg-error-soft px-4 py-3 text-sm text-error"
-            >
-              {error}
-            </p>
-          ) : null}
-
           <a
             href="/api/stream/login"
             className="mt-5 inline-flex h-11 items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-primary-content"
@@ -649,6 +722,8 @@ const StudioPage = () => {
             the site owner can create invites.
           </p>
         </section>
+
+        <Toasts items={toasts} onDismiss={dismissToast} />
       </div>
     );
   }
@@ -704,28 +779,6 @@ const StudioPage = () => {
             Sign out
           </button>
         </div>
-
-        {error ? (
-          <div
-            role="alert"
-            className="mt-4 flex items-start gap-3 rounded-[18px] bg-error-soft px-4 py-3 text-sm text-error"
-          >
-            <span className="flex-1">{error}</span>
-            <button
-              type="button"
-              aria-label="Dismiss the error"
-              onClick={() => setError(null)}
-              className="shrink-0 opacity-60 transition-opacity hover:opacity-100"
-            >
-              <FaTimes className="h-3 w-3" />
-            </button>
-          </div>
-        ) : null}
-        {notice && !error ? (
-          <p className="mt-4 rounded-[18px] bg-success-soft px-4 py-3 text-sm text-success">
-            {notice}
-          </p>
-        ) : null}
       </section>
 
       <section className="rounded-[var(--radius-box)] bg-panel p-6 sm:p-8">
@@ -860,7 +913,13 @@ const StudioPage = () => {
                       key={option.id}
                       type="button"
                       aria-pressed={active}
-                      disabled={live || busy !== null}
+                      disabled={
+                        live ||
+                        busy !== null ||
+                        (option.id === 'screen'
+                          ? !canShareScreen
+                          : !canUseCamera)
+                      }
                       onClick={() => setSource(option.id)}
                       className={`flex h-9 flex-1 items-center justify-center gap-2 rounded-full text-xs font-semibold transition-colors disabled:opacity-50 ${
                         active
@@ -874,6 +933,20 @@ const StudioPage = () => {
                   );
                 })}
               </div>
+
+              {source === 'screen' && !canShareScreen ? (
+                <p className="text-[11px] leading-relaxed text-base-content/40">
+                  {embedded
+                    ? 'Screen capture is blocked inside an embedded preview. Open the studio in its own browser tab, or use the camera.'
+                    : 'This browser does not offer screen sharing. Use the camera, or open the studio in Chrome, Edge or Firefox.'}
+                </p>
+              ) : null}
+              {source === 'camera' && !canUseCamera ? (
+                <p className="text-[11px] leading-relaxed text-base-content/40">
+                  This browser does not offer a camera here. Open the studio in
+                  its own browser tab over HTTPS.
+                </p>
+              ) : null}
 
               <video
                 ref={previewRef}
@@ -1070,7 +1143,7 @@ const StudioPage = () => {
           </div>
 
           {inviteUrl ? (
-            <div className="mt-4 flex items-center gap-3 rounded-[18px] bg-field p-3">
+            <div className="mt-4 flex min-w-0 items-center gap-3 rounded-[18px] bg-field p-3">
               <p className="min-w-0 flex-1 truncate text-xs text-base-content/60">
                 {inviteUrl}
               </p>
@@ -1129,6 +1202,8 @@ const StudioPage = () => {
           )}
         </section>
       ) : null}
+
+      <Toasts items={toasts} onDismiss={dismissToast} />
     </motion.div>
   );
 };

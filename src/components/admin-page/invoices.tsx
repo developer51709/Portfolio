@@ -15,15 +15,7 @@ import type {
   InvoiceStatus,
 } from '../../interfaces/invoice';
 import type { AdminPageProps } from './types';
-import {
-  Banner,
-  PrimaryButton,
-  Section,
-  api,
-  bouncy,
-  inputClass,
-  message,
-} from './ui';
+import { PrimaryButton, Section, api, bouncy, inputClass, message } from './ui';
 
 interface FormState {
   clientName: string;
@@ -115,7 +107,7 @@ const PillButton = ({
   </motion.button>
 );
 
-const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
+const InvoicesPage = ({ settings, onExpired, notify }: AdminPageProps) => {
   const [invoices, setInvoices] = useState<AdminInvoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -141,6 +133,10 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (error) notify('error', error);
+  }, [error, notify]);
 
   const set = (patch: Partial<FormState>) =>
     setForm((current) => ({ ...current, ...patch }));
@@ -288,8 +284,6 @@ const InvoicesPage = ({ settings, onExpired }: AdminPageProps) => {
 
   return (
     <div className="space-y-5">
-      {error && <Banner tone="error">{error}</Banner>}
-
       <form onSubmit={submit}>
         <Section
           icon={<FaFileInvoiceDollar className="h-4 w-4" />}

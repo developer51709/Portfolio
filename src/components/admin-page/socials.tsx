@@ -4,7 +4,6 @@ import { FaKey, FaPlus, FaShareAlt, FaTrash } from 'react-icons/fa';
 import type { LanyardListResponse } from '../../interfaces/admin';
 import type { AdminPageProps } from './types';
 import {
-  Banner,
   Field,
   PrimaryButton,
   SaveRow,
@@ -23,6 +22,7 @@ const SocialsPage = ({
   savedAt,
   settings,
   onExpired,
+  notify,
 }: AdminPageProps) => {
   const lanyard = settings.integrations.lanyard;
 
@@ -49,6 +49,10 @@ const SocialsPage = ({
   useEffect(() => {
     if (lanyard.keyConfigured && lanyard.userId) void loadKv();
   }, [lanyard.keyConfigured, lanyard.userId, loadKv]);
+
+  useEffect(() => {
+    if (kvError) notify('error', kvError);
+  }, [kvError, notify]);
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -143,8 +147,6 @@ const SocialsPage = ({
           </p>
         ) : (
           <div className="grid gap-4">
-            {kvError && <Banner tone="error">{kvError}</Banner>}
-
             {kvLoading && !kv ? (
               <div className="h-20 w-full animate-pulse rounded-[20px] bg-tint-strong" />
             ) : kv && kv.keys.length > 0 ? (

@@ -45,7 +45,6 @@ import PanelPage from './panel';
 import type { AdminPageProps, FormState, SettingsPatch } from './types';
 import {
   ApiError,
-  Banner,
   Portal,
   PrimaryButton,
   Toasts,
@@ -581,6 +580,26 @@ const AdminPage = () => {
     [dismissToast],
   );
 
+  // A failed load and the README result read as toasts, not as cards at the top
+  // of the page. The state stays, so the message is still there for a retry.
+  useEffect(() => {
+    if (error) pushToast('error', error);
+  }, [error, pushToast]);
+
+  useEffect(() => {
+    if (!readme) return;
+    if (readme.error) {
+      pushToast('error', `README not updated: ${readme.error}`);
+      return;
+    }
+    pushToast(
+      'success',
+      `${readme.updated ? 'README updated in' : 'README already up to date in'} ${
+        readme.repo ?? 'your profile repository'
+      }`,
+    );
+  }, [readme, pushToast]);
+
   useEffect(() => {
     const timers = toastTimers.current;
     return () => {
@@ -729,27 +748,6 @@ const AdminPage = () => {
             </div>
           </header>
 
-          {error && (
-            <div className="mb-4">
-              <Banner tone="error">{error}</Banner>
-            </div>
-          )}
-
-          {readme && (
-            <div className="mb-4">
-              {readme.error ? (
-                <Banner tone="error">README not updated: {readme.error}</Banner>
-              ) : (
-                <Banner tone="success">
-                  {readme.updated
-                    ? 'README updated in'
-                    : 'README already up to date in'}{' '}
-                  {readme.repo}
-                </Banner>
-              )}
-            </div>
-          )}
-
           <motion.div
             key={page.id}
             initial={{ opacity: 0, y: 10 }}
@@ -764,6 +762,7 @@ const AdminPage = () => {
               savedAt={savedAt}
               settings={settings}
               onExpired={handleExpired}
+              notify={pushToast}
             />
           </motion.div>
         </div>

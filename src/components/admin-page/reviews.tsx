@@ -10,7 +10,7 @@ import {
 } from 'react-icons/fa';
 import type { AdminReview, AdminReviewList } from '../../interfaces/reviews';
 import type { AdminPageProps } from './types';
-import { Banner, Section, api, bouncy, message, spring } from './ui';
+import { Section, api, bouncy, message, spring } from './ui';
 
 const when = (iso: string): string => {
   const date = new Date(iso);
@@ -161,7 +161,7 @@ const ReviewItem = ({
   </motion.div>
 );
 
-const ReviewsAdminPage = ({ onExpired }: AdminPageProps) => {
+const ReviewsAdminPage = ({ onExpired, notify }: AdminPageProps) => {
   const [reviews, setReviews] = useState<AdminReview[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -183,6 +183,10 @@ const ReviewsAdminPage = ({ onExpired }: AdminPageProps) => {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (error) notify('error', error);
+  }, [error, notify]);
 
   const decide = async (review: AdminReview, status: 'approved' | 'denied') => {
     setBusy(review.id);
@@ -252,8 +256,6 @@ const ReviewsAdminPage = ({ onExpired }: AdminPageProps) => {
 
   return (
     <div className="grid gap-5">
-      {error && <Banner tone="error">{error}</Banner>}
-
       <Section
         icon={<FaStar className="w-4 h-4" />}
         title={`Pending reviews (${pending.length})`}

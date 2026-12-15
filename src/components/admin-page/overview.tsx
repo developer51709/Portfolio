@@ -11,7 +11,7 @@ import {
   FaUsers,
 } from 'react-icons/fa';
 import type { AdminPageProps } from './types';
-import { Banner, Section, StatTile, api, message, spring } from './ui';
+import { Section, StatTile, api, message, spring } from './ui';
 
 interface Health {
   ok: boolean;
@@ -41,7 +41,7 @@ const uptime = (seconds: number): { value: string; unit: string } => {
 const percent = (part: number, total: number): string =>
   total > 0 ? `${Math.round((part / total) * 100)}%` : '—';
 
-const OverviewPage = ({ form, settings }: AdminPageProps) => {
+const OverviewPage = ({ form, settings, notify }: AdminPageProps) => {
   const [health, setHealth] = useState<Health | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [checking, setChecking] = useState(true);
@@ -68,6 +68,12 @@ const OverviewPage = ({ form, settings }: AdminPageProps) => {
     return () => window.clearInterval(timer);
   }, [load]);
 
+  // A repeated identical message leaves the state unchanged, so the poll cannot
+  // stack the same toast again.
+  useEffect(() => {
+    if (healthError) notify('error', healthError);
+  }, [healthError, notify]);
+
   const cache = health?.cache;
   const requests =
     (cache?.cacheHits ?? 0) +
@@ -82,8 +88,6 @@ const OverviewPage = ({ form, settings }: AdminPageProps) => {
 
   return (
     <div className="space-y-6">
-      {healthError && <Banner tone="error">{healthError}</Banner>}
-
       <Section
         icon={<FaChartLine className="w-5 h-5" />}
         title="Traffic and cache"

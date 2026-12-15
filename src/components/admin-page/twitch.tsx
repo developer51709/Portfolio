@@ -13,7 +13,6 @@ import {
 } from 'react-icons/fa';
 import type { AdminPageProps } from './types';
 import {
-  Banner,
   Field,
   IconButton,
   PrimaryButton,
@@ -142,6 +141,7 @@ const TwitchPage = ({
   saving,
   savedAt,
   onExpired,
+  notify,
 }: AdminPageProps) => {
   const reduce = useReducedMotion();
   const [tab, setTab] = useState<TwitchTab>('channel');
@@ -178,6 +178,10 @@ const TwitchPage = ({
     const timer = window.setInterval(() => void loadState(), 5000);
     return () => window.clearInterval(timer);
   }, [loadState]);
+
+  useEffect(() => {
+    if (error) notify('error', error);
+  }, [error, notify]);
 
   const copy = async (text: string, key: string) => {
     try {
@@ -682,12 +686,6 @@ const TwitchPage = ({
               title="Live controls"
               description="What the overlays are showing right now."
             >
-              {error ? (
-                <div className="mb-4">
-                  <Banner tone="error">{error}</Banner>
-                </div>
-              ) : null}
-
               {state ? (
                 <div className="grid gap-3">
                   <div className="rounded-[20px] bg-field p-4">

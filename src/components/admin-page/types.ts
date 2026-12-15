@@ -118,4 +118,6 @@ export interface AdminPageProps {
   settings: AdminSettingsResponse;
   /** Return true when the error was a session expiry the shell already handled. */
   onExpired: (error: unknown) => boolean;
+  /** Show a toast at the bottom of the screen; the shell owns the stack. */
+  notify: (tone: 'success' | 'error', text: string) => void;
 }
