@@ -60,7 +60,17 @@ const WIDTH = 1920;
 const HEIGHT = 1080;
 const FPS = 30;
 
-const COLOR = {
+interface StageColors {
+  bg: string;
+  panel: string;
+  field: string;
+  text: string;
+  primary: string;
+  blobA: string;
+  blobB: string;
+}
+
+const DEFAULT_COLORS: StageColors = {
   bg: '#101014',
   panel: '#121218',
   field: '#1f1f28',
@@ -70,11 +80,73 @@ const COLOR = {
   blobB: 'rgb(47, 35, 55)',
 };
 
+type Rgb = [number, number, number];
+
+const parseColor = (value: string): Rgb | null => {
+  const hex = value.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (hex) {
+    const digits =
+      hex[1].length === 3
+        ? hex[1]
+            .split('')
+            .map((part) => part + part)
+            .join('')
+        : hex[1];
+    return [
+      parseInt(digits.slice(0, 2), 16),
+      parseInt(digits.slice(2, 4), 16),
+      parseInt(digits.slice(4, 6), 16),
+    ];
+  }
+  const rgb = value
+    .trim()
+    .match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i);
+  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  return null;
+};
+
+/** Mix one colour over another with the same weights CSS color-mix uses. */
+const mixColor = (over: string, under: string, amount: number): string => {
+  const top = parseColor(over);
+  const bottom = parseColor(under);
+  if (!top || !bottom) return over;
+  const weight = Math.max(0, Math.min(1, amount));
+  const channel = (i: 0 | 1 | 2): number =>
+    Math.round(top[i] * weight + bottom[i] * (1 - weight));
+  return `rgb(${channel(0)}, ${channel(1)}, ${channel(2)})`;
+};
+
+/** Read the palette the site's appearance settings write onto the document. */
+const readColors = (): StageColors => {
+  const styles =
+    typeof document === 'undefined'
+      ? null
+      : getComputedStyle(document.documentElement);
+  const token = (name: string, fallback: string): string =>
+    styles?.getPropertyValue(name).trim() || fallback;
+  const bg = token('--color-base-100', DEFAULT_COLORS.bg);
+  const primaryContainer = token('--color-primary-container', '#2c3a70');
+  const tertiaryContainer = token('--color-tertiary-container', '#3b2a45');
+  return {
+    bg,
+    panel: token('--color-panel', DEFAULT_COLORS.panel),
+    field: token('--color-field', DEFAULT_COLORS.field),
+    text: token('--color-base-content', DEFAULT_COLORS.text),
+    primary: token('--color-primary', DEFAULT_COLORS.primary),
+    blobA: mixColor(primaryContainer, bg, 0.72),
+    blobB: mixColor(tertiaryContainer, bg, 0.72),
+  };
+};
+
 const FONT = '"Google Sans Flex", system-ui, sans-serif';
 const font = (weight: number, size: number): string =>
   `${weight} ${size}px ${FONT}`;
-const alpha = (value: number): string =>
-  `rgba(231, 231, 236, ${Math.max(0, Math.min(1, value)).toFixed(3)})`;
+const alpha = (color: string, value: number): string => {
+  const rgb = parseColor(color);
+  if (!rgb) return color;
+  const opacity = Math.max(0, Math.min(1, value)).toFixed(3);
+  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${opacity})`;
+};
 
 const money = (value: number): string =>
   `$${value.toLocaleString('en-US', {
@@ -177,13 +249,14 @@ const roundRect = (
 
 const fillPanel = (
   ctx: CanvasRenderingContext2D,
+  colors: StageColors,
   x: number,
   y: number,
   width: number,
   height: number,
 ): void => {
   roundRect(ctx, x, y, width, height, 24);
-  ctx.fillStyle = COLOR.panel;
+  ctx.fillStyle = colors.panel;
   ctx.fill();
 };
 
@@ -231,8 +304,12 @@ const drawBlob = (
   ctx.restore();
 };
 
-const drawBackground = (ctx: CanvasRenderingContext2D, time: number): void => {
-  ctx.fillStyle = COLOR.bg;
+const drawBackground = (
+  ctx: CanvasRenderingContext2D,
+  colors: StageColors,
+  time: number,
+): void => {
+  ctx.fillStyle = colors.bg;
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
   // Same place and size as the CSS blobs at 1920 x 1080: one peeks in from the
   // top right, one from the bottom left.
@@ -242,7 +319,7 @@ const drawBackground = (ctx: CanvasRenderingContext2D, time: number): void => {
     size: 620,
     periodMs: 70000,
     reverse: false,
-    color: COLOR.blobA,
+    color: colors.blobA,
     delay: 0,
     offset: 0,
   });
@@ -252,7 +329,7 @@ const drawBackground = (ctx: CanvasRenderingContext2D, time: number): void => {
     size: 420,
     periodMs: 54000,
     reverse: true,
-    color: COLOR.blobB,
+    color: colors.blobB,
     delay: 2400,
     offset: 3,
   });
@@ -261,11 +338,12 @@ const drawBackground = (ctx: CanvasRenderingContext2D, time: number): void => {
 /** The full-frame cover: starting soon or be right back. */
 const drawCover = (
   ctx: CanvasRenderingContext2D,
+  colors: StageColors,
   twitch: StageTwitch | null,
   scene: 'starting' | 'brb',
   time: number,
 ): void => {
-  drawBackground(ctx, time);
+  drawBackground(ctx, colors, time);
 
   const screen =
     scene === 'starting' ? twitch?.screens?.starting : twitch?.screens?.brb;
@@ -306,15 +384,15 @@ const drawCover = (
   const eyebrowText = eyebrow.toUpperCase();
   const eyebrowW = ctx.measureText(eyebrowText).width + 44;
   roundRect(ctx, WIDTH / 2 - eyebrowW / 2, y, eyebrowW, badgeH, 22);
-  ctx.fillStyle = 'rgba(79, 124, 255, 0.16)';
+  ctx.fillStyle = mixColor(colors.primary, colors.bg, 0.16);
   ctx.fill();
-  ctx.fillStyle = COLOR.primary;
+  ctx.fillStyle = colors.primary;
   ctx.fillText(eyebrowText, WIDTH / 2, y + badgeH / 2 + 1);
   y += badgeH + 40;
 
   // Title.
   ctx.font = font(700, 96);
-  ctx.fillStyle = COLOR.text;
+  ctx.fillStyle = colors.text;
   for (const line of titleLines) {
     ctx.fillText(line, WIDTH / 2, y + 50);
     y += 100;
@@ -323,7 +401,7 @@ const drawCover = (
   // Note.
   if (messageLines.length > 0) {
     ctx.font = font(400, 32);
-    ctx.fillStyle = alpha(0.65);
+    ctx.fillStyle = alpha(colors.text, 0.65);
     y += 32;
     for (const line of messageLines) {
       ctx.fillText(line, WIDTH / 2, y + 25);
@@ -334,19 +412,23 @@ const drawCover = (
   // Countdown.
   if (countdown) {
     ctx.font = font(600, 56);
-    ctx.fillStyle = COLOR.text;
+    ctx.fillStyle = colors.text;
     ctx.fillText(countdown, WIDTH / 2, y + 48 + 32);
   }
 
   if (footer) {
     ctx.font = font(500, 20);
-    ctx.fillStyle = alpha(0.4);
+    ctx.fillStyle = alpha(colors.text, 0.4);
     ctx.fillText(footer, WIDTH / 2, HEIGHT - 64);
   }
 };
 
 /** The donation goal bar, the same panel /overlay/goal draws. */
-const drawGoal = (ctx: CanvasRenderingContext2D, twitch: StageTwitch): void => {
+const drawGoal = (
+  ctx: CanvasRenderingContext2D,
+  colors: StageColors,
+  twitch: StageTwitch,
+): void => {
   const { goal } = twitch;
   if (!goal.enabled || goal.target <= 0) return;
 
@@ -356,45 +438,46 @@ const drawGoal = (ctx: CanvasRenderingContext2D, twitch: StageTwitch): void => {
   const y = HEIGHT - 40 - height;
   const percent = Math.min(100, Math.max(0, (goal.raised / goal.target) * 100));
 
-  fillPanel(ctx, x, y, width, height);
+  fillPanel(ctx, colors, x, y, width, height);
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.font = font(600, 11);
-  ctx.fillStyle = alpha(0.45);
+  ctx.fillStyle = alpha(colors.text, 0.45);
   ctx.fillText('DONATION GOAL', x + 24, y + 30);
 
   ctx.textAlign = 'right';
   ctx.font = font(400, 14);
-  ctx.fillStyle = alpha(0.5);
+  ctx.fillStyle = alpha(colors.text, 0.5);
   ctx.fillText(`${Math.round(percent)}%`, x + width - 24, y + 30);
 
   ctx.textAlign = 'left';
   ctx.font = font(600, 24);
-  ctx.fillStyle = COLOR.text;
+  ctx.fillStyle = colors.text;
   ctx.fillText(goal.title || 'Stream goal', x + 24, y + 64);
 
   // Bar.
   roundRect(ctx, x + 24, y + 92, width - 48, 16, 8);
-  ctx.fillStyle = COLOR.field;
+  ctx.fillStyle = colors.field;
   ctx.fill();
   if (percent > 0) {
     roundRect(ctx, x + 24, y + 92, ((width - 48) * percent) / 100, 16, 8);
-    ctx.fillStyle = COLOR.primary;
+    ctx.fillStyle = colors.primary;
     ctx.fill();
   }
 
   ctx.font = font(500, 14);
-  ctx.fillStyle = COLOR.text;
+  ctx.fillStyle = colors.text;
   ctx.fillText(money(goal.raised), x + 24, y + 140);
   ctx.textAlign = 'right';
-  ctx.fillStyle = alpha(0.5);
+  ctx.fillStyle = alpha(colors.text, 0.5);
   ctx.fillText(`of ${money(goal.target)}`, x + width - 24, y + 140);
 };
 
 /** The subathon clock, in the top right as the studio preview places it. */
 const drawSubathon = (
   ctx: CanvasRenderingContext2D,
+  colors: StageColors,
   twitch: StageTwitch,
   remainingMs: number,
 ): void => {
@@ -405,16 +488,16 @@ const drawSubathon = (
   const x = WIDTH - 32 - width;
   const y = 32;
 
-  fillPanel(ctx, x, y, width, height);
+  fillPanel(ctx, colors, x, y, width, height);
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = font(600, 11);
-  ctx.fillStyle = alpha(0.45);
+  ctx.fillStyle = alpha(colors.text, 0.45);
   ctx.fillText('SUBATHON', x + width / 2, y + 32);
 
   ctx.font = font(700, 60);
-  ctx.fillStyle = COLOR.text;
+  ctx.fillStyle = colors.text;
   ctx.fillText(
     remainingMs > 0 ? clock(remainingMs) : "Time's up",
     x + width / 2,
@@ -422,7 +505,7 @@ const drawSubathon = (
   );
 
   ctx.font = font(400, 14);
-  ctx.fillStyle = alpha(0.5);
+  ctx.fillStyle = alpha(colors.text, 0.5);
   ctx.fillText(
     twitch.channel ? `twitch.tv/${twitch.channel}` : 'Stream clock',
     x + width / 2,
@@ -435,6 +518,7 @@ const ALERT_MS = 6000;
 
 const drawAlert = (
   ctx: CanvasRenderingContext2D,
+  colors: StageColors,
   twitch: StageTwitch,
 ): void => {
   const event = twitch.events[0];
@@ -470,7 +554,7 @@ const drawAlert = (
   const y = (HEIGHT - height) / 2;
 
   ctx.globalAlpha = opacity;
-  fillPanel(ctx, x, y, width, height);
+  fillPanel(ctx, colors, x, y, width, height);
   ctx.globalAlpha = opacity;
 
   ctx.textAlign = 'center';
@@ -478,23 +562,23 @@ const drawAlert = (
   let cursor = y + 28;
 
   ctx.font = font(600, 11);
-  ctx.fillStyle = COLOR.primary;
+  ctx.fillStyle = colors.primary;
   ctx.fillText(alertKicker(event).toUpperCase(), WIDTH / 2, cursor + 8);
   cursor += 16 + 8;
 
   ctx.font = font(500, 18);
-  ctx.fillStyle = alpha(0.7);
+  ctx.fillStyle = alpha(colors.text, 0.7);
   ctx.fillText(event.name || 'Anonymous', WIDTH / 2, cursor + 10);
   cursor += 12 + 18;
 
   ctx.font = font(700, 30);
-  ctx.fillStyle = COLOR.text;
+  ctx.fillStyle = colors.text;
   ctx.fillText(detail, WIDTH / 2, cursor + 18);
   cursor += 34;
 
   if (messageLines.length > 0) {
     ctx.font = font(400, 18);
-    ctx.fillStyle = alpha(0.7);
+    ctx.fillStyle = alpha(colors.text, 0.7);
     cursor += 16;
     for (const line of messageLines) {
       ctx.fillText(line, WIDTH / 2, cursor + 12);
@@ -516,6 +600,7 @@ export const createStage = (options: {
   state: StageState;
 }): Stage => {
   const { video, hasVideo } = options;
+  const colors = readColors();
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
@@ -591,22 +676,23 @@ export const createStage = (options: {
 
     const twitch = state.twitch;
     if (twitch && state.scene === 'live') {
-      if (state.overlays.goal) drawGoal(ctx, twitch);
+      if (state.overlays.goal) drawGoal(ctx, colors, twitch);
       if (state.overlays.subathon) {
         const elapsed = Date.now() - stateAt;
         drawSubathon(
           ctx,
+          colors,
           twitch,
           Math.max(0, twitch.subathon.remainingMs - elapsed),
         );
       }
-      if (state.overlays.alerts) drawAlert(ctx, twitch);
+      if (state.overlays.alerts) drawAlert(ctx, colors, twitch);
     }
 
     if (cover) {
       ctx.save();
       ctx.globalAlpha = coverAlpha;
-      drawCover(ctx, twitch, cover, now);
+      drawCover(ctx, colors, twitch, cover, now);
       ctx.restore();
     }
     pushFrame(timestamp);
