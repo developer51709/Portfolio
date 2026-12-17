@@ -4,7 +4,7 @@
  * A headless browser on the VM loads this page when the studio goes live. It
  * receives the studio's screen or camera over WebRTC, draws the same
  * 1920 x 1080 stage the studio used to draw (capture, covers, alert box, goal
- * bar and subathon clock), and publishes that picture to Twitch.
+ * bar, subathon clock and chat corner), and publishes that picture to Twitch.
  *
  * The studio can reload, close or sit in another tab: this page holds the
  * Twitch connection and keeps drawing the covers and overlays, on a dark frame
@@ -18,6 +18,7 @@ import { useEffect, useRef } from 'react';
 import {
   createStage,
   type Stage,
+  type StageChatMessage,
   type StageOverlays,
   type StageState,
   type StageTwitch,
@@ -98,8 +99,9 @@ const BroadcastPage = () => {
     /** The signal to Twitch: the stage canvas plus the studio's microphone. */
     const twitchState: StageState = {
       scene: 'live',
-      overlays: { alerts: true, goal: true, subathon: true },
+      overlays: { alerts: true, goal: true, subathon: true, chat: true },
       twitch: null,
+      chat: [],
     };
     let sourceLive = false;
     let stage: Stage;
@@ -333,12 +335,15 @@ const BroadcastPage = () => {
       });
     };
 
-    /** Follow the scene, overlay switches and alert/goal/subathon data. */
+    /** Follow the scene, overlay switches, alert/goal/subathon and chat. */
+    let chatCursor = 0;
+    let chatChannel = '';
     const refreshState = async (): Promise<void> => {
       try {
-        const [streamRes, twitchRes] = await Promise.all([
+        const [streamRes, twitchRes, chatRes] = await Promise.all([
           fetch('/api/stream/state', { cache: 'no-store' }),
           fetch('/api/twitch/state', { cache: 'no-store' }),
+          fetch(`/api/twitch/chat?after=${chatCursor}`, { cache: 'no-store' }),
         ]);
         if (disposed) return;
         if (streamRes.ok) {
@@ -350,14 +355,35 @@ const BroadcastPage = () => {
             alerts: data.overlays?.alerts !== false,
             goal: data.overlays?.goal !== false,
             subathon: data.overlays?.subathon !== false,
+            chat: data.overlays?.chat !== false,
           };
         }
         if (twitchRes.ok) {
           twitchState.twitch = (await twitchRes.json()) as StageTwitch;
         }
+        if (chatRes.ok) {
+          const data = (await chatRes.json()) as {
+            channel?: string;
+            messages?: StageChatMessage[];
+          };
+          if (data.channel && data.channel !== chatChannel) {
+            chatChannel = data.channel;
+            chatCursor = 0;
+            twitchState.chat = [];
+          }
+          const fresh = data.messages ?? [];
+          if (fresh.length > 0) {
+            chatCursor = Math.max(
+              chatCursor,
+              ...fresh.map((message) => message.seq),
+            );
+            twitchState.chat = [...twitchState.chat, ...fresh].slice(-12);
+          }
+        }
         stage.setState({
           ...twitchState,
           overlays: { ...twitchState.overlays },
+          chat: [...twitchState.chat],
         });
       } catch {
         // Keep the last snapshot; the next poll tries again.

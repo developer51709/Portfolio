@@ -34,6 +34,7 @@ import {
   TWITCH_SECONDS,
   type TwitchEventKind,
 } from '../twitch.ts';
+import { chatMessages, startChat } from '../twitch-chat.ts';
 import {
   consumeTwitchState,
   exchangeTwitchCode,
@@ -203,6 +204,33 @@ export function twitchExtensionVerify() {
     return json(
       { ok: true, channelId: auth.channelId, role: auth.role },
       { headers: { ...noStore, ...extensionCors } },
+    );
+  };
+}
+
+/** The public chat feed the stream overlays and broadcast page read. */
+export function twitchChat(config: Config) {
+  return async (context: RouteContext): Promise<Response> => {
+    const settings = await readSettings(config.dataDir);
+    const channel = settings.twitch.channel;
+    if (!channel) {
+      return json(
+        { connected: false, channel: '', messages: [] },
+        { headers: noStore },
+      );
+    }
+    const state = await startChat(config.dataDir, channel);
+    const after = Number(context.url.searchParams.get('after') ?? 0);
+    return json(
+      {
+        connected: state.connected,
+        channel: state.channel,
+        messages: chatMessages(
+          config.dataDir,
+          Number.isFinite(after) && after > 0 ? after : 0,
+        ),
+      },
+      { headers: noStore },
     );
   };
 }

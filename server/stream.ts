@@ -29,7 +29,7 @@ export type StreamScene = (typeof SCENES)[number];
  * The overlays the studio can turn on and off, one by one. The starting soon
  * and break screens are not here: they follow the stream scene alone.
  */
-export const OVERLAY_IDS = ['alerts', 'goal', 'subathon'] as const;
+export const OVERLAY_IDS = ['alerts', 'goal', 'subathon', 'chat'] as const;
 export type OverlayId = (typeof OVERLAY_IDS)[number];
 
 /** Every overlay starts on, so a fresh install shows the whole set. */
@@ -37,6 +37,7 @@ const defaultOverlays = (): Record<OverlayId, boolean> => ({
   alerts: true,
   goal: true,
   subathon: true,
+  chat: true,
 });
 
 /** What a signed-in visitor may do. */
@@ -139,6 +140,7 @@ const publicState = (data: StreamData): StreamState => ({
     alerts: data.overlays?.alerts !== false,
     goal: data.overlays?.goal !== false,
     subathon: data.overlays?.subathon !== false,
+    chat: data.overlays?.chat !== false,
   },
 });
 

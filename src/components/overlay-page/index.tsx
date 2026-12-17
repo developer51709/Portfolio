@@ -13,8 +13,8 @@ import SiteBackground, { MorphShape } from '../site-background';
 
 /**
  * The stream overlays: the alert box, the donation goal, the subathon clock,
- * the starting and break screens, and the scene overlay that switches between
- * them as the studio changes scene.
+ * the chat corner, the starting and break screens, and the scene overlay that
+ * switches between them as the studio changes scene.
  *
  * They are ordinary pages with the site's palette, added to OBS as a browser
  * source. The page is transparent (the `overlay-page` class on `body` removes
@@ -25,7 +25,7 @@ import SiteBackground, { MorphShape } from '../site-background';
  */
 
 type OverlayKind =
-  'alerts' | 'goal' | 'subathon' | 'starting' | 'brb' | 'scene';
+  'alerts' | 'goal' | 'subathon' | 'chat' | 'starting' | 'brb' | 'scene';
 
 type Scene = 'starting' | 'live' | 'brb';
 
@@ -67,6 +67,21 @@ export interface TwitchState {
 const POLL_MS = 2_000;
 /** How long one alert stays on screen before the next one. */
 const ALERT_MS = 6_000;
+/** How many chat lines the overlay keeps, and shows in its panel. */
+const CHAT_KEEP = 12;
+const CHAT_VISIBLE = 6;
+
+export interface ChatLine {
+  seq: number;
+  id: string;
+  user: string;
+  name: string;
+  text: string;
+  color: string;
+  mod: boolean;
+  sub: boolean;
+  broadcaster: boolean;
+}
 
 const money = (value: number): string =>
   `$${value.toLocaleString('en-US', {
@@ -96,6 +111,68 @@ const clock = (ms: number): string => {
     ? `${hours}:${pad(minutes)}:${pad(seconds)}`
     : `${pad(minutes)}:${pad(seconds)}`;
 };
+
+/** The public chat feed, polled with a cursor so no line is read twice. */
+function useChatFeed(): {
+  messages: ChatLine[];
+  channel: string;
+  connected: boolean;
+} {
+  const [messages, setMessages] = useState<ChatLine[]>([]);
+  const [channel, setChannel] = useState('');
+  const [connected, setConnected] = useState(false);
+  const cursor = useRef(0);
+  const channelRef = useRef('');
+
+  useEffect(() => {
+    let alive = true;
+
+    const load = async (): Promise<void> => {
+      try {
+        const response = await fetch(
+          `/api/twitch/chat?after=${cursor.current}`,
+          {
+            cache: 'no-store',
+          },
+        );
+        if (!response.ok) return;
+        const data = (await response.json()) as {
+          connected?: boolean;
+          channel?: string;
+          messages?: ChatLine[];
+        };
+        if (!alive) return;
+
+        if (data.channel && data.channel !== channelRef.current) {
+          channelRef.current = data.channel;
+          cursor.current = 0;
+          setMessages([]);
+          setChannel(data.channel);
+        }
+        setConnected(Boolean(data.connected));
+        const fresh = data.messages ?? [];
+        if (fresh.length > 0) {
+          cursor.current = Math.max(
+            cursor.current,
+            ...fresh.map((message) => message.seq),
+          );
+          setMessages((current) => [...current, ...fresh].slice(-CHAT_KEEP));
+        }
+      } catch {
+        // Keep the last lines; a dropped poll must not blank the chat.
+      }
+    };
+
+    void load();
+    const timer = window.setInterval(load, POLL_MS);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  return { messages, channel, connected };
+}
 
 /** The newest snapshot, kept through a failed poll. */
 function useTwitchState(): TwitchState | null {
@@ -352,6 +429,77 @@ export const AlertBox = ({ state }: { state: TwitchState | null }) => {
   );
 };
 
+/**
+ * The chat corner: the latest Twitch lines in a flat panel. It sits in the top
+ * left of the stream, clear of the subathon clock in the top right.
+ */
+export const ChatOverlay = ({
+  messages,
+  channel,
+  connected = true,
+}: {
+  messages: ChatLine[];
+  channel?: string;
+  connected?: boolean;
+}) => {
+  const reduce = useReducedMotion();
+  const recent = messages.slice(-CHAT_VISIBLE);
+
+  return (
+    <div className="w-full rounded-[var(--radius-box)] bg-panel p-4 text-left">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-base-content/45">
+          Chat
+        </span>
+        {channel ? (
+          <span className="truncate text-[11px] text-base-content/35">
+            #{channel}
+          </span>
+        ) : null}
+      </div>
+
+      {recent.length === 0 ? (
+        <p className="mt-2 text-[13px] leading-relaxed text-base-content/40">
+          {connected ? 'Waiting for chat' : 'Chat is offline'}
+        </p>
+      ) : (
+        <ul aria-live="polite" className="mt-2 grid gap-1.5">
+          <AnimatePresence initial={false}>
+            {recent.map((message) => (
+              <motion.li
+                key={`${message.seq}-${message.id}`}
+                initial={
+                  reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.98 }
+                }
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, transition: { duration: 0.15 } }}
+                transition={reduce ? { duration: 0.15 } : softSpring}
+                className="break-words text-[14px] leading-snug"
+              >
+                <span
+                  className="font-semibold"
+                  style={message.color ? { color: message.color } : undefined}
+                >
+                  {message.name || message.user}
+                </span>
+                <span className="text-base-content/40">: </span>
+                <span className="text-base-content/80">{message.text}</span>
+              </motion.li>
+            ))}
+          </AnimatePresence>
+        </ul>
+      )}
+    </div>
+  );
+};
+
+const LiveChatOverlay = () => {
+  const { messages, channel, connected } = useChatFeed();
+  return (
+    <ChatOverlay messages={messages} channel={channel} connected={connected} />
+  );
+};
+
 export const GoalBar = ({ state }: { state: TwitchState | null }) => {
   const reduce = useReducedMotion();
   const goal = state?.goal;
@@ -530,7 +678,7 @@ export const BrbScreen = ({ state }: { state: TwitchState | null }) => {
  * The overlays the studio can switch off. The cover screens are not here: the
  * stream scene alone decides when they draw.
  */
-type OverlayId = 'alerts' | 'goal' | 'subathon';
+type OverlayId = 'alerts' | 'goal' | 'subathon' | 'chat';
 type OverlayFlags = Partial<Record<OverlayId, boolean>>;
 
 interface SceneSnapshot {
@@ -703,6 +851,14 @@ const OverlayPage = ({ kind }: { kind: OverlayKind }) => {
       <OverlayMount show={kind === 'subathon' && subathonOn} className="w-full">
         <SubathonClock state={state} />
       </OverlayMount>
+      {kind === 'chat' ? (
+        <OverlayMount
+          show={on('chat')}
+          className="absolute left-8 top-8 w-[420px] max-w-full"
+        >
+          <LiveChatOverlay />
+        </OverlayMount>
+      ) : null}
       {kind === 'starting' && <StartingScreen state={state} />}
       {kind === 'brb' && <BrbScreen state={state} />}
       {kind === 'scene' && <SceneOverlay state={state} scene={scene} />}

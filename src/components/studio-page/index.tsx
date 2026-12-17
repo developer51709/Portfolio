@@ -35,6 +35,7 @@ import { Sheet, Toasts, Toggle, type ToastItem } from '../admin-page/ui';
 import {
   AlertBox,
   BrbScreen,
+  ChatOverlay,
   GoalBar,
   OverlayMount,
   StartingScreen,
@@ -52,9 +53,9 @@ interface StreamSession {
   name: string;
 }
 
-type OverlayId = 'alerts' | 'goal' | 'subathon' | 'starting' | 'brb';
+type OverlayId = 'alerts' | 'goal' | 'subathon' | 'chat' | 'starting' | 'brb';
 /** The overlays the studio can switch off. The covers follow the scene. */
-type ToggleOverlayId = 'alerts' | 'goal' | 'subathon';
+type ToggleOverlayId = 'alerts' | 'goal' | 'subathon' | 'chat';
 
 interface StreamState {
   live: boolean;
@@ -160,6 +161,13 @@ const OVERLAY_ITEMS: Array<{
     label: 'Subathon clock',
     hint: 'The time left, counting down live.',
     path: '/overlay/subathon',
+    toggleable: true,
+  },
+  {
+    id: 'chat',
+    label: 'Chat corner',
+    hint: 'Twitch chat in the top left corner of the stream.',
+    path: '/overlay/chat',
     toggleable: true,
   },
   {
@@ -407,6 +415,13 @@ const OverlaySettingsSheet = ({
         </div>
       ) : null}
 
+      {id === 'chat' ? (
+        <p className="text-[13px] leading-relaxed text-base-content/50">
+          The latest Twitch messages draw in the top left corner while you are
+          live. Send a message in the chat panel to see it appear.
+        </p>
+      ) : null}
+
       {id === 'goal' ? (
         <div className="grid gap-3">
           <OverlayField label="Title">
@@ -508,7 +523,7 @@ const OverlaySettingsSheet = ({
           )}
           Copy OBS link
         </button>
-        {id !== 'alerts' ? (
+        {id !== 'alerts' && id !== 'chat' ? (
           <button
             type="button"
             onClick={() => void save()}
@@ -1740,6 +1755,16 @@ const StudioPage = () => {
                   className="absolute right-8 top-8 w-[520px] max-w-[90%]"
                 >
                   <SubathonClock state={overlayState} />
+                </OverlayMount>
+                <OverlayMount
+                  show={state?.overlays?.chat !== false}
+                  className="absolute left-8 top-8 w-[420px] max-w-[90%]"
+                >
+                  <ChatOverlay
+                    messages={chat}
+                    channel={chatChannel}
+                    connected={chatConnected}
+                  />
                 </OverlayMount>
                 <OverlayMount
                   show={state?.overlays?.alerts !== false}

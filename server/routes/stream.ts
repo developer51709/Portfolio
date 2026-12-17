@@ -334,7 +334,7 @@ export function createStreamRoutes(
       const body = (context.body ?? {}) as Record<string, unknown>;
       const id = String(body.id ?? '') as OverlayId;
       if (!OVERLAY_IDS.includes(id)) {
-        throw new HttpError(400, 'id must be alerts, goal or subathon');
+        throw new HttpError(400, 'id must be alerts, goal, subathon or chat');
       }
       if (typeof body.enabled !== 'boolean') {
         throw new HttpError(400, 'enabled must be true or false');

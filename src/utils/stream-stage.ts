@@ -20,6 +20,19 @@ export interface StageOverlays {
   alerts: boolean;
   goal: boolean;
   subathon: boolean;
+  chat: boolean;
+}
+
+export interface StageChatMessage {
+  seq: number;
+  id: string;
+  user: string;
+  name: string;
+  text: string;
+  color: string;
+  mod: boolean;
+  sub: boolean;
+  broadcaster: boolean;
 }
 
 export interface StageTwitchEvent {
@@ -47,6 +60,7 @@ export interface StageState {
   scene: StageScene;
   overlays: StageOverlays;
   twitch: StageTwitch | null;
+  chat: StageChatMessage[];
 }
 
 export interface Stage {
@@ -536,6 +550,133 @@ const drawGoal = (
   ctx.fillText(`of ${money(goal.target)}`, x + width - 24, y + 140);
 };
 
+/** Chat lines and their draw colours, wrapped to the panel's inner width. */
+interface ChatRun {
+  text: string;
+  color: string;
+}
+
+const wrapChatRuns = (
+  ctx: CanvasRenderingContext2D,
+  runs: ChatRun[],
+  maxWidth: number,
+  maxLines: number,
+): ChatRun[][] => {
+  const lines: ChatRun[][] = [];
+  let line: ChatRun[] = [];
+  let lineWidth = 0;
+
+  const pushLine = (): void => {
+    if (line.length > 0) lines.push(line);
+    line = [];
+    lineWidth = 0;
+  };
+
+  for (const run of runs) {
+    const parts = run.text.split(/(\s+)/).filter((part) => part.length > 0);
+    for (const part of parts) {
+      const space = /^\s+$/.test(part);
+      const width = ctx.measureText(part).width;
+      if (space) {
+        if (line.length === 0) continue;
+        if (lineWidth + width > maxWidth) {
+          pushLine();
+          continue;
+        }
+      } else if (line.length > 0 && lineWidth + width > maxWidth) {
+        pushLine();
+      }
+      const last = line[line.length - 1];
+      if (last && last.color === run.color) last.text += part;
+      else line.push({ text: part, color: run.color });
+      lineWidth += width;
+    }
+  }
+  pushLine();
+  return lines.slice(0, maxLines);
+};
+
+const CHAT_WIDTH = 420;
+const CHAT_X = 32;
+const CHAT_Y = 32;
+const CHAT_PAD = 16;
+const CHAT_VISIBLE = 6;
+const CHAT_MAX_LINES = 3;
+
+/** The chat corner, in the top left as the studio preview places it. */
+const drawChat = (
+  ctx: CanvasRenderingContext2D,
+  colors: StageColors,
+  chat: StageChatMessage[],
+  channel: string,
+): void => {
+  const recent = chat.slice(-CHAT_VISIBLE);
+  ctx.save();
+  ctx.font = font(500, 14);
+  const innerWidth = CHAT_WIDTH - CHAT_PAD * 2;
+  const laidOut = recent.map((message) => ({
+    message,
+    lines: wrapChatRuns(
+      ctx,
+      [
+        {
+          text: `${message.name || message.user}: `,
+          color: message.color || alpha(colors.text, 0.9),
+        },
+        { text: message.text, color: alpha(colors.text, 0.8) },
+      ],
+      innerWidth,
+      CHAT_MAX_LINES,
+    ),
+  }));
+  const bodyHeight =
+    laidOut.length === 0
+      ? 20
+      : laidOut.reduce((sum, item) => sum + item.lines.length * 20, 0) +
+        (laidOut.length - 1) * 6;
+  const headerHeight = 16;
+  const height = CHAT_PAD * 2 + headerHeight + 10 + bodyHeight;
+  const x = CHAT_X;
+  const y = CHAT_Y;
+
+  fillPanel(ctx, colors, x, y, CHAT_WIDTH, height);
+
+  ctx.textBaseline = 'middle';
+  ctx.font = font(600, 11);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = alpha(colors.text, 0.45);
+  ctx.fillText('CHAT', x + CHAT_PAD, y + CHAT_PAD + 8);
+  if (channel) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = alpha(colors.text, 0.35);
+    ctx.fillText(`#${channel}`, x + CHAT_WIDTH - CHAT_PAD, y + CHAT_PAD + 8);
+  }
+
+  let cursorY = y + CHAT_PAD + headerHeight + 10;
+  if (laidOut.length === 0) {
+    ctx.textAlign = 'left';
+    ctx.font = font(400, 13);
+    ctx.fillStyle = alpha(colors.text, 0.4);
+    ctx.fillText('Waiting for chat', x + CHAT_PAD, cursorY + 10);
+  } else {
+    ctx.textAlign = 'left';
+    ctx.font = font(500, 14);
+    for (const item of laidOut) {
+      for (const line of item.lines) {
+        let cursorX = x + CHAT_PAD;
+        for (const run of line) {
+          ctx.fillStyle = run.color;
+          ctx.fillText(run.text, cursorX, cursorY + 10);
+          cursorX += ctx.measureText(run.text).width;
+        }
+        cursorY += 20;
+      }
+      cursorY += 6;
+    }
+  }
+  ctx.restore();
+};
+
 /** The subathon clock, in the top right as the studio preview places it. */
 const drawSubathon = (
   ctx: CanvasRenderingContext2D,
@@ -894,7 +1035,7 @@ export const createStage = (options: {
   let coverLeaving = false;
 
   // How far each switchable overlay is into view; animated on every toggle.
-  const presence = { alerts: 0, goal: 0, subathon: 0 };
+  const presence = { alerts: 0, goal: 0, subathon: 0, chat: 0 };
 
   // One alert at a time, for the same six seconds as the DOM alert box.
   let alertSeen: number | null = null;
@@ -985,6 +1126,7 @@ export const createStage = (options: {
       live && state.overlays.subathon && twitch?.subathon.enabled,
     );
     const alertsWanted = Boolean(live && state.overlays.alerts);
+    const chatWanted = Boolean(live && state.overlays.chat);
     const stepPresence = (value: number, wantedOn: boolean): number =>
       wantedOn
         ? Math.min(1, value + dt / OVERLAY_IN_MS)
@@ -992,6 +1134,7 @@ export const createStage = (options: {
     presence.goal = stepPresence(presence.goal, goalWanted);
     presence.subathon = stepPresence(presence.subathon, subathonWanted);
     presence.alerts = stepPresence(presence.alerts, alertsWanted);
+    presence.chat = stepPresence(presence.chat, chatWanted);
 
     if (twitch) {
       if (live) {
@@ -1029,6 +1172,15 @@ export const createStage = (options: {
               twitch,
               Math.max(0, twitch.subathon.remainingMs - elapsed),
             ),
+        );
+      }
+      if (presence.chat > 0) {
+        withPresence(
+          ctx,
+          presence.chat,
+          { x: CHAT_X + CHAT_WIDTH / 2, y: CHAT_Y + 80 },
+          { x: -24, scale: 0.96 },
+          () => drawChat(ctx, colors, state.chat, twitch.channel),
         );
       }
       if (currentAlert && presence.alerts > 0) {

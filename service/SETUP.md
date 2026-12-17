@@ -229,7 +229,7 @@ shows the same picture the viewers get, overlays included.
 
 The stream started from the site carries those overlays itself. The broadcast
 page composes one 1920 x 1080 picture from the capture plus the same covers,
-alert box, donation goal and subathon clock, and sends that picture to Twitch,
+alert box, donation goal, subathon clock and chat corner, and sends that picture to Twitch,
 so no OBS is needed for them. That page runs on the VM and never hides, so the
 overlays keep their full frame rate whatever the studio tab does.
 
@@ -246,7 +246,7 @@ internal caches stay small; the picture stays 1920 x 1080 at 30 fps. Set
 instead.
 
 The studio's **Overlays** card lists every overlay with a settings button. The
-alert box, donation goal and subathon clock also have a switch: turned off,
+alert box, donation goal, subathon clock and chat corner also have a switch: turned off,
 their OBS source draws nothing, so it can stay in OBS while it is hidden. The
 starting soon and break screens have no switch; the stream scene alone shows
 or hides them. The switches live on the server, so every device follows them on

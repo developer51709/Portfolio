@@ -51,7 +51,7 @@ import StudioPage from './studio-page';
  *   admin        -> Owner-only console (Discord sign-in required)
  *   twitch       -> Stream donations, also served at the root of a `twitch.` host
  *   stream       -> The browser studio, also served at the root of a `stream.` host
- *   overlay/<kind> -> OBS browser sources: alerts, goal, subathon, scene, starting and break screens
+ *   overlay/<kind> -> OBS browser sources: alerts, goal, subathon, chat, scene, starting and break screens
  *   extension/panel -> The Twitch panel extension, loaded in Twitch's iframe
  *   evolve       -> Hidden design history page, not listed in the nav
  *   anything else -> The site's 404 error page
@@ -276,6 +276,7 @@ const GitProfile = ({ config }: { config: Config }) => {
     overlayKind === 'alerts' ||
     overlayKind === 'goal' ||
     overlayKind === 'subathon' ||
+    overlayKind === 'chat' ||
     overlayKind === 'starting' ||
     overlayKind === 'brb' ||
     overlayKind === 'scene'

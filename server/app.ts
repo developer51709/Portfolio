@@ -29,6 +29,7 @@ import socialProfile from './routes/social-profile.ts';
 import {
   twitchAuthCallback,
   twitchCallback,
+  twitchChat,
   twitchDonate,
   twitchEventSub,
   twitchExtensionPanel,
@@ -99,6 +100,7 @@ export function createApp(config: Config): App {
   // The Twitch stream: overlays poll the state, the donation page starts a
   // checkout, and Twitch's own webhooks feed subs and cheers. Never cached.
   api.get('/api/twitch/state', twitchState(config), { ttlSeconds: 0 });
+  api.get('/api/twitch/chat', twitchChat(config), { ttlSeconds: 0 });
   api.get('/api/twitch/live', twitchLive(config), { ttlSeconds: 0 });
   // The panel extension Twitch loads below the stream and in the About tab.
   api.get('/api/twitch/extension/panel', twitchExtensionPanel(config), {

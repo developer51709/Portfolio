@@ -90,6 +90,12 @@ const OVERLAYS = [
     hint: 'The time left, counting down live.',
   },
   {
+    id: 'chat',
+    label: 'Chat corner',
+    path: '/overlay/chat',
+    hint: 'The latest Twitch chat lines, in the top left corner.',
+  },
+  {
     id: 'starting',
     label: 'Starting soon',
     path: '/overlay/starting',
