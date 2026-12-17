@@ -1,5 +1,18 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import {
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+  type Variants,
+} from 'motion/react';
+import { FaBell, FaBolt, FaHeart, FaStar, FaUserPlus } from 'react-icons/fa';
+import type { IconType } from 'react-icons';
 import { sceneEase, softSpring, spring } from '../../utils/motion';
 import SiteBackground from '../site-background';
 
@@ -151,6 +164,40 @@ const alertKicker = (event: TwitchEvent): string => {
   }
 };
 
+const ALERT_ICONS: Record<string, IconType> = {
+  donation: FaHeart,
+  sub: FaStar,
+  follow: FaUserPlus,
+  cheer: FaBolt,
+  test: FaBell,
+};
+
+const ALERT_ACCENTS: Record<string, string> = {
+  donation: 'var(--color-error)',
+  sub: 'var(--color-accent)',
+  follow: 'var(--color-primary)',
+  cheer: 'var(--color-warning)',
+  test: 'var(--color-info)',
+};
+
+const alertIcon = (kind: EventKind): IconType => ALERT_ICONS[kind] ?? FaBell;
+const alertAccent = (kind: EventKind): string =>
+  ALERT_ACCENTS[kind] ?? 'var(--color-info)';
+
+/** Fixed burst around the alert card; seeded by index so each alert matches. */
+const ALERT_CONFETTI = Array.from({ length: 14 }, (_, index) => {
+  const angle = (index / 14) * Math.PI * 2 + ((index * 37) % 11) * 0.035;
+  const distance = 175 + ((index * 53) % 125);
+  return {
+    dx: Math.round(Math.cos(angle) * distance),
+    dy: Math.round(Math.sin(angle) * distance * 0.66 + 30),
+    rotate: (index % 2 === 0 ? 1 : -1) * (70 + (index % 5) * 24),
+    size: 5 + (index % 4) * 2,
+    round: index % 3 === 0,
+    delay: 0.04 + (index % 4) * 0.015,
+  };
+});
+
 export const AlertBox = ({ state }: { state: TwitchState | null }) => {
   const reduce = useReducedMotion();
   /** The newest id already on screen; set on the first load, so nothing replays. */
@@ -192,39 +239,241 @@ export const AlertBox = ({ state }: { state: TwitchState | null }) => {
     return () => window.clearTimeout(timer);
   }, [current]);
 
+  const cardVariants: Variants = reduce
+    ? {
+        hidden: { opacity: 0 },
+        show: { opacity: 1, transition: { duration: 0.15 } },
+        exit: { opacity: 0, transition: { duration: 0.12 } },
+      }
+    : {
+        hidden: { opacity: 0, y: 40, scale: 0.84, rotate: -1.5 },
+        show: {
+          opacity: 1,
+          y: 0,
+          scale: 1,
+          rotate: 0,
+          transition: {
+            ...softSpring,
+            staggerChildren: 0.055,
+            delayChildren: 0.08,
+          },
+        },
+        exit: {
+          opacity: 0,
+          y: -28,
+          scale: 0.92,
+          transition: { duration: 0.32, ease: sceneEase },
+        },
+      };
+
+  const itemVariants: Variants = reduce
+    ? {
+        hidden: { opacity: 0 },
+        show: { opacity: 1, transition: { duration: 0.15 } },
+        exit: { opacity: 0, transition: { duration: 0.1 } },
+      }
+    : {
+        hidden: { opacity: 0, y: 14, scale: 0.94 },
+        show: { opacity: 1, y: 0, scale: 1, transition: spring },
+        exit: { opacity: 0, y: -8, transition: { duration: 0.16 } },
+      };
+
+  const medallionVariants: Variants = reduce
+    ? {
+        hidden: { opacity: 0 },
+        show: { opacity: 1, transition: { duration: 0.15 } },
+        exit: { opacity: 0, transition: { duration: 0.1 } },
+      }
+    : {
+        hidden: { opacity: 0, scale: 0.35, rotate: -22 },
+        show: {
+          opacity: 1,
+          scale: 1,
+          rotate: 0,
+          transition: {
+            type: 'spring',
+            stiffness: 440,
+            damping: 19,
+            mass: 0.8,
+          },
+        },
+        exit: { opacity: 0, scale: 0.8, transition: { duration: 0.14 } },
+      };
+
+  const currentIcon = current ? alertIcon(current.kind) : FaBell;
+  const currentAccent = current ? alertAccent(current.kind) : undefined;
+  const Icon = currentIcon;
+  const accentStyle = currentAccent
+    ? ({ '--alert-accent': currentAccent } as CSSProperties)
+    : undefined;
+
   return (
-    <div aria-live="polite" className="grid place-items-center">
+    <div aria-live="polite" className="grid w-full place-items-center">
       <AnimatePresence mode="wait">
-        {current && (
+        {current ? (
           <motion.div
             key={current.id}
-            initial={
-              reduce ? { opacity: 0 } : { opacity: 0, y: 28, scale: 0.96 }
-            }
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -18, scale: 0.98 }}
-            transition={reduce ? { duration: 0 } : spring}
-            className="w-[min(560px,90%)] rounded-[var(--radius-box)] bg-panel p-7 text-center"
+            variants={cardVariants}
+            initial="hidden"
+            animate="show"
+            exit="exit"
+            className="relative isolate w-[600px] max-w-full"
+            style={accentStyle}
           >
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
-              {alertKicker(current)}
-            </p>
-
-            <p className="mt-2 text-lg font-medium text-base-content/70">
-              {current.name || 'Anonymous'}
-            </p>
-
-            <p className="mt-1 text-3xl font-bold tabular-nums text-base-content">
-              {alertDetail(current)}
-            </p>
-
-            {current.message ? (
-              <p className="mt-3 text-lg leading-relaxed text-base-content/70">
-                {current.message}
-              </p>
+            {!reduce ? (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 -z-10"
+              >
+                {ALERT_CONFETTI.map((piece, index) => (
+                  <motion.span
+                    key={index}
+                    className="absolute left-1/2 top-1/2 block"
+                    style={{
+                      width: piece.size,
+                      height: piece.round
+                        ? piece.size
+                        : Math.round(piece.size * 1.8),
+                      marginLeft: -piece.size / 2,
+                      marginTop: -(piece.size * 0.9),
+                      borderRadius: piece.round ? 999 : 2,
+                      backgroundColor:
+                        index % 3 === 0
+                          ? 'var(--color-base-content)'
+                          : index % 3 === 1
+                            ? 'var(--alert-accent)'
+                            : `color-mix(in srgb, var(--alert-accent) 45%, var(--color-base-content))`,
+                    }}
+                    initial={{ opacity: 0, x: 0, y: 0, scale: 0 }}
+                    animate={{
+                      opacity: [0, 0.9, 0],
+                      x: piece.dx,
+                      y: piece.dy,
+                      scale: [0.4, 1, 0.2],
+                      rotate: piece.rotate,
+                    }}
+                    transition={{
+                      duration: 1.15,
+                      delay: piece.delay,
+                      ease: sceneEase,
+                    }}
+                  />
+                ))}
+              </div>
             ) : null}
+
+            <motion.div
+              aria-hidden="true"
+              variants={itemVariants}
+              className="pointer-events-none absolute -inset-10 -z-10 rounded-[56px]"
+              style={{
+                background:
+                  'radial-gradient(closest-side, color-mix(in srgb, var(--alert-accent) 30%, transparent), transparent)',
+              }}
+            />
+
+            <div
+              className="relative overflow-hidden rounded-[32px] bg-panel px-8 pb-9 pt-8 text-center"
+              style={{
+                border:
+                  '1px solid color-mix(in srgb, var(--alert-accent) 32%, var(--color-line))',
+                boxShadow: '0 30px 80px -30px rgba(0, 0, 0, 0.85)',
+              }}
+            >
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 top-0 h-1.5"
+                style={{
+                  background:
+                    'linear-gradient(90deg, transparent, var(--alert-accent), transparent)',
+                }}
+              />
+              <div
+                aria-hidden="true"
+                className="absolute -right-20 -top-20 h-52 w-52 rounded-full opacity-[0.13]"
+                style={{ backgroundColor: 'var(--alert-accent)' }}
+              />
+
+              <motion.div
+                variants={itemVariants}
+                className="flex justify-center"
+              >
+                <span
+                  className="inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.2em]"
+                  style={{
+                    color: 'var(--alert-accent)',
+                    backgroundColor:
+                      'color-mix(in srgb, var(--alert-accent) 14%, var(--color-panel))',
+                    boxShadow:
+                      'inset 0 0 0 1px color-mix(in srgb, var(--alert-accent) 38%, transparent)',
+                  }}
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: 'var(--alert-accent)' }}
+                  />
+                  {alertKicker(current)}
+                </span>
+              </motion.div>
+
+              <motion.div
+                variants={medallionVariants}
+                className="mx-auto mt-5 grid h-[76px] w-[76px] place-items-center rounded-[26px]"
+                style={{
+                  backgroundColor:
+                    'color-mix(in srgb, var(--alert-accent) 16%, var(--color-panel))',
+                  boxShadow:
+                    'inset 0 0 0 1px color-mix(in srgb, var(--alert-accent) 45%, transparent), 0 14px 34px -16px var(--alert-accent)',
+                }}
+              >
+                <Icon
+                  className="h-8 w-8"
+                  style={{ color: 'var(--alert-accent)' }}
+                />
+              </motion.div>
+
+              <motion.p
+                variants={itemVariants}
+                className="mt-4 text-[21px] font-medium leading-tight text-base-content/70"
+              >
+                {current.name || 'Anonymous'}
+              </motion.p>
+
+              <motion.p
+                variants={itemVariants}
+                className="mt-1.5 text-[46px] font-extrabold leading-none tracking-[-0.03em] tabular-nums text-base-content"
+              >
+                {alertDetail(current)}
+              </motion.p>
+
+              {current.message ? (
+                <motion.p
+                  variants={itemVariants}
+                  className="mx-auto mt-4 max-w-[460px] rounded-2xl bg-field px-4 py-3 text-[18px] leading-snug text-base-content/75"
+                >
+                  {current.message}
+                </motion.p>
+              ) : null}
+
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 h-1 bg-field"
+              >
+                <motion.div
+                  className="h-full origin-left"
+                  style={{ backgroundColor: 'var(--alert-accent)' }}
+                  initial={{ scaleX: 1 }}
+                  animate={{ scaleX: 0 }}
+                  transition={
+                    reduce
+                      ? { duration: 0 }
+                      : { duration: ALERT_MS / 1000, ease: 'linear' }
+                  }
+                />
+              </div>
+            </div>
           </motion.div>
-        )}
+        ) : null}
       </AnimatePresence>
     </div>
   );
@@ -238,7 +487,7 @@ export const GoalBar = ({ state }: { state: TwitchState | null }) => {
   const percent = Math.min(100, Math.max(0, (goal.raised / goal.target) * 100));
 
   return (
-    <div className="w-[min(640px,90%)] rounded-[var(--radius-box)] bg-panel p-6">
+    <div className="w-[640px] max-w-full rounded-[var(--radius-box)] bg-panel p-6">
       <div className="flex items-baseline justify-between gap-4">
         <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-base-content/45">
           Donation goal
@@ -292,7 +541,7 @@ export const SubathonClock = ({ state }: { state: TwitchState | null }) => {
   if (!state || !state.subathon.enabled) return null;
 
   return (
-    <div className="w-[min(520px,90%)] rounded-[var(--radius-box)] bg-panel p-7 text-center">
+    <div className="w-[520px] max-w-full rounded-[var(--radius-box)] bg-panel p-7 text-center">
       <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-base-content/45">
         Subathon
       </p>
@@ -501,11 +750,62 @@ const SceneOverlay = ({
   );
 };
 
+/**
+ * Mounts an overlay with an entrance and an exit. The studio switch changes
+ * `show`, so a source leaves the picture with a slide and settle instead of a
+ * hard cut, and comes back the same way.
+ */
+export const OverlayMount = ({
+  show,
+  className,
+  children,
+}: {
+  show: boolean;
+  className?: string;
+  children: ReactNode;
+}) => {
+  const reduce = useReducedMotion();
+  return (
+    <AnimatePresence initial={false}>
+      {show ? (
+        <motion.div
+          key="overlay"
+          className={`grid place-items-center ${className ?? ''}`}
+          initial={reduce ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.95 }}
+          animate={{
+            opacity: 1,
+            y: 0,
+            scale: 1,
+            transition: reduce ? { duration: 0.15 } : softSpring,
+          }}
+          exit={
+            reduce
+              ? { opacity: 0, transition: { duration: 0.12 } }
+              : {
+                  opacity: 0,
+                  y: -14,
+                  scale: 0.96,
+                  transition: { duration: 0.28, ease: sceneEase },
+                }
+          }
+        >
+          {children}
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
+  );
+};
+
 const OverlayPage = ({ kind }: { kind: OverlayKind }) => {
   const state = useTwitchState();
   const { scene, overlays } = useSceneState();
   /** A switch that was never set counts as on. */
   const on = (id: OverlayId): boolean => overlays[id] !== false;
+  const goalOn =
+    on('goal') &&
+    Boolean(state?.goal?.enabled) &&
+    (state?.goal.target ?? 0) > 0;
+  const subathonOn = on('subathon') && Boolean(state?.subathon?.enabled);
 
   // The page must be see-through for OBS. The class removes the site fill on
   // both elements: the canvas takes its colour from the root element, so the
@@ -521,9 +821,15 @@ const OverlayPage = ({ kind }: { kind: OverlayKind }) => {
 
   return (
     <div className="pointer-events-none fixed inset-0 grid place-items-center p-8">
-      {kind === 'alerts' && on('alerts') && <AlertBox state={state} />}
-      {kind === 'goal' && on('goal') && <GoalBar state={state} />}
-      {kind === 'subathon' && on('subathon') && <SubathonClock state={state} />}
+      <OverlayMount show={kind === 'alerts' && on('alerts')} className="w-full">
+        <AlertBox state={state} />
+      </OverlayMount>
+      <OverlayMount show={kind === 'goal' && goalOn} className="w-full">
+        <GoalBar state={state} />
+      </OverlayMount>
+      <OverlayMount show={kind === 'subathon' && subathonOn} className="w-full">
+        <SubathonClock state={state} />
+      </OverlayMount>
       {kind === 'starting' && <StartingScreen state={state} />}
       {kind === 'brb' && <BrbScreen state={state} />}
       {kind === 'scene' && <SceneOverlay state={state} scene={scene} />}

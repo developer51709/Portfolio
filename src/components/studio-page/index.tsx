@@ -36,6 +36,7 @@ import {
   AlertBox,
   BrbScreen,
   GoalBar,
+  OverlayMount,
   StartingScreen,
   SubathonClock,
   type TwitchState,
@@ -1721,21 +1722,31 @@ const StudioPage = () => {
             </AnimatePresence>
             {state?.scene === 'live' ? (
               <>
-                {state?.overlays?.goal !== false ? (
-                  <div className="absolute inset-x-0 bottom-10 flex justify-center">
-                    <GoalBar state={overlayState} />
-                  </div>
-                ) : null}
-                {state?.overlays?.subathon !== false ? (
-                  <div className="absolute right-8 top-8">
-                    <SubathonClock state={overlayState} />
-                  </div>
-                ) : null}
-                {state?.overlays?.alerts !== false ? (
-                  <div className="absolute inset-0 grid place-items-center">
-                    <AlertBox state={overlayState} />
-                  </div>
-                ) : null}
+                <OverlayMount
+                  show={
+                    state?.overlays?.goal !== false &&
+                    overlayState?.goal?.enabled === true &&
+                    overlayState.goal.target > 0
+                  }
+                  className="absolute inset-x-0 bottom-10"
+                >
+                  <GoalBar state={overlayState} />
+                </OverlayMount>
+                <OverlayMount
+                  show={
+                    state?.overlays?.subathon !== false &&
+                    overlayState?.subathon?.enabled === true
+                  }
+                  className="absolute right-8 top-8 w-[520px] max-w-[90%]"
+                >
+                  <SubathonClock state={overlayState} />
+                </OverlayMount>
+                <OverlayMount
+                  show={state?.overlays?.alerts !== false}
+                  className="absolute inset-0"
+                >
+                  <AlertBox state={overlayState} />
+                </OverlayMount>
               </>
             ) : null}
           </div>

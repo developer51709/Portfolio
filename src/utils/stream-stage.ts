@@ -66,6 +66,10 @@ interface StageColors {
   field: string;
   text: string;
   primary: string;
+  accent: string;
+  warning: string;
+  error: string;
+  info: string;
   blobA: string;
   blobB: string;
 }
@@ -76,6 +80,10 @@ const DEFAULT_COLORS: StageColors = {
   field: '#1f1f28',
   text: '#e7e7ec',
   primary: '#4f7cff',
+  accent: '#a78bfa',
+  warning: '#facc15',
+  error: '#f87171',
+  info: '#38bdf8',
   blobA: 'rgb(36, 46, 86)',
   blobB: 'rgb(47, 35, 55)',
 };
@@ -133,6 +141,10 @@ const readColors = (): StageColors => {
     field: token('--color-field', DEFAULT_COLORS.field),
     text: token('--color-base-content', DEFAULT_COLORS.text),
     primary: token('--color-primary', DEFAULT_COLORS.primary),
+    accent: token('--color-accent', DEFAULT_COLORS.accent),
+    warning: token('--color-warning', DEFAULT_COLORS.warning),
+    error: token('--color-error', DEFAULT_COLORS.error),
+    info: token('--color-info', DEFAULT_COLORS.info),
     blobA: mixColor(primaryContainer, bg, 0.72),
     blobB: mixColor(tertiaryContainer, bg, 0.72),
   };
@@ -245,6 +257,31 @@ const roundRect = (
   ctx.arcTo(x, y + height, x, y, r);
   ctx.arcTo(x, y, x + width, y, r);
   ctx.closePath();
+};
+
+const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
+
+/** Decelerating curve: quick to start, soft to settle. */
+const easeOutCubic = (value: number): number => 1 - (1 - clamp01(value)) ** 3;
+
+/** Slow at both ends, for a switch that turns on or off. */
+const easeInOutCubic = (value: number): number => {
+  const t = clamp01(value);
+  return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+};
+
+/** A small overshoot, so an alert card pops into place. */
+const easeOutBack = (value: number): number => {
+  const t = clamp01(value);
+  const c1 = 1.35;
+  const c3 = c1 + 1;
+  return 1 + c3 * (t - 1) ** 3 + c1 * (t - 1) ** 2;
+};
+
+/** Stable pseudo-random value for one alert's confetti. */
+const seeded = (seed: number, index: number): number => {
+  const value = Math.sin(seed * 127.1 + index * 311.7) * 43758.5453;
+  return value - Math.floor(value);
 };
 
 const fillPanel = (
@@ -430,7 +467,7 @@ const drawGoal = (
   twitch: StageTwitch,
 ): void => {
   const { goal } = twitch;
-  if (!goal.enabled || goal.target <= 0) return;
+  if (goal.target <= 0) return;
 
   const width = 640;
   const x = (WIDTH - width) / 2;
@@ -481,8 +518,6 @@ const drawSubathon = (
   twitch: StageTwitch,
   remainingMs: number,
 ): void => {
-  if (!twitch.subathon.enabled) return;
-
   const width = 520;
   const height = 190;
   const x = WIDTH - 32 - width;
@@ -515,77 +550,371 @@ const drawSubathon = (
 
 /** The newest event, while it is younger than an alert lives. */
 const ALERT_MS = 6000;
+const ALERT_EXIT_MS = 360;
+const ALERT_ENTER_MS = 520;
+const ALERT_WIDTH = 600;
 
-const drawAlert = (
+const alertAccent = (colors: StageColors, kind: string): string => {
+  switch (kind) {
+    case 'donation':
+      return colors.error;
+    case 'sub':
+      return colors.accent;
+    case 'follow':
+      return colors.primary;
+    case 'cheer':
+      return colors.warning;
+    default:
+      return colors.info;
+  }
+};
+
+const drawStar = (
   ctx: CanvasRenderingContext2D,
-  colors: StageColors,
-  twitch: StageTwitch,
+  cx: number,
+  cy: number,
+  outer: number,
+  inner: number,
 ): void => {
-  const event = twitch.events[0];
-  if (!event) return;
-  const age = Date.now() - new Date(event.at).getTime();
-  if (Number.isNaN(age) || age < 0 || age > ALERT_MS) return;
+  ctx.beginPath();
+  for (let index = 0; index < 10; index += 1) {
+    const radius = index % 2 === 0 ? outer : inner;
+    const angle = -Math.PI / 2 + (index * Math.PI) / 5;
+    const px = cx + Math.cos(angle) * radius;
+    const py = cy + Math.sin(angle) * radius;
+    if (index === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+};
 
-  const fadeIn = Math.min(1, age / 300);
-  const fadeOut = Math.min(1, (ALERT_MS - age) / 400);
-  const opacity = Math.min(fadeIn, fadeOut);
-
-  const width = 560;
-  const x = (WIDTH - width) / 2;
-  const detail = alertDetail(event);
-
+/** The alert's icon, drawn in the same 24 px grid as the site icons. */
+const drawAlertIcon = (
+  ctx: CanvasRenderingContext2D,
+  kind: string,
+  cx: number,
+  cy: number,
+  size: number,
+  color: string,
+): void => {
   ctx.save();
-  ctx.globalAlpha = opacity;
+  ctx.translate(cx, cy);
+  const scale = size / 24;
+  ctx.scale(scale, scale);
+  ctx.fillStyle = color;
 
-  // Measure the panel height: kicker, name, detail, optional message.
-  ctx.font = font(400, 18);
-  const messageLines = event.message
-    ? wrapText(ctx, event.message, width - 56)
-    : [];
-  const height =
-    28 +
-    16 +
-    14 +
-    18 +
-    12 +
-    34 +
-    (messageLines.length > 0 ? 16 + messageLines.length * 26 : 0) +
-    24;
-  const y = (HEIGHT - height) / 2;
-
-  ctx.globalAlpha = opacity;
-  fillPanel(ctx, colors, x, y, width, height);
-  ctx.globalAlpha = opacity;
-
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  let cursor = y + 28;
-
-  ctx.font = font(600, 11);
-  ctx.fillStyle = colors.primary;
-  ctx.fillText(alertKicker(event).toUpperCase(), WIDTH / 2, cursor + 8);
-  cursor += 16 + 8;
-
-  ctx.font = font(500, 18);
-  ctx.fillStyle = alpha(colors.text, 0.7);
-  ctx.fillText(event.name || 'Anonymous', WIDTH / 2, cursor + 10);
-  cursor += 12 + 18;
-
-  ctx.font = font(700, 30);
-  ctx.fillStyle = colors.text;
-  ctx.fillText(detail, WIDTH / 2, cursor + 18);
-  cursor += 34;
-
-  if (messageLines.length > 0) {
-    ctx.font = font(400, 18);
-    ctx.fillStyle = alpha(colors.text, 0.7);
-    cursor += 16;
-    for (const line of messageLines) {
-      ctx.fillText(line, WIDTH / 2, cursor + 12);
-      cursor += 26;
+  switch (kind) {
+    case 'donation': {
+      ctx.beginPath();
+      ctx.moveTo(0, 9);
+      ctx.bezierCurveTo(-15, -1, -12, -12, -5, -12);
+      ctx.bezierCurveTo(-1, -12, 0, -9, 0, -6);
+      ctx.bezierCurveTo(0, -9, 1, -12, 5, -12);
+      ctx.bezierCurveTo(12, -12, 15, -1, 0, 9);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'sub':
+      drawStar(ctx, 0, 0, 12, 5.2);
+      break;
+    case 'follow': {
+      ctx.beginPath();
+      ctx.arc(-3, -6, 5, 0, Math.PI * 2);
+      ctx.fill();
+      roundRect(ctx, -13, 1, 20, 11, 5.5);
+      ctx.fill();
+      roundRect(ctx, 7, -9, 4, 12, 2);
+      ctx.fill();
+      roundRect(ctx, 3, -5, 12, 4, 2);
+      ctx.fill();
+      break;
+    }
+    case 'cheer': {
+      ctx.beginPath();
+      ctx.moveTo(2, -13);
+      ctx.lineTo(-8, 2);
+      ctx.lineTo(-1, 2);
+      ctx.lineTo(-3, 13);
+      ctx.lineTo(8, -2);
+      ctx.lineTo(1, -2);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    default: {
+      ctx.beginPath();
+      ctx.moveTo(0, -12);
+      ctx.bezierCurveTo(8, -12, 10, -5, 10, 2);
+      ctx.quadraticCurveTo(10, 6, 12, 8);
+      ctx.lineTo(-12, 8);
+      ctx.quadraticCurveTo(-10, 6, -10, 2);
+      ctx.bezierCurveTo(-10, -5, -8, -12, 0, -12);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 10.5, 3, 0, Math.PI * 2);
+      ctx.fill();
+      break;
     }
   }
 
+  ctx.restore();
+};
+
+/**
+ * The alert card on the broadcast canvas. It matches the DOM alert: a coloured
+ * halo, a burst of confetti, an icon medallion, staggered text, a drain bar
+ * and a springy entrance with a clean lift on exit.
+ */
+const drawAlert = (
+  ctx: CanvasRenderingContext2D,
+  colors: StageColors,
+  event: StageTwitchEvent,
+  elapsed: number,
+  presence: number,
+  reduce: boolean,
+): void => {
+  const accent = alertAccent(colors, event.kind);
+  const width = ALERT_WIDTH;
+  const x = (WIDTH - width) / 2;
+  const cx = WIDTH / 2;
+  const cy = HEIGHT / 2;
+  const detail = alertDetail(event);
+
+  ctx.save();
+  ctx.font = font(400, 18);
+  const messageLines = event.message
+    ? wrapText(ctx, event.message, width - 128)
+    : [];
+  const messageBlock =
+    messageLines.length > 0 ? 20 + messageLines.length * 26 + 32 : 0;
+  const height = 32 + 30 + 24 + 76 + 22 + 26 + 8 + 50 + messageBlock + 34;
+  const y = (HEIGHT - height) / 2;
+
+  const enter = clamp01(elapsed / ALERT_ENTER_MS);
+  const pop = reduce ? 1 : easeOutBack(enter);
+  const enterAlpha = reduce ? 1 : clamp01(elapsed / 260);
+  const leave = clamp01((elapsed - ALERT_MS) / ALERT_EXIT_MS);
+  const leaveEase = easeInOutCubic(leave);
+  const presenceEase = easeInOutCubic(presence);
+  const rootAlpha = Math.min(enterAlpha, 1 - leaveEase) * presenceEase;
+  if (rootAlpha <= 0.001) {
+    ctx.restore();
+    return;
+  }
+
+  const scale = (0.84 + 0.16 * pop) * (1 - 0.08 * leaveEase);
+  const offsetY = reduce
+    ? 0
+    : 46 * (1 - pop) - 30 * leaveEase + 14 * (1 - presenceEase);
+  const rotation = reduce ? 0 : ((-1.5 * Math.PI) / 180) * (1 - enter);
+
+  ctx.globalAlpha = rootAlpha;
+  ctx.translate(cx, cy + offsetY);
+  ctx.rotate(rotation);
+  ctx.scale(scale, scale);
+  ctx.translate(-cx, -cy);
+
+  // Soft coloured halo behind the card.
+  const halo = ctx.createRadialGradient(cx, cy, 120, cx, cy, 520);
+  halo.addColorStop(
+    0,
+    alpha(accent, 0.22 * (0.9 + 0.1 * Math.sin(elapsed / 380))),
+  );
+  halo.addColorStop(1, alpha(accent, 0));
+  ctx.fillStyle = halo;
+  ctx.fillRect(cx - 520, cy - 520, 1040, 1040);
+
+  // Confetti bursts from behind the card, then falls away.
+  const burst = clamp01((elapsed - 80) / 1150);
+  if (!reduce && burst > 0 && burst < 1) {
+    const eased = easeOutCubic(burst);
+    const fade = Math.sin(Math.PI * Math.min(1, burst * 1.08));
+    for (let index = 0; index < 14; index += 1) {
+      const r1 = seeded(event.id, index);
+      const r2 = seeded(event.id, index + 40);
+      const r3 = seeded(event.id, index + 80);
+      const angle = (index / 14) * Math.PI * 2 + r1 * 0.55;
+      const distance = (180 + r2 * 200) * eased;
+      const px = cx + Math.cos(angle) * distance;
+      const py = cy + Math.sin(angle) * distance * 0.66 + 44 * burst * burst;
+      const size = 4 + r3 * 6;
+      ctx.save();
+      ctx.globalAlpha = rootAlpha * fade;
+      ctx.translate(px, py);
+      ctx.rotate((index % 2 === 0 ? 1 : -1) * burst * 3 + r1 * Math.PI);
+      ctx.fillStyle =
+        index % 3 === 0
+          ? colors.text
+          : index % 3 === 1
+            ? accent
+            : mixColor(accent, colors.text, 0.4);
+      if (index % 3 === 0) {
+        ctx.beginPath();
+        ctx.arc(0, 0, size / 2, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        roundRect(ctx, -size / 2, -size, size, size * 2, 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  // Card shell, interior glow, top bar, border and drain bar.
+  roundRect(ctx, x, y, width, height, 32);
+  ctx.fillStyle = colors.panel;
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  const glow = ctx.createRadialGradient(cx, y - 10, 0, cx, y - 10, 360);
+  glow.addColorStop(0, alpha(accent, 0.18));
+  glow.addColorStop(1, alpha(accent, 0));
+  ctx.fillStyle = glow;
+  ctx.fillRect(x, y, width, height);
+  const bar = ctx.createLinearGradient(x, 0, x + width, 0);
+  bar.addColorStop(0, alpha(accent, 0));
+  bar.addColorStop(0.5, accent);
+  bar.addColorStop(1, alpha(accent, 0));
+  ctx.fillStyle = bar;
+  ctx.fillRect(x, y, width, 5);
+  const remaining = clamp01(1 - elapsed / ALERT_MS);
+  ctx.fillStyle = colors.field;
+  ctx.fillRect(x, y + height - 4, width, 4);
+  ctx.fillStyle = accent;
+  ctx.fillRect(x, y + height - 4, width * remaining, 4);
+  ctx.restore();
+  roundRect(ctx, x, y, width, height, 32);
+  ctx.strokeStyle = alpha(accent, 0.34);
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const revealStep = (delay: number): { a: number; dy: number } => {
+    if (reduce) return { a: 1, dy: 0 };
+    const step = clamp01((elapsed - delay) / 420);
+    return { a: easeOutCubic(step), dy: 12 * (1 - easeOutCubic(step)) };
+  };
+
+  const pillTop = y + 32;
+  const medalTop = pillTop + 30 + 24;
+  const nameTop = medalTop + 76 + 22;
+  const detailTop = nameTop + 26 + 8;
+  const messageTop = detailTop + 50 + 20;
+
+  // Kicker pill.
+  const kicker = alertKicker(event).toUpperCase();
+  const rK = revealStep(100);
+  ctx.save();
+  ctx.globalAlpha = rootAlpha * rK.a;
+  ctx.font = font(700, 12);
+  const kickerW = ctx.measureText(kicker).width;
+  const pillW = kickerW + 55;
+  const pillX = cx - pillW / 2;
+  const pillY = pillTop + rK.dy;
+  roundRect(ctx, pillX, pillY, pillW, 30, 15);
+  ctx.fillStyle = mixColor(accent, colors.panel, 0.14);
+  ctx.fill();
+  ctx.strokeStyle = alpha(accent, 0.38);
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(pillX + 23, pillY + 15, 3.5, 0, Math.PI * 2);
+  ctx.fillStyle = accent;
+  ctx.fill();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = accent;
+  ctx.fillText(kicker, pillX + 35, pillY + 16);
+  ctx.restore();
+
+  // Icon medallion, with its own small pop.
+  const rM = revealStep(170);
+  const medalT = reduce ? 1 : clamp01((elapsed - 170) / 420);
+  const medalEase = reduce ? 1 : easeOutBack(medalT);
+  const medalSize = 76;
+  const medalX = cx - medalSize / 2;
+  const medalY = medalTop + rM.dy;
+  ctx.save();
+  ctx.globalAlpha = rootAlpha * rM.a;
+  ctx.translate(medalX + medalSize / 2, medalY + medalSize / 2);
+  const medalScale = reduce ? 1 : 0.45 + 0.55 * medalEase;
+  ctx.scale(medalScale, medalScale);
+  ctx.rotate(reduce ? 0 : ((-18 * Math.PI) / 180) * (1 - clamp01(medalT)));
+  roundRect(ctx, -medalSize / 2, -medalSize / 2, medalSize, medalSize, 26);
+  ctx.fillStyle = mixColor(accent, colors.panel, 0.16);
+  ctx.fill();
+  ctx.strokeStyle = alpha(accent, 0.45);
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  drawAlertIcon(ctx, event.kind, 0, 0, 30, accent);
+  ctx.restore();
+
+  // Name.
+  const rN = revealStep(240);
+  ctx.save();
+  ctx.globalAlpha = rootAlpha * rN.a;
+  ctx.font = font(500, 21);
+  ctx.fillStyle = alpha(colors.text, 0.72);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(event.name || 'Anonymous', cx, nameTop + 13 + rN.dy, width - 96);
+  ctx.restore();
+
+  // Detail.
+  const rD = revealStep(300);
+  ctx.save();
+  ctx.globalAlpha = rootAlpha * rD.a;
+  ctx.font = font(800, 46);
+  ctx.fillStyle = colors.text;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(detail, cx, detailTop + 25 + rD.dy, width - 80);
+  ctx.restore();
+
+  // Message in its own inset panel.
+  if (messageLines.length > 0) {
+    const rMsg = revealStep(360);
+    const boxX = x + 44;
+    const boxW = width - 88;
+    const boxH = messageLines.length * 26 + 32;
+    const boxY = messageTop + rMsg.dy;
+    ctx.save();
+    ctx.globalAlpha = rootAlpha * rMsg.a;
+    roundRect(ctx, boxX, boxY, boxW, boxH, 16);
+    ctx.fillStyle = colors.field;
+    ctx.fill();
+    ctx.font = font(400, 18);
+    ctx.fillStyle = alpha(colors.text, 0.78);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    messageLines.forEach((line, index) => {
+      ctx.fillText(line, cx, boxY + 16 + 13 + index * 26, boxW - 32);
+    });
+    ctx.restore();
+  }
+
+  ctx.restore();
+};
+
+/** Fade and move an overlay in or out around its own anchor. */
+const withPresence = (
+  ctx: CanvasRenderingContext2D,
+  amount: number,
+  anchor: { x: number; y: number },
+  offset: { x?: number; y?: number; scale?: number },
+  draw: () => void,
+): void => {
+  if (amount <= 0) return;
+  const eased = easeInOutCubic(amount);
+  const scale = 1 - (1 - eased) * (1 - (offset.scale ?? 1));
+  ctx.save();
+  ctx.globalAlpha *= eased;
+  ctx.translate(anchor.x, anchor.y);
+  ctx.scale(scale, scale);
+  ctx.translate(-anchor.x, -anchor.y);
+  ctx.translate((offset.x ?? 0) * (1 - eased), (offset.y ?? 0) * (1 - eased));
+  draw();
   ctx.restore();
 };
 
@@ -614,6 +943,11 @@ export const createStage = (options: {
   const started = performance.now();
   let last = started;
   let lastDraw = 0;
+  const reduce =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const OVERLAY_IN_MS = 420;
+  const OVERLAY_OUT_MS = 300;
 
   // The cover in the picture, and its fade: in over 0.65 s, out over 0.45 s,
   // the same timing the OBS scene source uses.
@@ -621,6 +955,34 @@ export const createStage = (options: {
     options.state.scene === 'live' ? null : options.state.scene;
   let coverAlpha = cover ? 0 : 0;
   let coverLeaving = false;
+
+  // How far each switchable overlay is into view; animated on every toggle.
+  const presence = { alerts: 0, goal: 0, subathon: 0 };
+
+  // One alert at a time, for the same six seconds as the DOM alert box.
+  let alertSeen: number | null = null;
+  const alertQueue: StageTwitchEvent[] = [];
+  let currentAlert: StageTwitchEvent | null = null;
+  let alertElapsed = 0;
+
+  const queueNewAlerts = (twitch: StageTwitch | null): void => {
+    if (!twitch) return;
+    const newest = twitch.events.reduce(
+      (max, event) => Math.max(max, event.id),
+      0,
+    );
+    if (alertSeen === null) {
+      alertSeen = newest;
+      return;
+    }
+    if (newest <= alertSeen) return;
+    const fresh = twitch.events
+      .filter((event) => event.id > (alertSeen ?? 0))
+      .sort((a, b) => a.id - b.id);
+    alertSeen = newest;
+    alertQueue.push(...fresh);
+  };
+  queueNewAlerts(options.state.twitch);
 
   const draw = (): void => {
     if (stopped) return;
@@ -675,18 +1037,73 @@ export const createStage = (options: {
     }
 
     const twitch = state.twitch;
-    if (twitch && state.scene === 'live') {
-      if (state.overlays.goal) drawGoal(ctx, colors, twitch);
-      if (state.overlays.subathon) {
-        const elapsed = Date.now() - stateAt;
-        drawSubathon(
+    const live = state.scene === 'live' && twitch !== null;
+    const goalWanted = Boolean(
+      live &&
+      state.overlays.goal &&
+      twitch?.goal.enabled &&
+      twitch.goal.target > 0,
+    );
+    const subathonWanted = Boolean(
+      live && state.overlays.subathon && twitch?.subathon.enabled,
+    );
+    const alertsWanted = Boolean(live && state.overlays.alerts);
+    const stepPresence = (value: number, wantedOn: boolean): number =>
+      wantedOn
+        ? Math.min(1, value + dt / OVERLAY_IN_MS)
+        : Math.max(0, value - dt / OVERLAY_OUT_MS);
+    presence.goal = stepPresence(presence.goal, goalWanted);
+    presence.subathon = stepPresence(presence.subathon, subathonWanted);
+    presence.alerts = stepPresence(presence.alerts, alertsWanted);
+
+    if (twitch) {
+      if (live) {
+        if (!currentAlert && alertQueue.length > 0) {
+          currentAlert = alertQueue.shift() ?? null;
+          alertElapsed = 0;
+        } else if (currentAlert) {
+          alertElapsed += dt;
+          if (alertElapsed >= ALERT_MS + ALERT_EXIT_MS) {
+            currentAlert = alertQueue.shift() ?? null;
+            alertElapsed = 0;
+          }
+        }
+      }
+      if (presence.goal > 0) {
+        withPresence(
           ctx,
-          colors,
-          twitch,
-          Math.max(0, twitch.subathon.remainingMs - elapsed),
+          presence.goal,
+          { x: WIDTH / 2, y: HEIGHT - 40 - 98 },
+          { y: 26, scale: 0.96 },
+          () => drawGoal(ctx, colors, twitch),
         );
       }
-      if (state.overlays.alerts) drawAlert(ctx, colors, twitch);
+      if (presence.subathon > 0) {
+        const elapsed = Date.now() - stateAt;
+        withPresence(
+          ctx,
+          presence.subathon,
+          { x: WIDTH - 32 - 260, y: 32 + 95 },
+          { x: 24, scale: 0.95 },
+          () =>
+            drawSubathon(
+              ctx,
+              colors,
+              twitch,
+              Math.max(0, twitch.subathon.remainingMs - elapsed),
+            ),
+        );
+      }
+      if (currentAlert && presence.alerts > 0) {
+        drawAlert(
+          ctx,
+          colors,
+          currentAlert,
+          alertElapsed,
+          presence.alerts,
+          reduce,
+        );
+      }
     }
 
     if (cover) {
@@ -751,6 +1168,7 @@ export const createStage = (options: {
   return {
     stream,
     setState: (next: StageState): void => {
+      queueNewAlerts(next.twitch);
       state = next;
       stateAt = Date.now();
     },
