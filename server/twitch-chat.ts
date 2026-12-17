@@ -35,6 +35,7 @@ interface Bridge {
   socket: WebSocket | null;
   connected: boolean;
   error: string;
+  identity: { user: string; name: string } | null;
   messages: ChatMessage[];
   seq: number;
   timer: ReturnType<typeof setTimeout> | null;
@@ -88,6 +89,7 @@ function bridgeFor(dataDir: string, channel: string): Bridge {
     socket: null,
     connected: false,
     error: '',
+    identity: null,
     messages: [],
     seq: 0,
     timer: null,
@@ -97,12 +99,19 @@ function bridgeFor(dataDir: string, channel: string): Bridge {
   return bridge;
 }
 
+/** PRIVMSG puts the sender's login in the IRC prefix, not in the tags. */
+function loginFromLine(line: string): string {
+  const prefix = line.split(' ').find((part) => part.startsWith(':'));
+  return prefix?.slice(1).split('!')[0] ?? '';
+}
+
 function push(
   bridge: Bridge,
   tags: Record<string, string>,
   text: string,
+  login: string,
 ): void {
-  const user = tags['login'] ?? '';
+  const user = login || tags['login'] || '';
   if (!user) return;
   const message: ChatMessage = {
     seq: (bridge.seq += 1),
@@ -135,6 +144,10 @@ async function connect(dataDir: string, bridge: Bridge): Promise<void> {
   if (bridge.stopped) return;
 
   const { auth } = session;
+  bridge.identity = {
+    user: auth.login,
+    name: auth.displayName || auth.login,
+  };
   const socket = new WebSocket(IRC_URL);
   bridge.socket = socket;
 
@@ -159,7 +172,9 @@ async function connect(dataDir: string, bridge: Bridge): Promise<void> {
         const tags = parseTags(line);
         const index = line.indexOf('PRIVMSG');
         const bodyIndex = line.indexOf(' :', index);
-        if (bodyIndex >= 0) push(bridge, tags, line.slice(bodyIndex + 2));
+        if (bodyIndex >= 0) {
+          push(bridge, tags, line.slice(bodyIndex + 2), loginFromLine(line));
+        }
         continue;
       }
       if (line.startsWith('@msg-id=login_authentication_failed')) {
@@ -214,7 +229,29 @@ export function chatMessages(dataDir: string, after: number): ChatMessage[] {
 export function sendChatMessage(dataDir: string, text: string): boolean {
   const bridge = bridges.get(dataDir);
   if (!bridge?.connected || !bridge.socket) return false;
-  bridge.socket.send(`PRIVMSG #${bridge.channel} :${text}`);
+  try {
+    bridge.socket.send(`PRIVMSG #${bridge.channel} :${text}`);
+  } catch {
+    return false;
+  }
+
+  // Twitch does not send our own messages back on this connection, so keep
+  // them here for the studio, the chat overlay and the broadcast canvas.
+  const identity = bridge.identity;
+  if (identity) {
+    const broadcaster = identity.user.toLowerCase() === bridge.channel;
+    push(
+      bridge,
+      {
+        'display-name': identity.name,
+        badges: broadcaster ? 'broadcaster/1' : '',
+        mod: broadcaster ? '1' : '0',
+        subscriber: '0',
+      },
+      text,
+      identity.user,
+    );
+  }
   return true;
 }
 
