@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AnimatePresence,
   motion,
@@ -14,7 +8,8 @@ import {
 import { FaBell, FaBolt, FaHeart, FaStar, FaUserPlus } from 'react-icons/fa';
 import type { IconType } from 'react-icons';
 import { sceneEase, softSpring, spring } from '../../utils/motion';
-import SiteBackground from '../site-background';
+import { SHAPE_CYCLE } from '../../utils/shapes';
+import SiteBackground, { MorphShape } from '../site-background';
 
 /**
  * The stream overlays: the alert box, the donation goal, the subathon clock,
@@ -172,31 +167,8 @@ const ALERT_ICONS: Record<string, IconType> = {
   test: FaBell,
 };
 
-const ALERT_ACCENTS: Record<string, string> = {
-  donation: 'var(--color-error)',
-  sub: 'var(--color-accent)',
-  follow: 'var(--color-primary)',
-  cheer: 'var(--color-warning)',
-  test: 'var(--color-info)',
-};
-
+const ALERT_SHAPES = SHAPE_CYCLE;
 const alertIcon = (kind: EventKind): IconType => ALERT_ICONS[kind] ?? FaBell;
-const alertAccent = (kind: EventKind): string =>
-  ALERT_ACCENTS[kind] ?? 'var(--color-info)';
-
-/** Fixed burst around the alert card; seeded by index so each alert matches. */
-const ALERT_CONFETTI = Array.from({ length: 14 }, (_, index) => {
-  const angle = (index / 14) * Math.PI * 2 + ((index * 37) % 11) * 0.035;
-  const distance = 175 + ((index * 53) % 125);
-  return {
-    dx: Math.round(Math.cos(angle) * distance),
-    dy: Math.round(Math.sin(angle) * distance * 0.66 + 30),
-    rotate: (index % 2 === 0 ? 1 : -1) * (70 + (index % 5) * 24),
-    size: 5 + (index % 4) * 2,
-    round: index % 3 === 0,
-    delay: 0.04 + (index % 4) * 0.015,
-  };
-});
 
 export const AlertBox = ({ state }: { state: TwitchState | null }) => {
   const reduce = useReducedMotion();
@@ -246,12 +218,11 @@ export const AlertBox = ({ state }: { state: TwitchState | null }) => {
         exit: { opacity: 0, transition: { duration: 0.12 } },
       }
     : {
-        hidden: { opacity: 0, y: 40, scale: 0.84, rotate: -1.5 },
+        hidden: { opacity: 0, y: 28, scale: 0.92 },
         show: {
           opacity: 1,
           y: 0,
           scale: 1,
-          rotate: 0,
           transition: {
             ...softSpring,
             staggerChildren: 0.055,
@@ -260,8 +231,8 @@ export const AlertBox = ({ state }: { state: TwitchState | null }) => {
         },
         exit: {
           opacity: 0,
-          y: -28,
-          scale: 0.92,
+          y: -18,
+          scale: 0.96,
           transition: { duration: 0.32, ease: sceneEase },
         },
       };
@@ -285,27 +256,21 @@ export const AlertBox = ({ state }: { state: TwitchState | null }) => {
         exit: { opacity: 0, transition: { duration: 0.1 } },
       }
     : {
-        hidden: { opacity: 0, scale: 0.35, rotate: -22 },
+        hidden: { opacity: 0, scale: 0.5 },
         show: {
           opacity: 1,
           scale: 1,
-          rotate: 0,
           transition: {
             type: 'spring',
             stiffness: 440,
-            damping: 19,
+            damping: 22,
             mass: 0.8,
           },
         },
         exit: { opacity: 0, scale: 0.8, transition: { duration: 0.14 } },
       };
 
-  const currentIcon = current ? alertIcon(current.kind) : FaBell;
-  const currentAccent = current ? alertAccent(current.kind) : undefined;
-  const Icon = currentIcon;
-  const accentStyle = currentAccent
-    ? ({ '--alert-accent': currentAccent } as CSSProperties)
-    : undefined;
+  const Icon = current ? alertIcon(current.kind) : FaBell;
 
   return (
     <div aria-live="polite" className="grid w-full place-items-center">
@@ -317,131 +282,40 @@ export const AlertBox = ({ state }: { state: TwitchState | null }) => {
             initial="hidden"
             animate="show"
             exit="exit"
-            className="relative isolate w-[600px] max-w-full"
-            style={accentStyle}
+            className="w-[520px] max-w-full"
           >
-            {!reduce ? (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 -z-10"
-              >
-                {ALERT_CONFETTI.map((piece, index) => (
-                  <motion.span
-                    key={index}
-                    className="absolute left-1/2 top-1/2 block"
-                    style={{
-                      width: piece.size,
-                      height: piece.round
-                        ? piece.size
-                        : Math.round(piece.size * 1.8),
-                      marginLeft: -piece.size / 2,
-                      marginTop: -(piece.size * 0.9),
-                      borderRadius: piece.round ? 999 : 2,
-                      backgroundColor:
-                        index % 3 === 0
-                          ? 'var(--color-base-content)'
-                          : index % 3 === 1
-                            ? 'var(--alert-accent)'
-                            : `color-mix(in srgb, var(--alert-accent) 45%, var(--color-base-content))`,
-                    }}
-                    initial={{ opacity: 0, x: 0, y: 0, scale: 0 }}
-                    animate={{
-                      opacity: [0, 0.9, 0],
-                      x: piece.dx,
-                      y: piece.dy,
-                      scale: [0.4, 1, 0.2],
-                      rotate: piece.rotate,
-                    }}
-                    transition={{
-                      duration: 1.15,
-                      delay: piece.delay,
-                      ease: sceneEase,
-                    }}
-                  />
-                ))}
-              </div>
-            ) : null}
-
-            <motion.div
-              aria-hidden="true"
-              variants={itemVariants}
-              className="pointer-events-none absolute -inset-10 -z-10 rounded-[56px]"
-              style={{
-                background:
-                  'radial-gradient(closest-side, color-mix(in srgb, var(--alert-accent) 30%, transparent), transparent)',
-              }}
-            />
-
-            <div
-              className="relative overflow-hidden rounded-[32px] bg-panel px-8 pb-9 pt-8 text-center"
-              style={{
-                border:
-                  '1px solid color-mix(in srgb, var(--alert-accent) 32%, var(--color-line))',
-                boxShadow: '0 30px 80px -30px rgba(0, 0, 0, 0.85)',
-              }}
-            >
-              <div
-                aria-hidden="true"
-                className="absolute inset-x-0 top-0 h-1.5"
-                style={{
-                  background:
-                    'linear-gradient(90deg, transparent, var(--alert-accent), transparent)',
-                }}
-              />
-              <div
-                aria-hidden="true"
-                className="absolute -right-20 -top-20 h-52 w-52 rounded-full opacity-[0.13]"
-                style={{ backgroundColor: 'var(--alert-accent)' }}
-              />
-
-              <motion.div
+            <div className="relative overflow-hidden rounded-[var(--radius-box)] bg-panel p-7 text-center">
+              <motion.p
                 variants={itemVariants}
-                className="flex justify-center"
+                className="text-[11px] font-semibold uppercase tracking-[0.18em] text-base-content/45"
               >
-                <span
-                  className="inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.2em]"
-                  style={{
-                    color: 'var(--alert-accent)',
-                    backgroundColor:
-                      'color-mix(in srgb, var(--alert-accent) 14%, var(--color-panel))',
-                    boxShadow:
-                      'inset 0 0 0 1px color-mix(in srgb, var(--alert-accent) 38%, transparent)',
-                  }}
-                >
-                  <span
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: 'var(--alert-accent)' }}
-                  />
-                  {alertKicker(current)}
-                </span>
-              </motion.div>
+                {alertKicker(current)}
+              </motion.p>
 
               <motion.div
                 variants={medallionVariants}
-                className="mx-auto mt-5 grid h-[76px] w-[76px] place-items-center rounded-[26px]"
-                style={{
-                  backgroundColor:
-                    'color-mix(in srgb, var(--alert-accent) 16%, var(--color-panel))',
-                  boxShadow:
-                    'inset 0 0 0 1px color-mix(in srgb, var(--alert-accent) 45%, transparent), 0 14px 34px -16px var(--alert-accent)',
-                }}
+                className="relative mx-auto mt-4 grid h-[84px] w-[84px] place-items-center"
               >
-                <Icon
-                  className="h-8 w-8"
-                  style={{ color: 'var(--alert-accent)' }}
+                <MorphShape
+                  shapes={ALERT_SHAPES}
+                  start={current.id % ALERT_SHAPES.length}
+                  holdMs={1200}
+                  morphMs={900}
+                  className="alert-shape alert-shape-icon"
                 />
+                <Icon className="relative h-7 w-7 text-primary" />
               </motion.div>
 
               <motion.p
                 variants={itemVariants}
-                className="mt-4 text-[21px] font-medium leading-tight text-base-content/70"
+                className="mt-4 text-lg font-medium leading-tight text-base-content/70"
               >
                 {current.name || 'Anonymous'}
               </motion.p>
 
               <motion.p
                 variants={itemVariants}
-                className="mt-1.5 text-[46px] font-extrabold leading-none tracking-[-0.03em] tabular-nums text-base-content"
+                className="mt-1 text-3xl font-bold leading-tight tabular-nums text-base-content"
               >
                 {alertDetail(current)}
               </motion.p>
@@ -449,7 +323,7 @@ export const AlertBox = ({ state }: { state: TwitchState | null }) => {
               {current.message ? (
                 <motion.p
                   variants={itemVariants}
-                  className="mx-auto mt-4 max-w-[460px] rounded-2xl bg-field px-4 py-3 text-[18px] leading-snug text-base-content/75"
+                  className="mt-3 text-lg leading-relaxed text-base-content/70"
                 >
                   {current.message}
                 </motion.p>
@@ -460,8 +334,7 @@ export const AlertBox = ({ state }: { state: TwitchState | null }) => {
                 className="absolute inset-x-0 bottom-0 h-1 bg-field"
               >
                 <motion.div
-                  className="h-full origin-left"
-                  style={{ backgroundColor: 'var(--alert-accent)' }}
+                  className="h-full origin-left bg-primary"
                   initial={{ scaleX: 1 }}
                   animate={{ scaleX: 0 }}
                   transition={

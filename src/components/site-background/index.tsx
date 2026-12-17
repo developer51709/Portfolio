@@ -19,35 +19,47 @@ import {
 const HOLD_MS = 3600;
 const MORPH_MS = 1400;
 
-const MorphShape = ({
+export const MorphShape = ({
   shapes,
   className,
   delay = 0,
+  holdMs = HOLD_MS,
+  morphMs = MORPH_MS,
+  start = 0,
 }: {
   shapes: ShapeName[];
   className: string;
   delay?: number;
+  /** How long the shape rests before it changes. */
+  holdMs?: number;
+  /** How long the change to the next shape takes. */
+  morphMs?: number;
+  /** Which shape in the list to start from. */
+  start?: number;
 }) => {
-  const [path, setPath] = useState(() => radiiPath(shapeRadii(shapes[0])));
-  const radii = useRef(shapeRadii(shapes[0]));
+  const firstIndex = start % shapes.length;
+  const [path, setPath] = useState(() =>
+    radiiPath(shapeRadii(shapes[firstIndex])),
+  );
+  const radii = useRef(shapeRadii(shapes[firstIndex]));
 
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
     let frame = 0;
-    let index = 0;
+    let index = start % shapes.length;
     let phase: 'hold' | 'morph' = 'hold';
     let phaseStart = performance.now() + delay;
 
     const tick = (now: number) => {
       const elapsed = now - phaseStart;
 
-      if (phase === 'hold' && elapsed >= HOLD_MS) {
+      if (phase === 'hold' && elapsed >= holdMs) {
         index = (index + 1) % shapes.length;
         phase = 'morph';
         phaseStart = now;
       } else if (phase === 'morph') {
-        const t = Math.min(1, elapsed / MORPH_MS);
+        const t = Math.min(1, elapsed / morphMs);
         const eased = 1 - (1 - t) ** 3;
         const next = shapeRadii(shapes[index]);
         radii.current = radii.current.map(
@@ -65,7 +77,7 @@ const MorphShape = ({
 
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [shapes, delay]);
+  }, [shapes, delay, holdMs, morphMs, start]);
 
   return (
     <svg

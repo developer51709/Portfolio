@@ -66,10 +66,6 @@ interface StageColors {
   field: string;
   text: string;
   primary: string;
-  accent: string;
-  warning: string;
-  error: string;
-  info: string;
   blobA: string;
   blobB: string;
 }
@@ -80,10 +76,6 @@ const DEFAULT_COLORS: StageColors = {
   field: '#1f1f28',
   text: '#e7e7ec',
   primary: '#4f7cff',
-  accent: '#a78bfa',
-  warning: '#facc15',
-  error: '#f87171',
-  info: '#38bdf8',
   blobA: 'rgb(36, 46, 86)',
   blobB: 'rgb(47, 35, 55)',
 };
@@ -141,10 +133,6 @@ const readColors = (): StageColors => {
     field: token('--color-field', DEFAULT_COLORS.field),
     text: token('--color-base-content', DEFAULT_COLORS.text),
     primary: token('--color-primary', DEFAULT_COLORS.primary),
-    accent: token('--color-accent', DEFAULT_COLORS.accent),
-    warning: token('--color-warning', DEFAULT_COLORS.warning),
-    error: token('--color-error', DEFAULT_COLORS.error),
-    info: token('--color-info', DEFAULT_COLORS.info),
     blobA: mixColor(primaryContainer, bg, 0.72),
     blobB: mixColor(tertiaryContainer, bg, 0.72),
   };
@@ -278,12 +266,6 @@ const easeOutBack = (value: number): number => {
   return 1 + c3 * (t - 1) ** 3 + c1 * (t - 1) ** 2;
 };
 
-/** Stable pseudo-random value for one alert's confetti. */
-const seeded = (seed: number, index: number): number => {
-  const value = Math.sin(seed * 127.1 + index * 311.7) * 43758.5453;
-  return value - Math.floor(value);
-};
-
 const fillPanel = (
   ctx: CanvasRenderingContext2D,
   colors: StageColors,
@@ -301,6 +283,72 @@ const fillPanel = (
 const HOLD_MS = 3600;
 const MORPH_MS = 1400;
 
+/** One morphing Material shape, at any size and speed. */
+const drawMorphShape = (
+  ctx: CanvasRenderingContext2D,
+  options: {
+    cx: number;
+    cy: number;
+    size: number;
+    time: number;
+    color: string;
+    stroke?: string;
+    lineWidth?: number;
+    periodMs?: number;
+    reverse?: boolean;
+    delay?: number;
+    offset?: number;
+    holdMs?: number;
+    morphMs?: number;
+  },
+): void => {
+  const {
+    cx,
+    cy,
+    size,
+    time,
+    color,
+    stroke,
+    lineWidth = 0,
+    periodMs = 70000,
+    reverse = false,
+    delay = 0,
+    offset = 0,
+    holdMs = HOLD_MS,
+    morphMs = MORPH_MS,
+  } = options;
+  const cycle = SHAPE_CYCLE.length;
+  const span = holdMs + morphMs;
+  const shifted = time + delay;
+  const rawIndex = Math.floor(shifted / span);
+  const index = ((rawIndex % cycle) + cycle) % cycle;
+  const within = ((shifted % span) + span) % span;
+  const progress =
+    within < holdMs ? 0 : Math.min(1, (within - holdMs) / morphMs);
+  const from = shapeRadii(SHAPE_CYCLE[(index + offset + cycle * 4) % cycle]);
+  const to = shapeRadii(SHAPE_CYCLE[(index + 1 + offset + cycle * 4) % cycle]);
+  const eased = 1 - (1 - progress) ** 3;
+  const radii = from.map((value, i) => value + (to[i] - value) * eased);
+  const path = new Path2D(radiiPath(radii));
+  const angle =
+    (((reverse ? -1 : 1) * (2 * Math.PI * time)) / periodMs) % (Math.PI * 2);
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  ctx.scale(size / 1000, size / 1000);
+  ctx.translate(-500, -500);
+  ctx.fillStyle = color;
+  ctx.fill(path);
+  if (stroke && lineWidth > 0) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth * (1000 / size);
+    ctx.lineJoin = 'round';
+    ctx.stroke(path);
+  }
+  ctx.restore();
+};
+
 const drawBlob = (
   ctx: CanvasRenderingContext2D,
   time: number,
@@ -315,30 +363,7 @@ const drawBlob = (
     offset: number;
   },
 ): void => {
-  const { cx, cy, size, periodMs, reverse, color, delay, offset } = options;
-  const cycle = SHAPE_CYCLE.length;
-  const span = HOLD_MS + MORPH_MS;
-  const shifted = time + delay;
-  const index = Math.floor(shifted / span) % cycle;
-  const within = shifted % span;
-  const progress =
-    within < HOLD_MS ? 0 : Math.min(1, (within - HOLD_MS) / MORPH_MS);
-  const from = shapeRadii(SHAPE_CYCLE[(index + offset) % cycle]);
-  const to = shapeRadii(SHAPE_CYCLE[(index + 1 + offset) % cycle]);
-  const eased = 1 - (1 - progress) ** 3;
-  const radii = from.map((value, i) => value + (to[i] - value) * eased);
-  const path = new Path2D(radiiPath(radii));
-  const angle =
-    (((reverse ? -1 : 1) * (2 * Math.PI * time)) / periodMs) % (Math.PI * 2);
-
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(angle);
-  ctx.scale(size / 1000, size / 1000);
-  ctx.translate(-500, -500);
-  ctx.fillStyle = color;
-  ctx.fill(path);
-  ctx.restore();
+  drawMorphShape(ctx, { ...options, time });
 };
 
 const drawBackground = (
@@ -552,23 +577,7 @@ const drawSubathon = (
 const ALERT_MS = 6000;
 const ALERT_EXIT_MS = 360;
 const ALERT_ENTER_MS = 520;
-const ALERT_WIDTH = 600;
-
-const alertAccent = (colors: StageColors, kind: string): string => {
-  switch (kind) {
-    case 'donation':
-      return colors.error;
-    case 'sub':
-      return colors.accent;
-    case 'follow':
-      return colors.primary;
-    case 'cheer':
-      return colors.warning;
-    default:
-      return colors.info;
-  }
-};
-
+const ALERT_WIDTH = 520;
 const drawStar = (
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -663,9 +672,9 @@ const drawAlertIcon = (
 };
 
 /**
- * The alert card on the broadcast canvas. It matches the DOM alert: a coloured
- * halo, a burst of confetti, an icon medallion, staggered text, a drain bar
- * and a springy entrance with a clean lift on exit.
+ * The alert card on the broadcast canvas. It matches the DOM alert and the
+ * other overlays: a flat panel with the same type, plus one flat morphing
+ * shape for the alert icon.
  */
 const drawAlert = (
   ctx: CanvasRenderingContext2D,
@@ -673,9 +682,10 @@ const drawAlert = (
   event: StageTwitchEvent,
   elapsed: number,
   presence: number,
+  time: number,
   reduce: boolean,
 ): void => {
-  const accent = alertAccent(colors, event.kind);
+  const shapeTime = time + event.id * 900;
   const width = ALERT_WIDTH;
   const x = (WIDTH - width) / 2;
   const cx = WIDTH / 2;
@@ -685,11 +695,11 @@ const drawAlert = (
   ctx.save();
   ctx.font = font(400, 18);
   const messageLines = event.message
-    ? wrapText(ctx, event.message, width - 128)
+    ? wrapText(ctx, event.message, width - 56)
     : [];
   const messageBlock =
-    messageLines.length > 0 ? 20 + messageLines.length * 26 + 32 : 0;
-  const height = 32 + 30 + 24 + 76 + 22 + 26 + 8 + 50 + messageBlock + 34;
+    messageLines.length > 0 ? 16 + messageLines.length * 28 : 0;
+  const height = 28 + 14 + 20 + 84 + 18 + 22 + 6 + 36 + messageBlock + 28;
   const y = (HEIGHT - height) / 2;
 
   const enter = clamp01(elapsed / ALERT_ENTER_MS);
@@ -704,192 +714,119 @@ const drawAlert = (
     return;
   }
 
-  const scale = (0.84 + 0.16 * pop) * (1 - 0.08 * leaveEase);
+  const scale = (0.92 + 0.08 * pop) * (1 - 0.04 * leaveEase);
   const offsetY = reduce
     ? 0
-    : 46 * (1 - pop) - 30 * leaveEase + 14 * (1 - presenceEase);
-  const rotation = reduce ? 0 : ((-1.5 * Math.PI) / 180) * (1 - enter);
+    : 28 * (1 - pop) - 18 * leaveEase + 14 * (1 - presenceEase);
 
   ctx.globalAlpha = rootAlpha;
   ctx.translate(cx, cy + offsetY);
-  ctx.rotate(rotation);
   ctx.scale(scale, scale);
   ctx.translate(-cx, -cy);
 
-  // Soft coloured halo behind the card.
-  const halo = ctx.createRadialGradient(cx, cy, 120, cx, cy, 520);
-  halo.addColorStop(
-    0,
-    alpha(accent, 0.22 * (0.9 + 0.1 * Math.sin(elapsed / 380))),
-  );
-  halo.addColorStop(1, alpha(accent, 0));
-  ctx.fillStyle = halo;
-  ctx.fillRect(cx - 520, cy - 520, 1040, 1040);
-
-  // Confetti bursts from behind the card, then falls away.
-  const burst = clamp01((elapsed - 80) / 1150);
-  if (!reduce && burst > 0 && burst < 1) {
-    const eased = easeOutCubic(burst);
-    const fade = Math.sin(Math.PI * Math.min(1, burst * 1.08));
-    for (let index = 0; index < 14; index += 1) {
-      const r1 = seeded(event.id, index);
-      const r2 = seeded(event.id, index + 40);
-      const r3 = seeded(event.id, index + 80);
-      const angle = (index / 14) * Math.PI * 2 + r1 * 0.55;
-      const distance = (180 + r2 * 200) * eased;
-      const px = cx + Math.cos(angle) * distance;
-      const py = cy + Math.sin(angle) * distance * 0.66 + 44 * burst * burst;
-      const size = 4 + r3 * 6;
-      ctx.save();
-      ctx.globalAlpha = rootAlpha * fade;
-      ctx.translate(px, py);
-      ctx.rotate((index % 2 === 0 ? 1 : -1) * burst * 3 + r1 * Math.PI);
-      ctx.fillStyle =
-        index % 3 === 0
-          ? colors.text
-          : index % 3 === 1
-            ? accent
-            : mixColor(accent, colors.text, 0.4);
-      if (index % 3 === 0) {
-        ctx.beginPath();
-        ctx.arc(0, 0, size / 2, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        roundRect(ctx, -size / 2, -size, size, size * 2, 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-  }
-
-  // Card shell, interior glow, top bar, border and drain bar.
-  roundRect(ctx, x, y, width, height, 32);
+  // Flat panel and bottom drain bar, like the goal panel's track.
+  roundRect(ctx, x, y, width, height, 24);
   ctx.fillStyle = colors.panel;
   ctx.fill();
   ctx.save();
   ctx.clip();
-  const glow = ctx.createRadialGradient(cx, y - 10, 0, cx, y - 10, 360);
-  glow.addColorStop(0, alpha(accent, 0.18));
-  glow.addColorStop(1, alpha(accent, 0));
-  ctx.fillStyle = glow;
-  ctx.fillRect(x, y, width, height);
-  const bar = ctx.createLinearGradient(x, 0, x + width, 0);
-  bar.addColorStop(0, alpha(accent, 0));
-  bar.addColorStop(0.5, accent);
-  bar.addColorStop(1, alpha(accent, 0));
-  ctx.fillStyle = bar;
-  ctx.fillRect(x, y, width, 5);
   const remaining = clamp01(1 - elapsed / ALERT_MS);
   ctx.fillStyle = colors.field;
   ctx.fillRect(x, y + height - 4, width, 4);
-  ctx.fillStyle = accent;
+  ctx.fillStyle = colors.primary;
   ctx.fillRect(x, y + height - 4, width * remaining, 4);
   ctx.restore();
-  roundRect(ctx, x, y, width, height, 32);
-  ctx.strokeStyle = alpha(accent, 0.34);
-  ctx.lineWidth = 2;
-  ctx.stroke();
 
   const revealStep = (delay: number): { a: number; dy: number } => {
     if (reduce) return { a: 1, dy: 0 };
     const step = clamp01((elapsed - delay) / 420);
-    return { a: easeOutCubic(step), dy: 12 * (1 - easeOutCubic(step)) };
+    return { a: easeOutCubic(step), dy: 10 * (1 - easeOutCubic(step)) };
   };
 
-  const pillTop = y + 32;
-  const medalTop = pillTop + 30 + 24;
-  const nameTop = medalTop + 76 + 22;
-  const detailTop = nameTop + 26 + 8;
-  const messageTop = detailTop + 50 + 20;
+  const kickerTop = y + 28;
+  const shapeTop = kickerTop + 14 + 20;
+  const nameTop = shapeTop + 84 + 18;
+  const detailTop = nameTop + 22 + 6;
+  const messageTop = detailTop + 36 + 16;
 
-  // Kicker pill.
-  const kicker = alertKicker(event).toUpperCase();
-  const rK = revealStep(100);
+  // Kicker, in the same style as the subathon and goal labels.
+  const rK = revealStep(60);
   ctx.save();
   ctx.globalAlpha = rootAlpha * rK.a;
-  ctx.font = font(700, 12);
-  const kickerW = ctx.measureText(kicker).width;
-  const pillW = kickerW + 55;
-  const pillX = cx - pillW / 2;
-  const pillY = pillTop + rK.dy;
-  roundRect(ctx, pillX, pillY, pillW, 30, 15);
-  ctx.fillStyle = mixColor(accent, colors.panel, 0.14);
-  ctx.fill();
-  ctx.strokeStyle = alpha(accent, 0.38);
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(pillX + 23, pillY + 15, 3.5, 0, Math.PI * 2);
-  ctx.fillStyle = accent;
-  ctx.fill();
-  ctx.textAlign = 'left';
+  ctx.font = font(600, 11);
+  ctx.fillStyle = alpha(colors.text, 0.45);
+  ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = accent;
-  ctx.fillText(kicker, pillX + 35, pillY + 16);
+  ctx.fillText(
+    alertKicker(event).toUpperCase(),
+    cx,
+    kickerTop + 7 + rK.dy,
+    width - 56,
+  );
   ctx.restore();
 
-  // Icon medallion, with its own small pop.
-  const rM = revealStep(170);
-  const medalT = reduce ? 1 : clamp01((elapsed - 170) / 420);
+  // Flat morphing icon shape, with its own small pop.
+  const rM = revealStep(120);
+  const medalT = reduce ? 1 : clamp01((elapsed - 120) / 420);
   const medalEase = reduce ? 1 : easeOutBack(medalT);
-  const medalSize = 76;
-  const medalX = cx - medalSize / 2;
-  const medalY = medalTop + rM.dy;
+  const shapeCy = shapeTop + 42 + rM.dy;
   ctx.save();
   ctx.globalAlpha = rootAlpha * rM.a;
-  ctx.translate(medalX + medalSize / 2, medalY + medalSize / 2);
-  const medalScale = reduce ? 1 : 0.45 + 0.55 * medalEase;
+  ctx.translate(cx, shapeCy);
+  const medalScale = reduce ? 1 : 0.5 + 0.5 * medalEase;
   ctx.scale(medalScale, medalScale);
-  ctx.rotate(reduce ? 0 : ((-18 * Math.PI) / 180) * (1 - clamp01(medalT)));
-  roundRect(ctx, -medalSize / 2, -medalSize / 2, medalSize, medalSize, 26);
-  ctx.fillStyle = mixColor(accent, colors.panel, 0.16);
-  ctx.fill();
-  ctx.strokeStyle = alpha(accent, 0.45);
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  drawAlertIcon(ctx, event.kind, 0, 0, 30, accent);
+  drawMorphShape(ctx, {
+    cx: 0,
+    cy: 0,
+    size: 92,
+    time: shapeTime,
+    color: mixColor(colors.primary, colors.panel, 0.16),
+    periodMs: 24000,
+    offset: event.id % SHAPE_CYCLE.length,
+    holdMs: 1200,
+    morphMs: 900,
+  });
+  drawAlertIcon(ctx, event.kind, 0, 0, 28, colors.primary);
   ctx.restore();
 
   // Name.
-  const rN = revealStep(240);
+  const rN = revealStep(190);
   ctx.save();
   ctx.globalAlpha = rootAlpha * rN.a;
-  ctx.font = font(500, 21);
-  ctx.fillStyle = alpha(colors.text, 0.72);
+  ctx.font = font(500, 18);
+  ctx.fillStyle = alpha(colors.text, 0.7);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(event.name || 'Anonymous', cx, nameTop + 13 + rN.dy, width - 96);
+  ctx.fillText(event.name || 'Anonymous', cx, nameTop + 11 + rN.dy, width - 56);
   ctx.restore();
 
   // Detail.
-  const rD = revealStep(300);
+  const rD = revealStep(250);
   ctx.save();
   ctx.globalAlpha = rootAlpha * rD.a;
-  ctx.font = font(800, 46);
+  ctx.font = font(700, 30);
   ctx.fillStyle = colors.text;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(detail, cx, detailTop + 25 + rD.dy, width - 80);
+  ctx.fillText(detail, cx, detailTop + 18 + rD.dy, width - 56);
   ctx.restore();
 
-  // Message in its own inset panel.
+  // Message.
   if (messageLines.length > 0) {
-    const rMsg = revealStep(360);
-    const boxX = x + 44;
-    const boxW = width - 88;
-    const boxH = messageLines.length * 26 + 32;
-    const boxY = messageTop + rMsg.dy;
+    const rMsg = revealStep(310);
     ctx.save();
     ctx.globalAlpha = rootAlpha * rMsg.a;
-    roundRect(ctx, boxX, boxY, boxW, boxH, 16);
-    ctx.fillStyle = colors.field;
-    ctx.fill();
     ctx.font = font(400, 18);
-    ctx.fillStyle = alpha(colors.text, 0.78);
+    ctx.fillStyle = alpha(colors.text, 0.7);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     messageLines.forEach((line, index) => {
-      ctx.fillText(line, cx, boxY + 16 + 13 + index * 26, boxW - 32);
+      ctx.fillText(
+        line,
+        cx,
+        messageTop + 14 + index * 28 + rMsg.dy,
+        width - 56,
+      );
     });
     ctx.restore();
   }
@@ -1101,6 +1038,7 @@ export const createStage = (options: {
           currentAlert,
           alertElapsed,
           presence.alerts,
+          now,
           reduce,
         );
       }

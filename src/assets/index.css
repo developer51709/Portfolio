@@ -840,6 +840,29 @@ body.overlay-page {
   color-scheme: normal;
 }
 
+/* The alert icon sits on one flat morphing shape from the same Material set
+   the site background and cover screens use. */
+.alert-shape {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  animation: site-bg-spin 24s linear infinite;
+  will-change: transform;
+}
+
+.alert-shape path {
+  fill: color-mix(in srgb, var(--color-primary) 16%, var(--color-panel));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alert-shape {
+    animation: none;
+  }
+}
+
 /* ---------------------------------------------------------------------------
  * Site background
  *
