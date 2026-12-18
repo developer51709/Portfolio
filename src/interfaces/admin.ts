@@ -77,7 +77,6 @@ export interface ReadmeProjectSettings {
 
 /** Styling for the SVG card the GitHub profile README embeds. */
 export interface ProfileCardSettings {
-  seed: string;
   scheme: 'tonalSpot' | 'vibrant' | 'expressive' | 'fidelity' | 'monochrome';
   avatarShape:
     | 'cookie'

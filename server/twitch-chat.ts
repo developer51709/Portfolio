@@ -15,6 +15,8 @@ import { twitchSession } from './twitch-api.ts';
 const IRC_URL = 'wss://irc-ws.chat.twitch.tv:443';
 const MAX_MESSAGES = 150;
 const RECONNECT_MS = 5_000;
+/** How long a sent message waits for Twitch's USERSTATE reply. */
+const PENDING_TTL_MS = 30_000;
 
 export interface ChatMessage {
   /** Increases with every message, so the studio asks only for new ones. */
@@ -30,12 +32,20 @@ export interface ChatMessage {
   broadcaster: boolean;
 }
 
+interface PendingSend {
+  text: string;
+  user: string;
+  name: string;
+  at: number;
+}
+
 interface Bridge {
   channel: string;
   socket: WebSocket | null;
   connected: boolean;
   error: string;
   identity: { user: string; name: string } | null;
+  pendingSends: PendingSend[];
   messages: ChatMessage[];
   seq: number;
   timer: ReturnType<typeof setTimeout> | null;
@@ -90,6 +100,7 @@ function bridgeFor(dataDir: string, channel: string): Bridge {
     connected: false,
     error: '',
     identity: null,
+    pendingSends: [],
     messages: [],
     seq: 0,
     timer: null,
@@ -133,6 +144,7 @@ function push(
 
 async function connect(dataDir: string, bridge: Bridge): Promise<void> {
   if (bridge.stopped) return;
+  bridge.pendingSends = [];
 
   let session;
   try {
@@ -174,6 +186,31 @@ async function connect(dataDir: string, bridge: Bridge): Promise<void> {
         const bodyIndex = line.indexOf(' :', index);
         if (bodyIndex >= 0) {
           push(bridge, tags, line.slice(bodyIndex + 2), loginFromLine(line));
+        }
+        continue;
+      }
+      // Twitch answers a sent PRIVMSG with USERSTATE, whose `id` tag is the
+      // real message id. Keep the text pending until that reply arrives so
+      // moderation can delete the message too.
+      if (line.includes(' USERSTATE ')) {
+        const tags = parseTags(line);
+        const id = (tags['id'] ?? '').trim();
+        const pending = id ? bridge.pendingSends.shift() : null;
+        if (pending && Date.now() - pending.at <= PENDING_TTL_MS) {
+          const broadcaster = pending.user.toLowerCase() === bridge.channel;
+          push(
+            bridge,
+            {
+              ...tags,
+              id,
+              'display-name': tags['display-name'] || pending.name,
+              badges: tags['badges'] || (broadcaster ? 'broadcaster/1' : ''),
+              mod: tags['mod'] || (broadcaster ? '1' : '0'),
+              subscriber: tags['subscriber'] || '0',
+            },
+            pending.text,
+            pending.user,
+          );
         }
         continue;
       }
@@ -229,28 +266,31 @@ export function chatMessages(dataDir: string, after: number): ChatMessage[] {
 export function sendChatMessage(dataDir: string, text: string): boolean {
   const bridge = bridges.get(dataDir);
   if (!bridge?.connected || !bridge.socket) return false;
+
+  // Twitch does not send our own message back as a PRIVMSG on this
+  // connection. It answers with USERSTATE, which carries the real message id;
+  // hold the text here until that reply so the message can be deleted.
+  const identity = bridge.identity;
+  const now = Date.now();
+  const pending: PendingSend | null = identity
+    ? { text, user: identity.user, name: identity.name, at: now }
+    : null;
+  if (pending) {
+    bridge.pendingSends = bridge.pendingSends.filter(
+      (item) => now - item.at <= PENDING_TTL_MS,
+    );
+    bridge.pendingSends.push(pending);
+  }
+
   try {
     bridge.socket.send(`PRIVMSG #${bridge.channel} :${text}`);
   } catch {
+    if (pending) {
+      bridge.pendingSends = bridge.pendingSends.filter(
+        (item) => item !== pending,
+      );
+    }
     return false;
-  }
-
-  // Twitch does not send our own messages back on this connection, so keep
-  // them here for the studio, the chat overlay and the broadcast canvas.
-  const identity = bridge.identity;
-  if (identity) {
-    const broadcaster = identity.user.toLowerCase() === bridge.channel;
-    push(
-      bridge,
-      {
-        'display-name': identity.name,
-        badges: broadcaster ? 'broadcaster/1' : '',
-        mod: broadcaster ? '1' : '0',
-        subscriber: '0',
-      },
-      text,
-      identity.user,
-    );
   }
   return true;
 }

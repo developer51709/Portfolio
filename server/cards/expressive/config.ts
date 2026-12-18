@@ -28,6 +28,7 @@ import {
 import type { SchemeName, ShapeName } from './types.ts';
 
 const USERNAME = 'developer51709';
+const DEFAULT_SEED = '#4f7cff';
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const SCHEMES: readonly SchemeName[] = [
   'tonalSpot',
@@ -140,7 +141,7 @@ export function resolveConfig(
   query: URLSearchParams,
 ): CardConfig {
   const saved: ProfileCardSettings = settings.profileCard;
-  const seedValue = (query.get('seed') ?? saved.seed).trim();
+  const seedValue = (settings.appearance?.seed ?? '').trim();
   const schemeValue = (query.get('scheme') ?? saved.scheme).trim();
   const shapeValue = (query.get('shape') ?? saved.avatarShape).trim();
   const themeValue = (query.get('theme') ?? saved.theme).trim();
@@ -225,7 +226,7 @@ export function resolveConfig(
     : saved.stackGroups;
 
   return {
-    seed: HEX.test(seedValue) ? seedValue.toLowerCase() : '#ff5ca8',
+    seed: HEX.test(seedValue) ? seedValue.toLowerCase() : DEFAULT_SEED,
     scheme: SCHEMES.includes(schemeValue as SchemeName)
       ? (schemeValue as SchemeName)
       : 'tonalSpot',

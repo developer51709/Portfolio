@@ -38,7 +38,6 @@ export interface FormState {
   twitchExtensionAbout: string;
   /** Weekly streams, events, holidays and cancelled days. */
   twitchExtensionSchedule: ScheduleEntry[];
-  seed: string;
   scheme: SiteSettings['profileCard']['scheme'];
   avatarShape: SiteSettings['profileCard']['avatarShape'];
   greeting: string;

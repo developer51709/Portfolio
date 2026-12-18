@@ -1,12 +1,7 @@
 import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
-import {
-  hexFromArgb,
-  sourceColorFromImage,
-} from '@material/material-color-utilities';
 import { FaGithub, FaPen, FaPlus, FaTimes, FaTrash } from 'react-icons/fa';
 import type { ReadmeBlock, ReadmeLinkItem } from '../../interfaces/admin';
 import type { AdminPageProps } from './types';
-import { ColorPicker } from './color-picker';
 import { IconPicker } from './icon-picker';
 import { motion } from 'motion/react';
 import { ButtonRows, ItemRows, LinkRows } from './rows';
@@ -25,8 +20,7 @@ import {
   labelClass,
 } from './ui';
 
-const DEFAULTS = { seed: '#ff5ca8', scheme: 'tonalSpot', shape: 'cookie12' };
-const HEX = /^#[0-9a-fA-F]{6}$/;
+const DEFAULTS = { scheme: 'tonalSpot', shape: 'cookie12' };
 
 export const README_BLOCKS: Array<{ id: ReadmeBlock; label: string }> = [
   { id: 'hero', label: 'Hero' },
@@ -58,15 +52,6 @@ const TEMPLATES: Array<{ id: string; label: string; blocks: ReadmeBlock[] }> = [
     label: 'Numbers',
     blocks: ['hero', 'socials', 'stats', 'streak', 'wave'],
   },
-];
-
-const SEEDS = [
-  '#ff5ca8',
-  '#5b8cff',
-  '#a879ff',
-  '#22c55e',
-  '#ff7a3d',
-  '#9aa4b2',
 ];
 
 const SCHEMES = [
@@ -123,14 +108,6 @@ const ICON_LABELS: Record<string, string> = {
 };
 
 const iconLabel = (id: string): string => ICON_LABELS[id] ?? id;
-
-/** The seed the reference generator takes from an image or the avatar. */
-const imageSeed = async (src: string): Promise<string> => {
-  const image = new Image();
-  image.crossOrigin = 'anonymous';
-  image.src = src;
-  return hexFromArgb(await sourceColorFromImage(image)).toLowerCase();
-};
 
 const blockLabel = (id: ReadmeBlock): string =>
   README_BLOCKS.find((block) => block.id === id)?.label ?? id;
@@ -334,8 +311,6 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
     socialLinks: [] as ReadmeLinkItem[],
   });
   const [editing, setEditing] = useState<Editing>(null);
-  const [seedBusy, setSeedBusy] = useState(false);
-  const [seedError, setSeedError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -358,45 +333,8 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
     };
   }, []);
 
-  const applyAvatarSeed = async () => {
-    const username = form.username.trim();
-    if (!username) {
-      setSeedError('Set the GitHub username on the Site page first.');
-      return;
-    }
-    setSeedBusy(true);
-    setSeedError('');
-    try {
-      set({
-        seed: await imageSeed(
-          `/api/readme/avatar?username=${encodeURIComponent(username)}`,
-        ),
-      });
-    } catch {
-      setSeedError('Could not read a colour from the avatar.');
-    } finally {
-      setSeedBusy(false);
-    }
-  };
-
-  const applyImageSeed = async (file: File) => {
-    const url = URL.createObjectURL(file);
-    setSeedBusy(true);
-    setSeedError('');
-    try {
-      set({ seed: await imageSeed(url) });
-    } catch {
-      setSeedError('Could not read a colour from the image.');
-    } finally {
-      URL.revokeObjectURL(url);
-      setSeedBusy(false);
-    }
-  };
-
   const query = useMemo(() => {
     const params = new URLSearchParams();
-    const seed = form.seed.trim();
-    params.set('seed', HEX.test(seed) ? seed.toLowerCase() : DEFAULTS.seed);
     params.set('scheme', form.scheme || DEFAULTS.scheme);
     params.set('shape', form.avatarShape || DEFAULTS.shape);
     params.set('theme', form.theme);
@@ -486,6 +424,11 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
     }
     if (!form.motion) params.set('motion', '0');
     if (!form.showStats) params.set('stats', '0');
+    // The README cards use the saved site seed; this only busts the preview
+    // cache after the Appearance page changes it.
+    if (form.appearanceSeed.trim()) {
+      params.set('v', form.appearanceSeed.trim().toLowerCase());
+    }
     return params.toString();
   }, [form]);
 
@@ -517,7 +460,6 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
     event.preventDefault();
     void save({
       profileCard: {
-        seed: form.seed.trim(),
         scheme: form.scheme,
         avatarShape: form.avatarShape,
         greeting: form.greeting.trim(),
@@ -883,54 +825,6 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             </div>
 
             <div>
-              <span className={labelClass}>Seed colour</span>
-              <div className="flex flex-wrap items-center gap-2">
-                <ColorPicker
-                  value={HEX.test(form.seed) ? form.seed : DEFAULTS.seed}
-                  onChange={(seed) => set({ seed })}
-                  label="seed colour"
-                  swatches={SEEDS}
-                />
-              </div>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <motion.button
-                  type="button"
-                  onClick={() => void applyAvatarSeed()}
-                  disabled={seedBusy}
-                  whileTap={{ scale: 0.94 }}
-                  whileHover={{ scale: 1.03 }}
-                  transition={bouncy}
-                  className="h-9 rounded-full bg-field px-3.5 text-xs text-base-content/70 transition-colors hover:text-base-content disabled:opacity-50"
-                >
-                  {seedBusy ? 'Reading…' : 'Use avatar colour'}
-                </motion.button>
-                <motion.label
-                  whileTap={{ scale: 0.94 }}
-                  whileHover={{ scale: 1.03 }}
-                  transition={bouncy}
-                  className="flex h-9 cursor-pointer items-center rounded-full bg-field px-3.5 text-xs text-base-content/70 transition-colors hover:text-base-content"
-                >
-                  From an image
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      if (file) void applyImageSeed(file);
-                      event.target.value = '';
-                    }}
-                  />
-                </motion.label>
-              </div>
-              {seedError && (
-                <p className="mt-2 text-[11px] text-amber-500/80">
-                  {seedError}
-                </p>
-              )}
-            </div>
-
-            <div>
               <span className={labelClass}>Palette</span>
               <div className="flex flex-wrap gap-1.5">
                 {SCHEMES.map((scheme) => (
@@ -943,6 +837,10 @@ const ReadmePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
                   </Pill>
                 ))}
               </div>
+              <p className="mt-2 px-1 text-[11px] text-base-content/40">
+                The seed colour comes from the Appearance page, so the README
+                cards always match the site.
+              </p>
             </div>
 
             <div className="grid gap-2">

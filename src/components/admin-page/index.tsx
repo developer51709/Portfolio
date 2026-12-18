@@ -210,7 +210,6 @@ const toForm = (settings: SiteSettings): FormState => ({
   twitchExtensionSchedule: (settings.twitch?.extension?.schedule ?? []).map(
     (entry) => ({ ...entry }),
   ),
-  seed: settings.profileCard.seed,
   scheme: settings.profileCard.scheme,
   avatarShape: settings.profileCard.avatarShape,
   greeting: settings.profileCard.greeting,

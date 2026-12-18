@@ -1,4 +1,8 @@
-import { CSSProperties, FormEvent, useMemo } from 'react';
+import { CSSProperties, FormEvent, useMemo, useState } from 'react';
+import {
+  hexFromArgb,
+  sourceColorFromImage,
+} from '@material/material-color-utilities';
 import { motion } from 'motion/react';
 import { FaPalette } from 'react-icons/fa';
 import {
@@ -9,7 +13,7 @@ import {
 } from '../../utils/appearance';
 import type { AdminPageProps } from './types';
 import { ColorPicker } from './color-picker';
-import { SaveRow, Section, Segmented, spring } from './ui';
+import { SaveRow, Section, Segmented, bouncy, spring } from './ui';
 
 /** Colours the README card palette ships with, offered as quick starts. */
 const SWATCHES = [
@@ -22,6 +26,14 @@ const SWATCHES = [
   '#06b6d4',
   '#a3a3a3',
 ];
+
+/** The seed the reference generator takes from an image or the avatar. */
+const imageSeed = async (src: string): Promise<string> => {
+  const image = new Image();
+  image.crossOrigin = 'anonymous';
+  image.src = src;
+  return hexFromArgb(await sourceColorFromImage(image)).toLowerCase();
+};
 
 /**
  * The site palette page.
@@ -38,6 +50,9 @@ const AppearancePage = ({
   saving,
   savedAt,
 }: AdminPageProps) => {
+  const [seedBusy, setSeedBusy] = useState(false);
+  const [seedError, setSeedError] = useState('');
+
   const current = appearanceSettings({
     seed: form.appearanceSeed,
     scheme: form.appearanceScheme,
@@ -51,6 +66,41 @@ const AppearancePage = ({
     () => appearanceVars(current) as CSSProperties,
     [current],
   );
+
+  const applyAvatarSeed = async () => {
+    const username = form.username.trim();
+    if (!username) {
+      setSeedError('Set the GitHub username on the Site page first.');
+      return;
+    }
+    setSeedBusy(true);
+    setSeedError('');
+    try {
+      set({
+        appearanceSeed: await imageSeed(
+          `/api/readme/avatar?username=${encodeURIComponent(username)}`,
+        ),
+      });
+    } catch {
+      setSeedError('Could not read a colour from the avatar.');
+    } finally {
+      setSeedBusy(false);
+    }
+  };
+
+  const applyImageSeed = async (file: File) => {
+    const url = URL.createObjectURL(file);
+    setSeedBusy(true);
+    setSeedError('');
+    try {
+      set({ appearanceSeed: await imageSeed(url) });
+    } catch {
+      setSeedError('Could not read a colour from the image.');
+    } finally {
+      URL.revokeObjectURL(url);
+      setSeedBusy(false);
+    }
+  };
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -69,7 +119,7 @@ const AppearancePage = ({
       <Section
         icon={<FaPalette className="w-5 h-5" />}
         title="Site palette"
-        description="The same colour system as the README cards: one seed colour grows into every surface and accent. An empty seed keeps the site's blue."
+        description="One seed colour grows into every surface and accent on the site and the README cards. An empty seed keeps the site's blue."
       >
         <div className="grid gap-5">
           <div className="grid gap-2">
@@ -100,6 +150,43 @@ const AppearancePage = ({
                 </span>
               )}
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <motion.button
+                type="button"
+                onClick={() => void applyAvatarSeed()}
+                disabled={seedBusy}
+                whileTap={{ scale: 0.94 }}
+                whileHover={{ scale: 1.03 }}
+                transition={bouncy}
+                className="h-9 rounded-full bg-field px-3.5 text-xs text-base-content/70 transition-colors hover:text-base-content disabled:opacity-50"
+              >
+                {seedBusy ? 'Reading…' : 'Use avatar colour'}
+              </motion.button>
+              <motion.label
+                whileTap={{ scale: 0.94 }}
+                whileHover={{ scale: 1.03 }}
+                transition={bouncy}
+                className={`flex h-9 cursor-pointer items-center rounded-full bg-field px-3.5 text-xs text-base-content/70 transition-colors hover:text-base-content ${
+                  seedBusy ? 'pointer-events-none opacity-50' : ''
+                }`}
+              >
+                From an image
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={seedBusy}
+                  className="hidden"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void applyImageSeed(file);
+                    event.target.value = '';
+                  }}
+                />
+              </motion.label>
+            </div>
+            {seedError && (
+              <p className="text-[11px] text-amber-500/80">{seedError}</p>
+            )}
           </div>
 
           <div className="grid gap-2">
@@ -211,8 +298,8 @@ const AppearancePage = ({
           </div>
 
           <p className="rounded-[20px] bg-field px-4 py-3 text-xs leading-relaxed text-base-content/45">
-            The palette applies to every page after you save. The README card
-            keeps its own colours on the README page.
+            The palette applies to every page after you save. The README cards
+            use the same seed colour, so they follow this page.
           </p>
 
           <SaveRow saving={saving} savedAt={savedAt} label="Save appearance" />

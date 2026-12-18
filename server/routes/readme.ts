@@ -305,7 +305,7 @@ export function createReadme(config: Config): RouteHandler {
       return svg(
         errorSvg(
           'GitHub data is temporarily unavailable',
-          palette('#ff5ca8', 'tonalSpot', true),
+          palette('#4f7cff', 'tonalSpot', true),
         ),
         {
           status: 502,

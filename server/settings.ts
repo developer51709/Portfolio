@@ -183,8 +183,6 @@ export interface TwitchSettings {
  * admin page is the same as never setting it.
  */
 export interface ProfileCardSettings {
-  /** One colour; the Material 3 palette grows from it. */
-  seed: string;
   scheme: CardScheme;
   avatarShape: CardShape;
   greeting: string;
@@ -265,7 +263,6 @@ const emptySocial = (): Record<SocialKey, string> =>
   >;
 
 const emptyProfileCard = (): ProfileCardSettings => ({
-  seed: '',
   scheme: 'tonalSpot',
   avatarShape: 'cookie12',
   greeting: '',
@@ -536,6 +533,14 @@ function storeFor(dataDir: string): JsonStore<SiteSettings> {
   return store;
 }
 
+/** Drop the old README seed; the cards now share the site appearance seed. */
+function storedProfileCard(value: unknown): Partial<ProfileCardSettings> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const card = { ...(value as Record<string, unknown>) };
+  delete card.seed;
+  return card as Partial<ProfileCardSettings>;
+}
+
 /**
  * Fill in every nested group the stored file may not have yet.
  *
@@ -549,7 +554,7 @@ function normalize(stored: Partial<SiteSettings>): SiteSettings {
     ...stored,
     profileCard: {
       ...emptyProfileCard(),
-      ...stored.profileCard,
+      ...storedProfileCard(stored.profileCard),
       chips: toItems(stored.profileCard?.chips),
       about: toItems(stored.profileCard?.about),
       links: toLinks(stored.profileCard?.links),
@@ -940,16 +945,6 @@ export async function updateSettings(
         throw new HttpError(400, 'profileCard must be an object');
       }
       const card = profileCard as Record<string, unknown>;
-      if (card.seed !== undefined) {
-        const seed = trim(card.seed, 7, 'profileCard.seed').toLowerCase();
-        if (seed && !COLOR_PATTERN.test(seed)) {
-          throw new HttpError(
-            400,
-            'profileCard.seed must be a colour like #ff5ca8',
-          );
-        }
-        next.profileCard.seed = seed;
-      }
       if (card.scheme !== undefined) {
         if (
           !(CARD_SCHEMES as readonly string[]).includes(String(card.scheme))
