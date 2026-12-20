@@ -34,6 +34,7 @@ import {
   createReview,
   listApprovedReviews,
   publicReview,
+  syncReviewAuthor,
   type ReviewAuthor,
 } from '../reviews.ts';
 
@@ -135,6 +136,8 @@ export function createReviewRoutes(dataDir: string): ReviewRoutes {
 
       const profile = await fetchDiscordProfile(token);
       if (!profile) return back('failed');
+      // Signing in again also refreshes the reviews this account already wrote.
+      await syncReviewAuthor(dataDir, profile);
 
       const session = sessions.create(profile);
       return redirect('/reviews?review=1', [

@@ -268,22 +268,17 @@ export interface DiscordProfile {
   avatar: string | null;
 }
 
-export async function fetchDiscordProfile(
-  accessToken: string,
-): Promise<DiscordProfile | null> {
-  const response = await fetch('https://discord.com/api/users/@me', {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  if (!response.ok) return null;
+interface DiscordUserPayload {
+  id?: string;
+  username?: string;
+  global_name?: string | null;
+  avatar?: string | null;
+}
 
-  const user = (await response.json()) as {
-    id?: string;
-    username?: string;
-    global_name?: string | null;
-    avatar?: string | null;
-  };
+function profileFromDiscordUser(
+  user: DiscordUserPayload,
+): DiscordProfile | null {
   if (!user.id || !user.username) return null;
-
   return {
     id: user.id,
     username: user.username,
@@ -292,6 +287,60 @@ export async function fetchDiscordProfile(
       ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=128`
       : null,
   };
+}
+
+export async function fetchDiscordProfile(
+  accessToken: string,
+): Promise<DiscordProfile | null> {
+  const response = await fetch('https://discord.com/api/users/@me', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!response.ok) return null;
+  return profileFromDiscordUser((await response.json()) as DiscordUserPayload);
+}
+
+/** True when the bot token used to look up reviewers is configured. */
+export function hasDiscordBotToken(): boolean {
+  return Boolean(process.env.DISCORD_BOT_TOKEN?.trim());
+}
+
+/**
+ * Read any Discord user by id with the bot token, so stored reviews pick up a
+ * new display name, handle or picture without the visitor signing in again.
+ * Failures return null and leave the stored profile in place.
+ */
+export async function fetchDiscordProfileById(
+  userId: string,
+): Promise<DiscordProfile | null> {
+  const token = process.env.DISCORD_BOT_TOKEN?.trim();
+  if (!token) return null;
+  try {
+    const response = await fetch(
+      `https://discord.com/api/v10/users/${encodeURIComponent(userId)}`,
+      {
+        headers: { Authorization: `Bot ${token}` },
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    if (!response.ok) {
+      if (response.status !== 404) {
+        console.error(
+          `Discord user lookup failed for ${userId} (${response.status})`,
+        );
+      }
+      return null;
+    }
+    const profile = profileFromDiscordUser(
+      (await response.json()) as DiscordUserPayload,
+    );
+    return profile?.id === userId ? profile : null;
+  } catch (error) {
+    console.error(
+      `Discord user lookup failed for ${userId}:`,
+      (error as Error).message,
+    );
+    return null;
+  }
 }
 
 export async function fetchDiscordUser(

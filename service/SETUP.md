@@ -87,6 +87,7 @@ nyxen status
 | `OXAPAY_MERCHANT_API_KEY` / `OXAPAY_SANDBOX`             | Sponsor checkout                                           |
 | `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET`            | Admin sign-in (`/admin`)                                   |
 | `ADMIN_DISCORD_ID`                                       | The only Discord account allowed into `/admin`             |
+| `DISCORD_BOT_TOKEN`                                      | Refreshes reviewer profiles from Discord                   |
 | `LANYARD_API_KEY`                                        | Lanyard KV management from `/admin`                        |
 | `ALLOWED_ORIGINS`                                        | Origins allowed to call `/api` directly                    |
 | `STREAM_ORIGIN`                                          | Public base of the studio, e.g. `https://stream.nyxen.dev` |
