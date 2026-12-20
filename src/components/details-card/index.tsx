@@ -543,12 +543,16 @@ const DetailsCard = ({
                   }
                 />
               )}
-              <ListItem
-                icon={<AiFillGithub />}
-                title="GitHub:"
-                value={github.username}
-                link={`https://github.com/${github.username}`}
-              />
+              {/* When the GitHub social button is shown, the old row would
+                  repeat the same link. */}
+              {topProfile === 'github' && (
+                <ListItem
+                  icon={<AiFillGithub />}
+                  title="GitHub:"
+                  value={github.username}
+                  link={`https://github.com/${github.username}`}
+                />
+              )}
               {social?.email && (
                 <ListItem
                   icon={<RiMailFill />}
