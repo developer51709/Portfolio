@@ -133,6 +133,9 @@ export type AppearanceScheme =
 /** Corner styles for the site; the README cards call these shapes. */
 export type AppearanceRadius = 'soft' | 'round' | 'pill';
 
+/** Which profile fills the card at the top of the main page. */
+export type HomeProfile = 'discord' | 'github';
+
 /**
  * The site's own palette, built the same way as the README card palette: one
  * seed colour, one Material 3 scheme, one light or dark mode.
@@ -208,6 +211,7 @@ export interface SiteSettings {
   profileCard: ProfileCardSettings;
   /** Colours and corners of the site itself. */
   appearance: AppearanceSettings;
+  home: { profile: HomeProfile };
   social: Record<string, string>;
   updatedAt: string | null;
 }

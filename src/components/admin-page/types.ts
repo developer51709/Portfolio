@@ -82,6 +82,8 @@ export interface FormState {
   appearanceScheme: AppearanceScheme;
   appearanceMode: 'light' | 'dark';
   appearanceRadius: AppearanceRadius;
+  /** Which profile fills the card at the top of the main page. */
+  homeProfile: 'discord' | 'github';
   social: Record<string, string>;
 }
 
@@ -103,7 +105,13 @@ export type TwitchPatch = Omit<
 export type SettingsPatch = Partial<
   Pick<
     SiteSettings,
-    'seo' | 'github' | 'lanyard' | 'profileCard' | 'appearance' | 'social'
+    | 'seo'
+    | 'github'
+    | 'lanyard'
+    | 'profileCard'
+    | 'appearance'
+    | 'home'
+    | 'social'
   >
 > & { twitch?: TwitchPatch };
 

@@ -17,6 +17,7 @@ export function siteSettings(config: Config) {
         github: settings.github,
         lanyard: settings.lanyard,
         appearance: settings.appearance,
+        home: settings.home,
         social: settings.social,
         updatedAt: settings.updatedAt,
       },

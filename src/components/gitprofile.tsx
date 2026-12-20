@@ -13,6 +13,7 @@ import '../assets/index.css';
 import { getSanitizedConfig, setupHotjar } from '../utils';
 import { SanitizedConfig } from '../interfaces/sanitized-config';
 import ErrorPage from './error-page';
+import AvatarCard from './avatar-card';
 import DiscordProfileCard from './discord-profile-card';
 import { Profile } from '../interfaces/profile';
 import DetailsCard from './details-card';
@@ -323,18 +324,29 @@ const GitProfile = ({ config }: { config: Config }) => {
             {pageRoute === '' && (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="col-span-1 grid grid-cols-1 gap-6 content-start">
-                  <DiscordProfileCard
-                    profile={profile}
-                    loading={loading}
-                    avatarRing={sanitizedConfig.themeConfig.displayAvatarRing}
-                    resumeFileUrl={sanitizedConfig.resume.fileUrl}
-                    lanyard={sanitizedConfig.lanyard}
-                  />
+                  {sanitizedConfig.home.profile === 'github' ? (
+                    <AvatarCard
+                      profile={profile}
+                      loading={loading}
+                      avatarRing={sanitizedConfig.themeConfig.displayAvatarRing}
+                      resumeFileUrl={sanitizedConfig.resume.fileUrl}
+                    />
+                  ) : (
+                    <DiscordProfileCard
+                      profile={profile}
+                      loading={loading}
+                      avatarRing={sanitizedConfig.themeConfig.displayAvatarRing}
+                      resumeFileUrl={sanitizedConfig.resume.fileUrl}
+                      lanyard={sanitizedConfig.lanyard}
+                    />
+                  )}
                   <DetailsCard
                     profile={profile}
                     loading={loading}
                     github={sanitizedConfig.github}
                     social={sanitizedConfig.social}
+                    topProfile={sanitizedConfig.home.profile}
+                    discordUserId={sanitizedConfig.lanyard.userId}
                   />
                 </div>
                 <div className="lg:col-span-2 grid grid-cols-1 gap-6 content-start">

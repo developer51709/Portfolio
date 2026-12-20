@@ -99,6 +99,10 @@ export type AppearanceMode = (typeof APPEARANCE_MODES)[number];
 export const APPEARANCE_RADII = ['soft', 'round', 'pill'] as const;
 export type AppearanceRadius = (typeof APPEARANCE_RADII)[number];
 
+/** Which profile fills the card at the top of the main page. */
+export const HOME_PROFILES = ['discord', 'github'] as const;
+export type HomeProfile = (typeof HOME_PROFILES)[number];
+
 /**
  * Colours and corners of the site itself, built like the README card palette:
  * one seed, one Material 3 scheme, one light or dark mode.
@@ -237,6 +241,7 @@ export interface SiteSettings {
   twitch: TwitchSettings;
   profileCard: ProfileCardSettings;
   appearance: AppearanceSettings;
+  home: { profile: HomeProfile };
   social: Record<SocialKey, string>;
   updatedAt: string | null;
 }
@@ -322,6 +327,7 @@ const defaults = (): SiteSettings => ({
   twitch: emptyTwitch(),
   profileCard: emptyProfileCard(),
   appearance: emptyAppearance(),
+  home: { profile: 'discord' },
   social: emptySocial(),
   updatedAt: null,
 });
@@ -602,6 +608,7 @@ function normalize(stored: Partial<SiteSettings>): SiteSettings {
       },
     },
     appearance: { ...emptyAppearance(), ...stored.appearance },
+    home: { profile: stored.home?.profile === 'github' ? 'github' : 'discord' },
     social: { ...emptySocial(), ...stored.social },
   };
 }
@@ -632,6 +639,7 @@ export async function updateSettings(
     'twitch',
     'profileCard',
     'appearance',
+    'home',
     'social',
   ];
   for (const key of Object.keys(input)) {
@@ -666,6 +674,7 @@ export async function updateSettings(
       },
       profileCard: { ...current.profileCard },
       appearance: { ...current.appearance },
+      home: { ...current.home },
       social: { ...current.social },
       updatedAt: new Date().toISOString(),
     };
@@ -1339,6 +1348,20 @@ export async function updateSettings(
           throw new HttpError(400, 'appearance.radius is not a known shape');
         }
         next.appearance.radius = look.radius as AppearanceRadius;
+      }
+    }
+
+    const home = input.home;
+    if (home !== undefined) {
+      if (!home || typeof home !== 'object' || Array.isArray(home)) {
+        throw new HttpError(400, 'home must be an object');
+      }
+      const profile = (home as Record<string, unknown>).profile;
+      if (profile !== undefined) {
+        if (!HOME_PROFILES.includes(profile as HomeProfile)) {
+          throw new HttpError(400, 'home.profile must be discord or github');
+        }
+        next.home.profile = profile as HomeProfile;
       }
     }
 

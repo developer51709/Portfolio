@@ -90,6 +90,9 @@ export const getSanitizedConfig = (
         display: config?.lanyard?.display ?? false,
         userId: config?.lanyard?.userId ?? '',
       },
+      home: {
+        profile: config?.home?.profile === 'github' ? 'github' : 'discord',
+      },
     };
   } catch {
     return {};

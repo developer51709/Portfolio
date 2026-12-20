@@ -1,4 +1,4 @@
-import type { SiteSettings } from '../interfaces/admin';
+import type { HomeProfile, SiteSettings } from '../interfaces/admin';
 
 /**
  * `gitprofile.config.ts` plus the fields the runtime settings can override. The
@@ -7,6 +7,7 @@ import type { SiteSettings } from '../interfaces/admin';
  */
 export type RuntimeConfig = Config & {
   listening?: { statsfm?: { username?: string } };
+  home?: { profile?: HomeProfile };
 };
 
 /**
@@ -39,6 +40,7 @@ export function mergeSiteSettings(
   const seoDescription = filled(settings.seo?.description);
   const username = filled(settings.github?.username);
   const lanyardUserId = filled(settings.lanyard?.userId);
+  const homeProfile = settings.home?.profile;
 
   return {
     ...config,
@@ -56,6 +58,10 @@ export function mergeSiteSettings(
       lanyardUserId && config.lanyard
         ? { ...config.lanyard, userId: lanyardUserId }
         : config.lanyard,
+    home:
+      homeProfile === 'discord' || homeProfile === 'github'
+        ? { profile: homeProfile }
+        : config.home,
   };
 }
 

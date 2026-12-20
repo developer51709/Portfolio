@@ -9,6 +9,7 @@ import {
   FaBehanceSquare,
   FaBuilding,
   FaDev,
+  FaDiscord,
   FaFacebook,
   FaGlobe,
   FaLinkedin,
@@ -43,6 +44,9 @@ type Props = {
   loading: boolean;
   social: SanitizedSocial;
   github: SanitizedGithub;
+  /** Which profile fills the top card; the other becomes a social button. */
+  topProfile: 'discord' | 'github';
+  discordUserId?: string;
 };
 
 const isCompanyMention = (company: string): boolean => {
@@ -229,7 +233,14 @@ const OrganizationItem: React.FC<{
  * @param {Object} github - The GitHub object.
  * @return {JSX.Element} The details card component.
  */
-const DetailsCard = ({ profile, loading, social, github }: Props) => {
+const DetailsCard = ({
+  profile,
+  loading,
+  social,
+  github,
+  topProfile,
+  discordUserId,
+}: Props) => {
   const [activeSocial, setActiveSocial] = useState<{
     link: SocialLink;
     origin: HTMLElement;
@@ -257,8 +268,30 @@ const DetailsCard = ({ profile, loading, social, github }: Props) => {
 
   // The socials render as a compact icon grid: at this link count, labelled
   // rows alone would run the card to most of the page.
+  const discordHandle = social?.discord?.trim().replace(/^@/, '');
+  const hiddenProfileLink: SocialLink =
+    topProfile === 'github'
+      ? {
+          key: 'discord',
+          label: 'Discord',
+          value: discordHandle
+            ? `@${discordHandle}`
+            : discordUserId || 'Discord',
+          href: `https://discord.com/users/${discordUserId || '@me'}`,
+          icon: <FaDiscord />,
+        }
+      : {
+          key: 'github',
+          label: 'GitHub',
+          value: `@${github.username}`,
+          apiHandle: github.username,
+          href: `https://github.com/${github.username}`,
+          icon: <AiFillGithub />,
+        };
+
   const socialLinks = (
     [
+      hiddenProfileLink,
       social?.researchGate
         ? {
             key: 'researchgate',

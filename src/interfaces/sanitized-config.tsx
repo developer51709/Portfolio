@@ -76,6 +76,10 @@ export interface SanitizedLanyard {
   userId: string;
 }
 
+export interface SanitizedHome {
+  profile: 'discord' | 'github';
+}
+
 export interface SanitizedConfig {
   github: SanitizedGithub;
   projects: SanitizedProjects;
@@ -85,4 +89,5 @@ export interface SanitizedConfig {
   hotjar: SanitizedHotjar;
   themeConfig: SanitizedThemeConfig;
   lanyard: SanitizedLanyard;
+  home: SanitizedHome;
 }

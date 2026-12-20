@@ -260,6 +260,7 @@ const toForm = (settings: SiteSettings): FormState => ({
   appearanceScheme: settings.appearance?.scheme ?? 'tonalSpot',
   appearanceMode: settings.appearance?.mode ?? 'dark',
   appearanceRadius: settings.appearance?.radius ?? 'round',
+  homeProfile: settings.home?.profile ?? 'discord',
   social: { ...settings.social },
 });
 

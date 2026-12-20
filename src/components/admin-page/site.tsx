@@ -1,7 +1,7 @@
 import { FormEvent } from 'react';
 import { FaGithub } from 'react-icons/fa';
 import type { AdminPageProps } from './types';
-import { Field, SaveRow, Section } from './ui';
+import { Field, SaveRow, Section, Segmented } from './ui';
 
 const SitePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
   const onSubmit = (event: FormEvent) => {
@@ -9,6 +9,7 @@ const SitePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
     void save({
       github: { username: form.username },
       lanyard: { userId: form.userId },
+      home: { profile: form.homeProfile },
     });
   };
 
@@ -34,6 +35,23 @@ const SitePage = ({ form, set, save, saving, savedAt }: AdminPageProps) => {
             hint="Powers the presence card and the Lanyard keys on the Socials page."
             onChange={(userId) => set({ userId })}
           />
+
+          <div className="grid gap-2">
+            <span className="px-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
+              Top profile card
+            </span>
+            <Segmented
+              options={[
+                { value: 'discord' as const, label: 'Discord profile' },
+                { value: 'github' as const, label: 'GitHub profile' },
+              ]}
+              value={form.homeProfile}
+              onChange={(homeProfile) => set({ homeProfile })}
+            />
+            <span className="mt-1 block px-1 text-[11px] text-base-content/35">
+              The profile not shown at the top becomes a button under Socials.
+            </span>
+          </div>
 
           <SaveRow
             saving={saving}
