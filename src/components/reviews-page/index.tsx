@@ -350,7 +350,10 @@ const ReviewsPage = () => {
     setLoading(true);
     void (async () => {
       try {
-        const list = await request<ReviewList>('/api/reviews');
+        // Bypass browser cache so a newly approved review appears on reload.
+        const list = await request<ReviewList>('/api/reviews', {
+          cache: 'no-store',
+        });
         if (cancelled) return;
         setReviews(list.reviews);
         setError(null);

@@ -123,8 +123,10 @@ export function createApp(config: Config): App {
   api.get('/api/site-settings', siteSettings(config), { ttlSeconds: 0 });
 
   // Visitor reviews: the approved list is public, the rest is owner-only.
+  // An approval or take-down must reach the page at once, so the public list
+  // is never cached here or by the browser.
   const reviews = createReviewRoutes(config.dataDir);
-  api.get('/api/reviews', reviews.list, { ttlSeconds: 15 });
+  api.get('/api/reviews', reviews.list, { ttlSeconds: 0 });
   api.get('/api/reviews/session', reviews.session, { ttlSeconds: 0 });
   api.get('/api/reviews/login', reviews.login, { ttlSeconds: 0 });
   api.get('/api/reviews/callback', reviews.callback, { ttlSeconds: 0 });

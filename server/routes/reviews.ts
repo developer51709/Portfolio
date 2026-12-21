@@ -69,7 +69,10 @@ export function createReviewRoutes(dataDir: string): ReviewRoutes {
 
   return {
     async list() {
-      return json({ reviews: await listApprovedReviews(dataDir) });
+      return json(
+        { reviews: await listApprovedReviews(dataDir) },
+        { headers: { 'cache-control': 'no-store' } },
+      );
     },
 
     async session(context) {
