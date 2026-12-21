@@ -87,7 +87,9 @@ export function createApp(config: Config): App {
   api.get('/api/github-stats', githubStats, { ttlSeconds: 15 * 60 });
   api.get('/api/social-profile', socialProfile, { ttlSeconds: 2 * 60 });
   // Niko's own API sends no CORS headers, so the card reads this proxy instead.
-  api.get('/api/niko', niko, { ttlSeconds: 60 });
+  // Never cached: the card shows live counts and uptime, so stale numbers would
+  // be worse than a short fallback to the repository data.
+  api.get('/api/niko', niko, { ttlSeconds: 0 });
   // stats.fm, memoized inside the route; `warm()` fills the first snapshot.
   const listeningRoute = listening();
   api.get('/api/listening', listeningRoute, { ttlSeconds: 0 });

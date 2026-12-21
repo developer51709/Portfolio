@@ -105,25 +105,30 @@ export interface NikoPayload {
   error?: string;
 }
 
+const noStore = { 'cache-control': 'no-store' };
+
 const unavailable = (): Response =>
-  json({
-    available: false,
-    name: null,
-    version: null,
-    ready: null,
-    online: null,
-    guilds: null,
-    users: null,
-    commands: null,
-    latencyMs: null,
-    uptimeSeconds: null,
-    shards: null,
-    cogs: null,
-    lavalinkNodes: null,
-    avatarUrl: null,
-    fetchedAt: new Date().toISOString(),
-    error: UNAVAILABLE,
-  });
+  json(
+    {
+      available: false,
+      name: null,
+      version: null,
+      ready: null,
+      online: null,
+      guilds: null,
+      users: null,
+      commands: null,
+      latencyMs: null,
+      uptimeSeconds: null,
+      shards: null,
+      cogs: null,
+      lavalinkNodes: null,
+      avatarUrl: null,
+      fetchedAt: new Date().toISOString(),
+      error: UNAVAILABLE,
+    },
+    { headers: noStore },
+  );
 
 export default async function niko(): Promise<Response> {
   const [statusResult, statsResult] = await Promise.allSettled([
@@ -185,5 +190,5 @@ export default async function niko(): Promise<Response> {
     fetchedAt: new Date().toISOString(),
   };
 
-  return json(payload);
+  return json(payload, { headers: noStore });
 }
