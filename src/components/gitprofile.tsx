@@ -39,7 +39,7 @@ import OverlayPage from './overlay-page';
 import BroadcastPage from './broadcast-page';
 import ExtensionPanelPage from './extension-page';
 import TwitchPage from './twitch-page';
-import StudioPage from './studio-page';
+import ContentStudioPage from './content-studio';
 
 /**
  * Multi-page GitProfile shell. Routes:
@@ -53,7 +53,7 @@ import StudioPage from './studio-page';
  *   privacy      -> Commission privacy policy
  *   admin        -> Owner-only console (Discord sign-in required)
  *   twitch       -> Stream donations, also served at the root of a `twitch.` host
- *   stream       -> The browser studio, also served at the root of a `stream.` host
+ *   stream       -> The studio: content tools and the live control room, also served at the root of a `stream.` host
  *   overlay/<kind> -> OBS browser sources: alerts, goal, subathon, chat, scene, starting and break screens
  *   extension/panel -> The Twitch panel extension, loaded in Twitch's iframe
  *   evolve       -> Hidden design history page, not listed in the nav
@@ -303,13 +303,13 @@ const GitProfile = ({ config }: { config: Config }) => {
   if (pageRoute === 'evolve') return <EvolutionPage />;
 
   // On the stream subdomain the studio is the whole site: no portfolio nav,
-  // no footer, just the control room.
+  // no footer, just the content tools and the live control room.
   if (streamHost && pageRoute === 'stream') {
     return (
       <div className="fade-in min-h-dvh px-4 pb-10 pt-6 lg:px-10 lg:pt-10">
         <SiteBackground />
         <div className="relative z-10">
-          <StudioPage />
+          <ContentStudioPage />
         </div>
       </div>
     );
@@ -422,7 +422,7 @@ const GitProfile = ({ config }: { config: Config }) => {
 
             {pageRoute === 'twitch' && <TwitchPage />}
 
-            {pageRoute === 'stream' && <StudioPage />}
+            {pageRoute === 'stream' && <ContentStudioPage />}
           </PageLayout>
 
           {/* The popup overlays whatever page is mounted, which keeps it — and

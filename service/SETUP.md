@@ -182,9 +182,21 @@ small portal note instead of the portfolio. Unset the variables to keep links on
 the main domain (`/invoice/<id>`); the console's copy button follows
 `INVOICE_ORIGIN` when it is set.
 
-### Stream studio
+### Studio (content and live stream)
 
-The studio lives at `/stream` and at the root of a `stream.` subdomain. Going
+The studio lives at `/stream` and at the root of a `stream.` subdomain. It has
+two tabs:
+
+- **Content** (the site owner only): creator tools. The first tool is an **intro
+  video** maker for TikTok and YouTube Shorts. It draws a 1080 x 1920 vertical
+  video on a canvas with the same palette and animated background as the
+  starting soon and break screens, animates text slides through the chosen
+  transition (Rise, Slide or Pop), and records the result in the browser to an
+  MP4 (or WebM where MP4 recording is unsupported). The draft text is kept in
+  the browser's local storage. Nothing is rendered on the server.
+- **Live stream**: the stream control room described below.
+
+Going
 live starts the broadcast on the server: this host runs `chrome-headless-shell`
 (a small headless Chromium from Chrome for Testing) on one page of the site,
 `/broadcast`. The studio tab only captures a screen or camera and hands it to
