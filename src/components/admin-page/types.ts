@@ -28,7 +28,6 @@ export interface FormState {
   /** `datetime-local` value, empty when no end is set. */
   twitchSubathonEndsAt: string;
   twitchBonusSeconds: string;
-  twitchEventSubSecret: string;
   twitchStartingTitle: string;
   twitchStartingMessage: string;
   twitchStartingAt: string;

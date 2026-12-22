@@ -1,11 +1,10 @@
 /**
  * The public Twitch endpoints: the state an overlay reads, the donation form's
- * checkout, the gateway callback that credits it, and Twitch's own webhooks.
+ * checkout, and the gateway callback that credits it.
  *
  * Nothing here is cached. An overlay polls the state every couple of seconds,
  * so a new alert must be in the very next answer.
  */
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import {
   buildCookie,
   isSecureRequest,
@@ -30,11 +29,9 @@ import {
   addPendingDonation,
   creditDonation,
   readTwitchState,
-  recordEvent,
-  TWITCH_SECONDS,
-  type TwitchEventKind,
 } from '../twitch.ts';
 import { chatMessages, startChat } from '../twitch-chat.ts';
+import { startEvents } from '../twitch-events.ts';
 import {
   consumeTwitchState,
   exchangeTwitchCode,
@@ -107,6 +104,10 @@ export function twitchAuthCallback(config: Config) {
     if (!auth) throw new HttpError(502, 'Twitch sign-in failed');
 
     await saveTwitchAuth(config.dataDir, auth);
+    const settings = await readSettings(config.dataDir);
+    if (settings.twitch.channel) {
+      await startEvents(config.dataDir, settings.twitch.channel);
+    }
     return redirect('/twitch?twitch=connected', [
       buildCookie(TWITCH_STATE_COOKIE, '', {
         maxAgeSeconds: 0,
@@ -220,6 +221,7 @@ export function twitchChat(config: Config) {
       );
     }
     const state = await startChat(config.dataDir, channel);
+    await startEvents(config.dataDir, channel);
     const after = Number(context.url.searchParams.get('after') ?? 0);
     return json(
       {
@@ -239,6 +241,9 @@ export function twitchChat(config: Config) {
 export function twitchState(config: Config) {
   return async (): Promise<Response> => {
     const settings = await readSettings(config.dataDir);
+    if (settings.twitch.channel) {
+      await startEvents(config.dataDir, settings.twitch.channel);
+    }
     return json(await readTwitchState(config.dataDir, settings.twitch), {
       headers: noStore,
     });
@@ -321,104 +326,5 @@ export function twitchCallback(config: Config) {
       reference,
     );
     return json({ ok: true, credited: Boolean(event) }, { headers: noStore });
-  };
-}
-
-/** What one EventSub notification adds, or null for a type we ignore. */
-const alertFor = (
-  type: string | undefined,
-  event: Record<string, unknown>,
-): { kind: TwitchEventKind; seconds: number } | null => {
-  const total = Number(event.total ?? 1);
-  const bits = Number(event.bits ?? 0);
-
-  switch (type) {
-    case 'channel.subscribe':
-      return { kind: 'sub', seconds: TWITCH_SECONDS.sub ?? 0 };
-    case 'channel.subscription.message':
-      return { kind: 'sub', seconds: TWITCH_SECONDS.resub ?? 0 };
-    case 'channel.subscription.gift':
-      return {
-        kind: 'sub',
-        seconds:
-          (TWITCH_SECONDS.gift ?? 0) * (Number.isFinite(total) ? total : 1),
-      };
-    case 'channel.follow':
-      return { kind: 'follow', seconds: TWITCH_SECONDS.follow ?? 0 };
-    case 'channel.cheer':
-      return {
-        kind: 'cheer',
-        seconds:
-          (TWITCH_SECONDS.cheer ?? 0) * (Number.isFinite(bits) ? bits : 0),
-      };
-    default:
-      return null;
-  }
-};
-
-const sameSignature = (given: string, expected: string): boolean => {
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-};
-
-/**
- * Twitch EventSub webhooks: subs, gift subs, follows and cheers.
- *
- * The owner registers the subscription in the Twitch developer console and
- * pastes the same secret here; Twitch signs every call with it, and the
- * signature covers the raw body, so it is checked before anything is parsed.
- */
-export function twitchEventSub(config: Config) {
-  return async (context: RouteContext): Promise<Response> => {
-    const settings = await readSettings(config.dataDir);
-    const secret = settings.twitch.eventSubSecret;
-    if (!secret) {
-      throw new HttpError(503, 'Twitch EventSub is not configured');
-    }
-
-    const id = context.request.headers.get('twitch-eventsub-message-id') ?? '';
-    const timestamp =
-      context.request.headers.get('twitch-eventsub-message-timestamp') ?? '';
-    const signature =
-      context.request.headers.get('twitch-eventsub-message-signature') ?? '';
-    const expected = `sha256=${createHmac('sha256', secret)
-      .update(id + timestamp + (context.raw ?? ''))
-      .digest('hex')}`;
-
-    if (!sameSignature(signature, expected)) {
-      throw new HttpError(403, 'Bad webhook signature');
-    }
-
-    const type =
-      context.request.headers.get('twitch-eventsub-message-type') ?? '';
-    const body = (context.body ?? {}) as {
-      challenge?: string;
-      subscription?: { type?: string };
-      event?: Record<string, unknown>;
-    };
-
-    if (type === 'webhook_callback_verification') {
-      return new Response(body.challenge ?? '', {
-        status: 200,
-        headers: { 'content-type': 'text/plain; charset=utf-8' },
-      });
-    }
-    if (type !== 'notification') {
-      return new Response(null, { status: 204 });
-    }
-
-    const event = body.event ?? {};
-    const alert = alertFor(body.subscription?.type, event);
-    if (!alert) return new Response(null, { status: 204 });
-
-    await recordEvent(config.dataDir, settings.twitch, {
-      kind: alert.kind,
-      name: String(event.user_name ?? event.user_login ?? ''),
-      amount: 0,
-      message: String(event.message ?? ''),
-      seconds: alert.seconds,
-    });
-    return new Response(null, { status: 204 });
   };
 }

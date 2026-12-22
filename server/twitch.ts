@@ -6,7 +6,7 @@
  * needs — the donation goal, the subathon clock, the alert feed — so they live
  * on the VM's disk next to the invoices and the settings, and every visitor of
  * an overlay reads the same snapshot. Events are appended by donations the
- * gateway confirms, by Twitch EventSub webhooks, and by the owner's test
+ * gateway confirms, by the Twitch EventSub socket, and by the owner's test
  * button, and each one credits the goal and the subathon clock once.
  */
 import path from 'node:path';

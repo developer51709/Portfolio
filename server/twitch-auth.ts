@@ -29,6 +29,10 @@ const SCOPES = [
   'moderator:manage:announcements',
   'channel:manage:broadcast',
   'clips:edit',
+  // EventSub events: follows, subs, gift subs, resubs and cheers.
+  'moderator:read:followers',
+  'channel:read:subscriptions',
+  'bits:read',
 ].join(' ');
 
 /** Holds the sign-in state between the redirect to Twitch and the callback. */

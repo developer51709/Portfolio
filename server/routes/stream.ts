@@ -47,6 +47,7 @@ import {
   sendChatMessage,
   startChat,
 } from '../twitch-chat.ts';
+import { startEvents } from '../twitch-events.ts';
 import {
   createInvite as mintInvite,
   createOwnerSession,
@@ -690,6 +691,7 @@ export function createStreamRoutes(
         );
       }
       const state = await startChat(config.dataDir, channel);
+      await startEvents(config.dataDir, channel);
       const after = Number(context.url.searchParams.get('after') ?? 0);
       return noStore({
         ...state,

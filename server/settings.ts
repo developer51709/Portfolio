@@ -164,8 +164,6 @@ export interface TwitchSettings {
     /** Seconds added to the clock for every dollar donated. */
     bonusSecondsPerDollar: number;
   };
-  /** Shared secret Twitch signs its EventSub webhooks with. */
-  eventSubSecret: string;
   /** The stream screens the overlays draw. */
   screens: {
     starting: { title: string; message: string; startsAt: string };
@@ -312,7 +310,6 @@ const emptyTwitch = (): TwitchSettings => ({
   channel: '',
   goal: { enabled: true, title: 'Stream goal', target: 250 },
   subathon: { enabled: false, endsAt: '', bonusSecondsPerDollar: 60 },
-  eventSubSecret: '',
   screens: {
     starting: { title: 'Starting soon', message: '', startsAt: '' },
     brb: { title: 'Back in a moment', message: '' },
@@ -794,14 +791,6 @@ export async function updateSettings(
           }
           next.twitch.subathon.bonusSecondsPerDollar = Math.round(bonus);
         }
-      }
-
-      if (stream.eventSubSecret !== undefined) {
-        next.twitch.eventSubSecret = trim(
-          stream.eventSubSecret,
-          200,
-          'twitch.eventSubSecret',
-        );
       }
 
       const screens = stream.screens;

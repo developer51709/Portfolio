@@ -1,7 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
-  FaBell,
   FaBroadcastTower,
   FaCheck,
   FaClipboard,
@@ -58,7 +57,6 @@ const TABS = [
   { id: 'subathon', label: 'Subathon', icon: FaClock },
   { id: 'screens', label: 'Screens', icon: FaDesktop },
   { id: 'overlays', label: 'Overlays', icon: FaBroadcastTower },
-  { id: 'webhooks', label: 'Webhooks', icon: FaBell },
   { id: 'live', label: 'Live', icon: FaEye },
 ] as const;
 
@@ -134,8 +132,8 @@ const clock = (ms: number): string => {
 };
 
 /**
- * The Twitch page: the channel, goal, subathon, stream screens, overlay links,
- * webhook secret and live controls.
+ * The Twitch page: the channel, goal, subathon, stream screens, overlay links
+ * and live controls.
  *
  * Each tab is its own form, so saving one tab touches only its own settings.
  * The panel extension lives on its own page next to this one.
@@ -168,7 +166,6 @@ const TwitchPage = ({
   }, []);
 
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
-  const webhookUrl = `${origin}/api/twitch/eventsub`;
 
   const loadState = useCallback(async () => {
     try {
@@ -301,11 +298,6 @@ const TwitchPage = ({
         },
       },
     });
-  };
-
-  const saveWebhooks = (event: FormEvent) => {
-    event.preventDefault();
-    void save({ twitch: { eventSubSecret: form.twitchEventSubSecret.trim() } });
   };
 
   const lastEvent = state?.events[0];
@@ -607,83 +599,6 @@ const TwitchPage = ({
                 off so the overlay keeps its place between scenes.
               </p>
             </Section>
-          ) : null}
-
-          {tab === 'webhooks' ? (
-            <form onSubmit={saveWebhooks}>
-              <Section
-                icon={<FaBell className="w-5 h-5" />}
-                title="Twitch webhooks"
-                description="Subs, gift subs, follows and cheers reach the site through EventSub."
-              >
-                <div className="grid gap-4">
-                  <Field
-                    label="EventSub secret"
-                    value={form.twitchEventSubSecret}
-                    placeholder="A long random string"
-                    hint="Paste the same secret into the Twitch developer console."
-                    onChange={(twitchEventSubSecret) =>
-                      set({ twitchEventSubSecret })
-                    }
-                  />
-
-                  <div className="flex items-center gap-3 rounded-[18px] bg-field p-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium text-base-content">
-                        Webhook address
-                      </p>
-                      <p className="mt-0.5 truncate text-xs text-base-content/45">
-                        {webhookUrl}
-                      </p>
-                    </div>
-                    <IconButton
-                      label="Copy the webhook address"
-                      onClick={() => void copy(webhookUrl, 'webhook')}
-                    >
-                      {copied === 'webhook' ? (
-                        <FaCheck className="h-3.5 w-3.5 text-success" />
-                      ) : (
-                        <FaClipboard className="h-3.5 w-3.5" />
-                      )}
-                    </IconButton>
-                  </div>
-
-                  <div className="rounded-[18px] bg-field px-4 py-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
-                      Time each event adds
-                    </p>
-                    <ul className="mt-2 grid gap-1.5 text-xs text-base-content/55">
-                      <li className="flex justify-between gap-3">
-                        <span>Sub</span>
-                        <span className="tabular-nums">5 min</span>
-                      </li>
-                      <li className="flex justify-between gap-3">
-                        <span>Resub</span>
-                        <span className="tabular-nums">5 min</span>
-                      </li>
-                      <li className="flex justify-between gap-3">
-                        <span>Gift sub</span>
-                        <span className="tabular-nums">5 min each</span>
-                      </li>
-                      <li className="flex justify-between gap-3">
-                        <span>Follow</span>
-                        <span className="tabular-nums">1 min</span>
-                      </li>
-                      <li className="flex justify-between gap-3">
-                        <span>Cheer</span>
-                        <span className="tabular-nums">1 s per bit</span>
-                      </li>
-                    </ul>
-                  </div>
-
-                  <SaveRow
-                    saving={saving}
-                    savedAt={savedAt}
-                    label="Save webhook secret"
-                  />
-                </div>
-              </Section>
-            </form>
           ) : null}
 
           {tab === 'live' ? (

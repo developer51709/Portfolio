@@ -190,8 +190,6 @@ export interface TwitchSettings {
     /** Seconds added to the clock for every dollar donated. */
     bonusSecondsPerDollar: number;
   };
-  /** Shared secret Twitch signs its EventSub webhooks with. */
-  eventSubSecret: string;
   screens: {
     starting: { title: string; message: string; startsAt: string };
     brb: { title: string; message: string };

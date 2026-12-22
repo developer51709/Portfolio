@@ -31,12 +31,12 @@ import {
   twitchCallback,
   twitchChat,
   twitchDonate,
-  twitchEventSub,
   twitchExtensionPanel,
   twitchExtensionVerify,
   twitchLive,
   twitchState,
 } from './routes/twitch.ts';
+import { startEvents, stopEvents } from './twitch-events.ts';
 import spotifyUser from './routes/spotify-user.ts';
 import { invoices } from './routes/invoices.ts';
 import { StaticFiles } from './static.ts';
@@ -100,7 +100,8 @@ export function createApp(config: Config): App {
   api.get('/api/spotify-user', spotifyUser, { ttlSeconds: 30 * 60 });
 
   // The Twitch stream: overlays poll the state, the donation page starts a
-  // checkout, and Twitch's own webhooks feed subs and cheers. Never cached.
+  // checkout, and the server's EventSub socket feeds subs and cheers. Never
+  // cached.
   api.get('/api/twitch/state', twitchState(config), { ttlSeconds: 0 });
   api.get('/api/twitch/chat', twitchChat(config), { ttlSeconds: 0 });
   api.get('/api/twitch/live', twitchLive(config), { ttlSeconds: 0 });
@@ -116,7 +117,6 @@ export function createApp(config: Config): App {
   });
   api.post('/api/twitch/donate', twitchDonate(config), { ttlSeconds: 0 });
   api.post('/api/twitch/oxapay', twitchCallback(config), { ttlSeconds: 0 });
-  api.post('/api/twitch/eventsub', twitchEventSub(config), { ttlSeconds: 0 });
   api.get('/api/invoices/:id', invoices(config), { ttlSeconds: 0 });
   api.post('/api/create-invoice', createInvoice, { ttlSeconds: 0 });
 
@@ -327,14 +327,29 @@ export function createApp(config: Config): App {
         log('lanyard warm-up failed', { error: (error as Error).message });
       }
     })();
-    await Promise.all([listeningWarm, lanyardWarm]);
+    const twitchWarm = (async () => {
+      try {
+        const settings = await readSettings(config.dataDir);
+        if (settings.twitch.channel) {
+          await startEvents(config.dataDir, settings.twitch.channel);
+        }
+      } catch (error) {
+        log('twitch events warm-up failed', {
+          error: (error as Error).message,
+        });
+      }
+    })();
+    await Promise.all([listeningWarm, lanyardWarm, twitchWarm]);
   };
 
   return {
     config,
     stats,
     warm,
-    shutdown: () => broadcast.shutdown(),
+    shutdown: () => {
+      broadcast.shutdown();
+      stopEvents(config.dataDir);
+    },
     async handle(request: Request): Promise<Response> {
       const url = new URL(request.url);
       const method = request.method.toUpperCase();

@@ -125,8 +125,7 @@ const PAGES: PageDefinition[] = [
     id: 'twitch',
     group: 'Stream',
     label: 'Twitch',
-    blurb:
-      'The channel, goal, subathon, stream screens, overlays and webhooks.',
+    blurb: 'The channel, goal, subathon, stream screens and overlays.',
     icon: <FaTwitch className="w-4 h-4" />,
     component: TwitchPage,
   },
@@ -198,7 +197,6 @@ const toForm = (settings: SiteSettings): FormState => ({
   twitchBonusSeconds: String(
     settings.twitch?.subathon?.bonusSecondsPerDollar ?? 0,
   ),
-  twitchEventSubSecret: settings.twitch?.eventSubSecret ?? '',
   twitchStartingTitle: settings.twitch?.screens?.starting?.title ?? '',
   twitchStartingMessage: settings.twitch?.screens?.starting?.message ?? '',
   twitchStartingAt: toLocalInput(

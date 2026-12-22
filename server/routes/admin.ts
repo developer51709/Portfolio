@@ -56,6 +56,7 @@ import {
   twitchCredentials,
   twitchRedirectUri,
 } from '../twitch-auth.ts';
+import { startEvents, stopEvents } from '../twitch-events.ts';
 import { publishReadme } from '../readme.ts';
 import { createOxaPayment } from '../services/oxapay.ts';
 import {
@@ -298,6 +299,9 @@ export function createAdminRoutes(config: Config): AdminRoutes {
       // settings, or the socials its links fall back to. A palette or SEO save
       // must leave the README alone, so the page saves stay independent.
       const patch = (context.body ?? {}) as Record<string, unknown>;
+      if ('twitch' in patch) {
+        await startEvents(config.dataDir, settings.twitch.channel);
+      }
       const touchesReadme = 'profileCard' in patch || 'social' in patch;
       // A failure here must not undo the save, so it comes back as data.
       const readme = touchesReadme
@@ -501,6 +505,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
     async twitchDisconnect(context) {
       requireSession(context);
       requireMutation(context);
+      stopEvents(config.dataDir);
       await clearTwitchAuth(config.dataDir);
       return noStore({ ok: true });
     },
@@ -509,6 +514,9 @@ export function createAdminRoutes(config: Config): AdminRoutes {
     async twitchState(context) {
       requireSession(context);
       const settings = await readSettings(config.dataDir);
+      if (settings.twitch.channel) {
+        await startEvents(config.dataDir, settings.twitch.channel);
+      }
       return noStore(await readTwitchState(config.dataDir, settings.twitch));
     },
 
