@@ -24,6 +24,8 @@ import SiteBackground from './site-background';
 import PageLayout, { PageRoute, SponsorButton } from './page-layout';
 import { usePathRoute } from '../hooks/usePathRoute';
 import { useGithubStats } from '../hooks/useGithubStats';
+import { useLanyard } from '../hooks/useLanyard';
+import { useDiscordProfile } from '../hooks/useDiscordProfile';
 import GithubStatsCard from './github-stats-card';
 import TechStack from './tech-stack';
 import AboutCard from './about-card';
@@ -95,6 +97,17 @@ const GitProfile = ({ config }: { config: Config }) => {
     error: statsError,
     refetch: refetchStats,
   } = useGithubStats(sanitizedConfig.github.username);
+
+  // Keep the Discord presence socket and profile banner alive in the shell, so
+  // returning from another page shows the loaded card without a new skeleton.
+  const discordUserId =
+    sanitizedConfig.home.profile === 'discord' &&
+    sanitizedConfig.lanyard.display
+      ? sanitizedConfig.lanyard.userId
+      : undefined;
+  const { presence: discordPresence, loading: discordPresenceLoading } =
+    useLanyard(discordUserId);
+  const discordProfileMeta = useDiscordProfile(discordUserId);
 
   const getGithubProjects = useCallback(
     async (publicRepoCount: number): Promise<GithubProject[]> => {
@@ -338,6 +351,9 @@ const GitProfile = ({ config }: { config: Config }) => {
                       avatarRing={sanitizedConfig.themeConfig.displayAvatarRing}
                       resumeFileUrl={sanitizedConfig.resume.fileUrl}
                       lanyard={sanitizedConfig.lanyard}
+                      presence={discordPresence}
+                      presenceLoading={discordPresenceLoading}
+                      meta={discordProfileMeta}
                     />
                   )}
                   <DetailsCard

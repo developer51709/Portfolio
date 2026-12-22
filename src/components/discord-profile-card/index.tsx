@@ -2,12 +2,12 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import AvatarCard from '../avatar-card';
 import DiscordBadges from '../discord-badges';
 import DiscordMarkdown from '../discord-markdown';
-import { useDiscordProfile } from '../../hooks/useDiscordProfile';
-import { useLanyard } from '../../hooks/useLanyard';
+import { DiscordProfileMeta } from '../../hooks/useDiscordProfile';
 import {
   DiscordStatus,
   LanyardActivity,
   LanyardActivityEmoji,
+  LanyardData,
   LanyardDiscordUser,
 } from '../../interfaces/lanyard';
 import { Profile } from '../../interfaces/profile';
@@ -21,6 +21,9 @@ interface Props {
   avatarRing: boolean;
   resumeFileUrl?: string;
   lanyard: SanitizedLanyard;
+  presence: LanyardData | null;
+  presenceLoading: boolean;
+  meta: DiscordProfileMeta | null;
 }
 
 // --- Helpers ---
@@ -703,12 +706,10 @@ const DiscordProfileCard: React.FC<Props> = ({
   avatarRing,
   resumeFileUrl,
   lanyard,
+  presence,
+  presenceLoading,
+  meta,
 }) => {
-  const { presence, loading: presenceLoading } = useLanyard(
-    lanyard.display ? lanyard.userId : undefined,
-  );
-  const meta = useDiscordProfile(lanyard.display ? lanyard.userId : undefined);
-
   // Lanyard disabled, or unreachable: keep the card populated with the GitHub
   // identity rather than leaving the column empty.
   if (!lanyard.display) {
