@@ -14,6 +14,7 @@ import {
   FaChevronLeft,
   FaChevronRight,
   FaDiscord,
+  FaEnvelope,
   FaFileInvoiceDollar,
   FaGithub,
   FaGlobe,
@@ -39,6 +40,7 @@ import SeoPage from './seo';
 import SitePage from './site';
 import SocialsPage from './socials';
 import InvoicesPage from './invoices';
+import EmailAdminPage from './email';
 import ReviewsAdminPage from './reviews';
 import TwitchPage from './twitch';
 import PanelPage from './panel';
@@ -152,6 +154,15 @@ const PAGES: PageDefinition[] = [
     blurb: 'Issue payment invoices, share their links and track what is paid.',
     icon: <FaFileInvoiceDollar className="w-4 h-4" />,
     component: InvoicesPage,
+  },
+  {
+    id: 'email',
+    group: 'Mail',
+    label: 'Email',
+    blurb:
+      'Mailboxes on your domain, trusted access and the branded Resend emails.',
+    icon: <FaEnvelope className="w-4 h-4" />,
+    component: EmailAdminPage,
   },
 ];
 

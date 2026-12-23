@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import {
   FaCheck,
   FaEnvelope,
@@ -49,6 +49,10 @@ const InvoicePage = ({ invoiceId }: { invoiceId: string }) => {
   const [invoice, setInvoice] = useState<PublicInvoice | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [receiptEmail, setReceiptEmail] = useState('');
+  const [sendingReceipt, setSendingReceipt] = useState(false);
+  const [receiptSentTo, setReceiptSentTo] = useState<string | null>(null);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
 
   // Invoice links are private: keep them out of search indexes while mounted.
   useEffect(() => {
@@ -116,6 +120,49 @@ const InvoicePage = ({ invoiceId }: { invoiceId: string }) => {
   const status = STATUS[invoice.status];
   const payable = invoice.status !== 'paid' && invoice.status !== 'void';
   const email = CONFIG.social?.email;
+
+  const sendReceipt = async (event: FormEvent) => {
+    event.preventDefault();
+    setSendingReceipt(true);
+    setReceiptError(null);
+    try {
+      const response = await fetch(
+        `/api/invoices/${encodeURIComponent(invoice.id)}/receipt`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ email: receiptEmail.trim() }),
+        },
+      );
+      const body = (await response.json().catch(() => null)) as {
+        sentTo?: string;
+        receiptNumber?: string;
+        sentAt?: string;
+        error?: string;
+      } | null;
+      if (!response.ok) {
+        setReceiptError(
+          body?.error ?? 'Could not send the receipt. Please try again.',
+        );
+        return;
+      }
+      setReceiptSentTo(body?.sentTo ?? receiptEmail.trim());
+      setReceiptEmail('');
+      setInvoice((current) =>
+        current
+          ? {
+              ...current,
+              receiptNumber: body?.receiptNumber ?? current.receiptNumber,
+              receiptSentAt: body?.sentAt ?? current.receiptSentAt,
+            }
+          : current,
+      );
+    } catch {
+      setReceiptError('Could not send the receipt. Please try again.');
+    } finally {
+      setSendingReceipt(false);
+    }
+  };
 
   return (
     <div className="min-h-dvh px-4 py-10 sm:py-16 print:py-0">
@@ -236,6 +283,83 @@ const InvoicePage = ({ invoiceId }: { invoiceId: string }) => {
               </a>
             )}
           </div>
+
+          {invoice.status === 'paid' && (
+            <section className="mt-8 border-t border-line pt-6 print:hidden">
+              <div className="flex items-start gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary-soft text-primary">
+                  <FaEnvelope className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2 className="text-base font-semibold text-base-content">
+                    Email receipt
+                  </h2>
+                  <p className="mt-1 text-sm leading-relaxed text-base-content/55">
+                    Want a branded receipt as proof of payment? Enter your email
+                    and we will send it.
+                  </p>
+                </div>
+              </div>
+
+              <form
+                onSubmit={sendReceipt}
+                className="mt-4 flex flex-col gap-2.5 sm:flex-row"
+              >
+                <label className="sr-only" htmlFor="receipt-email">
+                  Receipt email address
+                </label>
+                <input
+                  id="receipt-email"
+                  type="email"
+                  value={receiptEmail}
+                  onChange={(event) => setReceiptEmail(event.target.value)}
+                  placeholder="you@example.com"
+                  maxLength={200}
+                  className="min-w-0 flex-1 rounded-full border-0 bg-field px-4 py-3 text-sm text-base-content placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+                <button
+                  type="submit"
+                  disabled={sendingReceipt}
+                  className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-content transition-opacity disabled:opacity-60"
+                >
+                  <FaEnvelope className="h-3.5 w-3.5" />
+                  {sendingReceipt
+                    ? 'Sending…'
+                    : invoice.receiptSentAt
+                      ? 'Resend receipt'
+                      : 'Email receipt'}
+                </button>
+              </form>
+              <p className="mt-2 px-1 text-xs text-base-content/35">
+                Optional. Leave it blank to use the email on the invoice when
+                there is one.
+              </p>
+
+              {receiptError && (
+                <p
+                  role="alert"
+                  className="mt-3 rounded-[18px] bg-error-soft px-4 py-2.5 text-sm text-error"
+                >
+                  {receiptError}
+                </p>
+              )}
+              {receiptSentTo && (
+                <p
+                  role="status"
+                  className="mt-3 inline-flex items-center gap-2 rounded-full bg-success-soft px-4 py-2.5 text-sm text-success"
+                >
+                  <FaCheck className="h-3 w-3" /> Receipt sent to{' '}
+                  {receiptSentTo}
+                </p>
+              )}
+              {!receiptSentTo && invoice.receiptSentAt && (
+                <p className="mt-3 text-xs text-base-content/45">
+                  Last receipt sent {day(invoice.receiptSentAt)}
+                  {invoice.receiptNumber ? ` · ${invoice.receiptNumber}` : ''}
+                </p>
+              )}
+            </section>
+          )}
         </article>
 
         <p className="text-center text-xs text-base-content/30 mt-6">

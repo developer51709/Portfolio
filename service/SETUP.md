@@ -76,23 +76,28 @@ sudo systemctl restart nyxen
 nyxen status
 ```
 
-| Variable                                                 | Purpose                                                    |
-| -------------------------------------------------------- | ---------------------------------------------------------- |
-| `PORT`                                                   | Local port, default `8787`                                 |
-| `DATA_DIR`                                               | Persistent cache, default `/var/lib/nyxen`                 |
-| `GITHUB_TOKEN`                                           | GitHub stats, contributions and cards                      |
-| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET`            | Spotify profile card                                       |
-| `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`              | Twitch profile                                             |
-| `TWITCH_EXTENSION_CLIENT_ID` / `TWITCH_EXTENSION_SECRET` | Twitch panel extension                                     |
-| `OXAPAY_MERCHANT_API_KEY` / `OXAPAY_SANDBOX`             | Sponsor checkout                                           |
-| `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET`            | Admin sign-in (`/admin`)                                   |
-| `ADMIN_DISCORD_ID`                                       | The only Discord account allowed into `/admin`             |
-| `DISCORD_BOT_TOKEN`                                      | Refreshes reviewer profiles from Discord                   |
-| `LANYARD_API_KEY`                                        | Lanyard KV management from `/admin`                        |
-| `ALLOWED_ORIGINS`                                        | Origins allowed to call `/api` directly                    |
-| `STREAM_ORIGIN`                                          | Public base of the studio, e.g. `https://stream.nyxen.dev` |
-| `TWITCH_WHIP_URL`                                        | Optional relay override; default is Twitch's WHIP ingest   |
-| `PUBLIC_URL`                                             | Used by `nyxen tunnel test`                                |
+| Variable                                                 | Purpose                                                      |
+| -------------------------------------------------------- | ------------------------------------------------------------ |
+| `PORT`                                                   | Local port, default `8787`                                   |
+| `DATA_DIR`                                               | Persistent cache, default `/var/lib/nyxen`                   |
+| `GITHUB_TOKEN`                                           | GitHub stats, contributions and cards                        |
+| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET`            | Spotify profile card                                         |
+| `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`              | Twitch profile                                               |
+| `TWITCH_EXTENSION_CLIENT_ID` / `TWITCH_EXTENSION_SECRET` | Twitch panel extension                                       |
+| `OXAPAY_MERCHANT_API_KEY` / `OXAPAY_SANDBOX`             | Sponsor checkout                                             |
+| `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET`            | Admin sign-in (`/admin`)                                     |
+| `ADMIN_DISCORD_ID`                                       | The only Discord account allowed into `/admin`               |
+| `DISCORD_BOT_TOKEN`                                      | Refreshes reviewer profiles from Discord                     |
+| `LANYARD_API_KEY`                                        | Lanyard KV management from `/admin`                          |
+| `ALLOWED_ORIGINS`                                        | Origins allowed to call `/api` directly                      |
+| `STREAM_ORIGIN`                                          | Public base of the studio, e.g. `https://stream.nyxen.dev`   |
+| `TWITCH_WHIP_URL`                                        | Optional relay override; default is Twitch's WHIP ingest     |
+| `PUBLIC_URL`                                             | Public site base; email links and `nyxen tunnel test`        |
+| `RESEND_API_KEY`                                         | Send and read mail through Resend                            |
+| `RESEND_WEBHOOK_SECRET`                                  | Verifies Resend's `email.received` webhook                   |
+| `EMAIL_DOMAIN`                                           | Domain the mailboxes use, default `nyxen.dev`                |
+| `EMAIL_ORIGIN`                                           | Public base of the mail page, e.g. `https://email.nyxen.dev` |
+| `EMAIL_HOSTS`                                            | Hostnames that serve the mail subdomain                      |
 
 Keep this file root-owned (`chmod 600 .env`); the service reads it via
 `EnvironmentFile`.
@@ -130,6 +135,8 @@ collapsible sidebar:
 - **Socials** — the social links and the Lanyard KV store.
 - **Invoices** — create payment invoices, copy their private links, generate an
   OxaPay checkout and mark them paid or void.
+- **Email** — mailboxes on your domain, the trusted-access list, Resend
+  connection status and a preview of the branded receipt email.
 - **Site** — the GitHub username and the Discord id behind the presence card.
 
 A new page is one entry in the sidebar registry in
@@ -181,6 +188,54 @@ so `client.invoices.nyxen.dev` works without listing it. On those hosts
 small portal note instead of the portfolio. Unset the variables to keep links on
 the main domain (`/invoice/<id>`); the console's copy button follows
 `INVOICE_ORIGIN` when it is set.
+
+### Email
+
+The mail app lives on its own subdomain at `/email` and uses Resend to send and
+receive mail from your domain. It has a Gmail-style inbox where you switch
+between all configured mailboxes, read received mail, and compose or reply in
+a branded wrapper that uses the site's colours and header. The same branded
+template sends receipts for paid invoices: when an invoice is marked paid, the
+payer can enter an optional email address on the invoice page to receive a
+receipt as proof of payment.
+
+Access is the owner plus the trusted-access list in `/admin` → Email. Everyone
+signs in with Discord; the owner is `ADMIN_DISCORD_ID`, and everyone else must
+have their Discord ID on the allowlist (partner, Twitch moderator or trusted
+person). Removing someone from the list ends their access on the next request.
+If you clear the session cookie or change the list, they are asked to sign in
+again.
+
+1. Add your domain (or sending subdomain) in Resend and verify its DNS records
+   (SPF and DKIM). To receive mail, enable Resend receiving for the domain and
+   add the MX record Resend shows. `EMAIL_DOMAIN` must match that domain.
+2. In Cloudflare Tunnel, add `email.nyxen.dev` → `http://localhost:8787`.
+3. Set these variables in `.env`, then restart:
+
+   ```bash
+   RESEND_API_KEY=re_...
+   RESEND_WEBHOOK_SECRET=whsec_...
+   EMAIL_DOMAIN=nyxen.dev
+   EMAIL_ORIGIN=https://email.nyxen.dev
+   EMAIL_HOSTS=email.nyxen.dev
+   ```
+
+4. Add `https://email.nyxen.dev/api/email/callback` to the Discord
+   application's OAuth2 redirects (and
+   `http://127.0.0.1:8787/api/email/callback` for local use).
+5. In Resend, create a webhook for the `email.received` event pointing at
+   `https://nyxen.dev/api/email/webhook`. Copy its signing secret into
+   `RESEND_WEBHOOK_SECRET` and restart the service.
+6. Open `/admin#email` to add mailboxes and allowlisted people. Open the mail
+   page at `https://email.nyxen.dev` (or `/email` when `EMAIL_ORIGIN` is not
+   set). A first `hello@<EMAIL_DOMAIN>` mailbox is created automatically.
+
+Mail settings, mailboxes, the allowlist and a local copy of sent messages live
+in `DATA_DIR/email.json` (mode 0600). Resend keeps the real mailboxes and
+message bodies; received messages arrive as webhook metadata and their bodies
+are read from Resend when opened. Asking for a receipt on a paid invoice sends
+from the first mailbox named `billing`, `invoices`, `receipts` or `hello` (or
+the first mailbox when none of those exist).
 
 ### Studio (content and live stream)
 

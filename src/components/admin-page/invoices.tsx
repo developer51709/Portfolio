@@ -468,6 +468,7 @@ const InvoicesPage = ({ settings, onExpired, notify }: AdminPageProps) => {
                     <p className="mt-0.5 text-[11px] text-base-content/35">
                       {day(invoice.dueDate)}
                       {invoice.paymentUrl ? ' · checkout ready' : ''}
+                      {invoice.receiptSentAt ? ' · receipt sent' : ''}
                     </p>
                   </div>
 

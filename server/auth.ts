@@ -183,13 +183,25 @@ export function isSecureRequest(context: RouteContext): boolean {
 
 /** Mutations must come from the site itself, not from a page somewhere else. */
 export function isSameOrigin(context: RouteContext): boolean {
-  // Modern browsers label the request; anything but our own page is rejected.
+  // Modern browsers label the request. A same-origin label is authoritative
+  // even when a reverse proxy rewrites Host; any other label is rejected.
   const site = context.request.headers.get('sec-fetch-site');
-  if (site && site !== 'same-origin' && site !== 'none') return false;
+  if (site === 'same-origin' || site === 'none') return true;
+  if (site) return false;
 
   const origin = context.request.headers.get('origin');
   if (!origin) return true;
-  return origin === requestOrigin(context);
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const expected = new URL(requestOrigin(context)).host.toLowerCase();
+    if (originHost === expected) return true;
+    // A proxy can rewrite the forwarded host while keeping Host intact; a
+    // same-origin page still matches the Host header.
+    const host = context.request.headers.get('host')?.split(',')[0]?.trim();
+    return Boolean(host && host.toLowerCase() === originHost);
+  } catch {
+    return false;
+  }
 }
 
 export interface DiscordConfig {

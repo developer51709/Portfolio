@@ -30,6 +30,10 @@ export interface Invoice {
   paymentUrl: string | null;
   paymentTrackId: string | null;
   paidAt: string | null;
+  /** The receipt last sent to the payer, so the public page can show it. */
+  receiptNumber: string | null;
+  receiptEmail: string | null;
+  receiptSentAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -122,11 +126,22 @@ const currency = (value: unknown): string => {
   return value.trim().toUpperCase();
 };
 
+/** Older invoice files have no receipt fields; fill them in on read. */
+const normalizeInvoice = (invoice: Invoice): Invoice => ({
+  ...invoice,
+  paymentUrl: invoice.paymentUrl ?? null,
+  paymentTrackId: invoice.paymentTrackId ?? null,
+  paidAt: invoice.paidAt ?? null,
+  receiptNumber: invoice.receiptNumber ?? null,
+  receiptEmail: invoice.receiptEmail ?? null,
+  receiptSentAt: invoice.receiptSentAt ?? null,
+});
+
 export async function listInvoices(dataDir: string): Promise<Invoice[]> {
   const data = await storeFor(dataDir).read();
-  return [...data.invoices].sort((a, b) =>
-    b.createdAt.localeCompare(a.createdAt),
-  );
+  return [...data.invoices]
+    .map(normalizeInvoice)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export async function findInvoice(
@@ -134,7 +149,8 @@ export async function findInvoice(
   id: string,
 ): Promise<Invoice | null> {
   const data = await storeFor(dataDir).read();
-  return data.invoices.find((invoice) => invoice.id === id) ?? null;
+  const invoice = data.invoices.find((entry) => entry.id === id);
+  return invoice ? normalizeInvoice(invoice) : null;
 }
 
 export async function createInvoice(
@@ -161,6 +177,9 @@ export async function createInvoice(
       paymentUrl: null,
       paymentTrackId: null,
       paidAt: statusValue === 'paid' ? now : null,
+      receiptNumber: null,
+      receiptEmail: null,
+      receiptSentAt: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -183,7 +202,7 @@ export async function updateInvoice(
     if (index === -1 || !existing)
       throw new HttpError(404, 'Invoice not found');
 
-    const next: Invoice = { ...existing };
+    const next: Invoice = { ...normalizeInvoice(existing) };
 
     if (patch.clientName !== undefined) {
       next.clientName = text(patch.clientName, 'clientName', 120, true);
@@ -227,7 +246,35 @@ export async function updateInvoice(
 
   const updated = data.invoices.find((invoice) => invoice.id === id);
   if (!updated) throw new HttpError(500, 'Invoice could not be stored');
-  return updated;
+  return normalizeInvoice(updated);
+}
+
+/** Remember which receipt was emailed for an invoice. */
+export async function recordInvoiceReceipt(
+  dataDir: string,
+  id: string,
+  info: { number: string; email: string; sentAt: string },
+): Promise<Invoice> {
+  const data = await storeFor(dataDir).update((current) => {
+    const index = current.invoices.findIndex((invoice) => invoice.id === id);
+    const existing = current.invoices[index];
+    if (index === -1 || !existing) {
+      throw new HttpError(404, 'Invoice not found');
+    }
+    const next: Invoice = {
+      ...normalizeInvoice(existing),
+      receiptNumber: info.number,
+      receiptEmail: info.email,
+      receiptSentAt: info.sentAt,
+      updatedAt: new Date().toISOString(),
+    };
+    const invoices = [...current.invoices];
+    invoices[index] = next;
+    return { ...current, invoices };
+  });
+  const updated = data.invoices.find((invoice) => invoice.id === id);
+  if (!updated) throw new HttpError(500, 'Invoice could not be stored');
+  return normalizeInvoice(updated);
 }
 
 export async function deleteInvoice(
@@ -243,12 +290,16 @@ export async function deleteInvoice(
   });
 }
 
-export type PublicInvoice = Omit<Invoice, 'clientEmail' | 'paymentTrackId'>;
+export type PublicInvoice = Omit<
+  Invoice,
+  'clientEmail' | 'paymentTrackId' | 'receiptEmail'
+>;
 
 /** What a visitor with the link may see: no email, no gateway tracking id. */
 export const publicInvoice = (invoice: Invoice): PublicInvoice => {
-  const copy: Partial<Invoice> = { ...invoice };
+  const copy: Partial<Invoice> = normalizeInvoice(invoice);
   delete copy.clientEmail;
   delete copy.paymentTrackId;
+  delete copy.receiptEmail;
   return copy as PublicInvoice;
 };

@@ -14,6 +14,7 @@ import { bytes, HttpError, json, type RouteContext } from './http/response.ts';
 import { Router } from './http/router.ts';
 import { createAdminRoutes } from './routes/admin.ts';
 import { createCards } from './routes/cards.ts';
+import { createEmailRoutes } from './routes/email.ts';
 import { createReadme } from './routes/readme.ts';
 import createInvoice from './routes/create-invoice.ts';
 import githubContributions from './routes/github-contributions.ts';
@@ -38,7 +39,7 @@ import {
 } from './routes/twitch.ts';
 import { startEvents, stopEvents } from './twitch-events.ts';
 import spotifyUser from './routes/spotify-user.ts';
-import { invoices } from './routes/invoices.ts';
+import { invoiceReceipt, invoices } from './routes/invoices.ts';
 import { StaticFiles } from './static.ts';
 
 export interface Stats {
@@ -118,6 +119,9 @@ export function createApp(config: Config): App {
   api.post('/api/twitch/donate', twitchDonate(config), { ttlSeconds: 0 });
   api.post('/api/twitch/oxapay', twitchCallback(config), { ttlSeconds: 0 });
   api.get('/api/invoices/:id', invoices(config), { ttlSeconds: 0 });
+  api.post('/api/invoices/:id/receipt', invoiceReceipt(config), {
+    ttlSeconds: 0,
+  });
   api.post('/api/create-invoice', createInvoice, { ttlSeconds: 0 });
 
   // Public settings the app merges over gitprofile.config.ts at boot. Never
@@ -137,6 +141,39 @@ export function createApp(config: Config): App {
   // Admin console. Nothing here is cacheable: sessions, settings and secrets
   // must never be served from the disk cache.
   const admin = createAdminRoutes(config);
+  // The mail page: Resend sending/receiving and the allowlist. Admin routes
+  // below `/api/admin/email` reuse the console session.
+  const email = createEmailRoutes(config, (context) => admin.ownerOf(context));
+  api.post('/api/email/webhook', email.webhook, { ttlSeconds: 0 });
+  api.get('/api/email/session', email.session, { ttlSeconds: 0 });
+  api.get('/api/email/login', email.login, { ttlSeconds: 0 });
+  api.get('/api/email/callback', email.callback, { ttlSeconds: 0 });
+  api.post('/api/email/logout', email.logout, { ttlSeconds: 0 });
+  api.get('/api/email/messages', email.messages, { ttlSeconds: 0 });
+  api.get('/api/email/unread', email.unread, { ttlSeconds: 0 });
+  api.get(
+    '/api/email/messages/:id/attachments/:attachmentId',
+    email.attachment,
+    { ttlSeconds: 0 },
+  );
+  api.get('/api/email/messages/:id', email.message, { ttlSeconds: 0 });
+  api.post('/api/email/messages/:id/read', email.markRead, { ttlSeconds: 0 });
+  api.post('/api/email/send', email.send, { ttlSeconds: 0 });
+  api.post('/api/email/preview', email.preview, { ttlSeconds: 0 });
+  api.get('/api/admin/email', email.adminState, { ttlSeconds: 0 });
+  api.post('/api/admin/email/mailboxes', email.adminAddMailbox, {
+    ttlSeconds: 0,
+  });
+  api.delete('/api/admin/email/mailboxes/:id', email.adminRemoveMailbox, {
+    ttlSeconds: 0,
+  });
+  api.post('/api/admin/email/access', email.adminAddAccess, {
+    ttlSeconds: 0,
+  });
+  api.delete('/api/admin/email/access/:id', email.adminRemoveAccess, {
+    ttlSeconds: 0,
+  });
+  api.get('/api/admin/email/preview', email.adminPreview, { ttlSeconds: 0 });
   api.get('/api/admin/session', admin.session, { ttlSeconds: 0 });
   api.get('/api/admin/login', admin.login, { ttlSeconds: 0 });
   api.get('/api/admin/callback', admin.callback, { ttlSeconds: 0 });
@@ -255,6 +292,14 @@ export function createApp(config: Config): App {
    */
   const isInvoiceHost = (hostname: string): boolean =>
     (config.invoiceHosts ?? []).some((pattern) => {
+      const escaped = pattern
+        .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/\*/g, '[^.]+');
+      return new RegExp(`^${escaped}$`, 'i').test(hostname);
+    });
+
+  const isEmailHost = (hostname: string): boolean =>
+    (config.emailHosts ?? []).some((pattern) => {
       const escaped = pattern
         .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
         .replace(/\*/g, '[^.]+');
@@ -400,6 +445,40 @@ export function createApp(config: Config): App {
             },
           });
         }
+      }
+
+      // The mail app lives on the email subdomain at `/email`. A request to
+      // `/email` on another host goes there, and the subdomain's root opens the
+      // app instead of the portfolio.
+      if (
+        (method === 'GET' || method === 'HEAD') &&
+        config.emailOrigin &&
+        url.pathname.replace(/\/+$/, '') === '/email'
+      ) {
+        const mailHost = new URL(config.emailOrigin).hostname.toLowerCase();
+        if (url.hostname.toLowerCase() !== mailHost) {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location: `${config.emailOrigin}/email${url.search}`,
+              'cache-control': 'no-store',
+            },
+          });
+        }
+      }
+      if (
+        (method === 'GET' || method === 'HEAD') &&
+        (config.emailHosts ?? []).length > 0 &&
+        isEmailHost(url.hostname) &&
+        (url.pathname === '/' || url.pathname === '')
+      ) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location: `/email${url.search}`,
+            'cache-control': 'no-store',
+          },
+        });
       }
 
       // Invoice subdomains get folder-style links: `/<inv_...>` is redirected
@@ -589,8 +668,13 @@ export function createApp(config: Config): App {
         const shell = await staticFiles.shell();
         if (shell) {
           const response = withCors(request, shell);
-          // An invoice link is private; a crawler that finds it must not index it.
-          if (url.pathname.startsWith('/invoice/')) {
+          // Invoice links and the mail page are private; crawlers must not index them.
+          if (
+            url.pathname.startsWith('/invoice/') ||
+            url.pathname === '/email' ||
+            url.pathname.startsWith('/email/') ||
+            isEmailHost(url.hostname)
+          ) {
             response.headers.set('x-robots-tag', 'noindex, nofollow');
           }
           return response;

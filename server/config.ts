@@ -30,6 +30,14 @@ export interface Config {
   invoiceHosts: string[];
   /** Public base of the browser studio, e.g. https://stream.nyxen.dev. */
   streamOrigin: string | null;
+  /** Domain the mailboxes use, e.g. nyxen.dev. */
+  emailDomain: string;
+  /** Public base of the mail page, e.g. https://email.nyxen.dev. */
+  emailOrigin: string | null;
+  /** Hostnames that serve the mail subdomain; `*` matches one label. */
+  emailHosts: string[];
+  /** Public base of the site, e.g. https://nyxen.dev. */
+  publicUrl: string | null;
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -72,6 +80,25 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       ? streamInput.replace(/\/+$/, '')
       : `https://${streamInput.replace(/\/+$/, '')}`
     : null;
+  const emailDomain = (env.EMAIL_DOMAIN?.trim() || 'nyxen.dev')
+    .replace(/^@/, '')
+    .toLowerCase();
+  const emailInput = env.EMAIL_ORIGIN?.trim() ?? '';
+  const emailOrigin = emailInput
+    ? emailInput.startsWith('http')
+      ? emailInput.replace(/\/+$/, '')
+      : `https://${emailInput.replace(/\/+$/, '')}`
+    : null;
+  const emailHosts = list(env.EMAIL_HOSTS).map(hostnameOf);
+  if (!emailHosts.length && emailOrigin) {
+    emailHosts.push(hostnameOf(emailOrigin));
+  }
+  const publicInput = env.PUBLIC_URL?.trim() ?? '';
+  const publicUrl = publicInput
+    ? publicInput.startsWith('http')
+      ? publicInput.replace(/\/+$/, '')
+      : `https://${publicInput.replace(/\/+$/, '')}`
+    : null;
 
   return {
     host: env.HOST ?? '127.0.0.1',
@@ -88,5 +115,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     invoiceOrigin,
     invoiceHosts,
     streamOrigin,
+    emailDomain,
+    emailOrigin,
+    emailHosts,
+    publicUrl,
   };
 }

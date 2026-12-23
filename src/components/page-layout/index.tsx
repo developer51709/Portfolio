@@ -24,6 +24,8 @@ export type PageRoute =
   | 'twitch'
   /** The browser studio; also the root of a `stream.` host. */
   | 'stream'
+  /** The private mail app; also the root of an `email.` host. */
+  | 'email'
   /** Hidden page: not in NAV_ITEMS, reached only by its URL. */
   | 'evolve';
 

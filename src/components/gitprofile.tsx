@@ -29,6 +29,7 @@ import { useDiscordProfile } from '../hooks/useDiscordProfile';
 import GithubStatsCard from './github-stats-card';
 import TechStack from './tech-stack';
 import AboutCard from './about-card';
+import EmailPage from './email-page';
 import InvoicePage from './invoice-page';
 import ListeningPage from './listening-page';
 import ReviewsPage from './reviews-page';
@@ -70,6 +71,7 @@ const KNOWN_ROUTES: PageRoute[] = [
   'admin',
   'twitch',
   'stream',
+  'email',
   'evolve',
 ];
 
@@ -299,6 +301,8 @@ const GitProfile = ({ config }: { config: Config }) => {
   }
 
   if (invoiceId) return <InvoicePage invoiceId={invoiceId} />;
+  // The mail page is its own full-window app: no portfolio nav or footer.
+  if (pageRoute === 'email') return <EmailPage />;
   // The design history fills the window and keeps the site chrome out of it.
   if (pageRoute === 'evolve') return <EvolutionPage />;
 

@@ -18,6 +18,9 @@ export interface PublicInvoice {
   notes: string;
   paymentUrl: string | null;
   paidAt: string | null;
+  /** Set after a receipt is emailed to the payer. */
+  receiptNumber: string | null;
+  receiptSentAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -25,6 +28,7 @@ export interface PublicInvoice {
 export interface AdminInvoice extends PublicInvoice {
   clientEmail: string;
   paymentTrackId: string | null;
+  receiptEmail: string | null;
 }
 
 export interface InvoiceResponse {
