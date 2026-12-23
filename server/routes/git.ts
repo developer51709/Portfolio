@@ -45,7 +45,9 @@ import {
   type GitScope,
 } from '../git.ts';
 import {
+  createEntry,
   createRepo,
+  deleteEntry,
   getGithubAccount,
   getRepo,
   githubConfigured,
@@ -56,6 +58,7 @@ import {
   proxyGithubGit,
   readFile,
   readRawFile,
+  renameEntry,
   writeFile,
   type GithubRepoInfo,
 } from '../git-service.ts';
@@ -124,6 +127,9 @@ export interface GitRoutes {
   file(context: RouteContext): Promise<Response>;
   raw(context: RouteContext): Promise<Response>;
   saveFile(context: RouteContext): Promise<Response>;
+  createEntry(context: RouteContext): Promise<Response>;
+  renameEntry(context: RouteContext): Promise<Response>;
+  deleteEntry(context: RouteContext): Promise<Response>;
   createToken(context: RouteContext): Promise<Response>;
   revokeToken(context: RouteContext): Promise<Response>;
   adminState(context: RouteContext): Promise<Response>;
@@ -452,6 +458,66 @@ export function createGitRoutes(
         content: body.content,
         message,
         sha,
+        branch,
+      });
+      return noStore({ ok: true, ...result });
+    },
+
+    async createEntry(context) {
+      const user = await requireGitUser(context);
+      requireMutation(context);
+      const { repo } = await requireRepoAccess(context, user, 'write');
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const type =
+        body.type === 'dir' ? 'dir' : body.type === 'file' ? 'file' : null;
+      if (!type) {
+        throw new HttpError(400, 'type must be file or dir');
+      }
+      const path = normalizeRepoPath(body.path);
+      if (!path) throw new HttpError(400, 'path is required');
+      const branch = normalizeRef(body.branch, repo.defaultBranch);
+      const result = await createEntry(repo.owner, repo.name, {
+        path,
+        type,
+        branch,
+      });
+      return noStore({ ok: true, ...result }, 201);
+    },
+
+    async renameEntry(context) {
+      const user = await requireGitUser(context);
+      requireMutation(context);
+      const { repo } = await requireRepoAccess(context, user, 'write');
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const path = normalizeRepoPath(body.path);
+      const newPath = normalizeRepoPath(body.newPath);
+      if (!path || !newPath) {
+        throw new HttpError(400, 'path and newPath are required');
+      }
+      const branch = normalizeRef(body.branch, repo.defaultBranch);
+      const message =
+        typeof body.message === 'string' ? body.message.trim() : '';
+      const result = await renameEntry(repo.owner, repo.name, {
+        path,
+        newPath,
+        branch,
+        message,
+      });
+      return noStore({ ok: true, ...result });
+    },
+
+    async deleteEntry(context) {
+      const user = await requireGitUser(context);
+      requireMutation(context);
+      const { repo } = await requireRepoAccess(context, user, 'write');
+      const path = normalizeRepoPath(context.url.searchParams.get('path'));
+      if (!path) throw new HttpError(400, 'path is required');
+      const branch = normalizeRef(
+        context.url.searchParams.get('branch'),
+        repo.defaultBranch,
+      );
+      const result = await deleteEntry(repo.owner, repo.name, {
+        path,
         branch,
       });
       return noStore({ ok: true, ...result });

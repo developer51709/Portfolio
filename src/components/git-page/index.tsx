@@ -28,6 +28,7 @@ import { ApiError, PrimaryButton, api, message } from '../admin-page/ui';
 import SiteBackground from '../site-background';
 import {
   copyWithNotice,
+  notifyContextMenu,
   registerContextMenuExtras,
   type ContextMenuExtra,
 } from '../../utils/contextMenu';
@@ -51,6 +52,22 @@ const rawFileUrl = (repoId: string, filePath: string): string =>
   `${window.location.origin}/api/git/repos/${encodeURIComponent(
     repoId,
   )}/raw?path=${encodeURIComponent(filePath)}`;
+
+const parentRepoPath = (value: string): string => {
+  const index = value.lastIndexOf('/');
+  return index < 0 ? '' : value.slice(0, index);
+};
+
+const joinRepoPath = (folder: string, name: string): string =>
+  folder ? `${folder}/${name}` : name;
+
+const isValidEntryName = (name: string): boolean =>
+  Boolean(name) &&
+  name !== '.' &&
+  name !== '..' &&
+  !name.includes('/') &&
+  !name.includes('\\') &&
+  !name.includes('\0');
 
 const GitPage = () => {
   const brand = brandName();
@@ -276,6 +293,110 @@ const GitPage = () => {
     handleAuthError,
   ]);
 
+  const createEntryIn = useCallback(
+    async (folder: string, type: 'file' | 'dir') => {
+      if (!selectedRepo) return;
+      const label = type === 'dir' ? 'folder' : 'file';
+      const value = window.prompt(
+        `New ${label} name in ${folder || selectedRepo.name}`,
+      );
+      if (value === null) return;
+      const name = value.trim();
+      if (!isValidEntryName(name)) {
+        notifyContextMenu('Enter a name without slashes.', 'error');
+        return;
+      }
+      try {
+        await api(
+          `/api/git/repos/${encodeURIComponent(selectedRepo.id)}/create`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              path: joinRepoPath(folder, name),
+              type,
+              branch: selectedRepo.defaultBranch,
+            }),
+          },
+        );
+        await loadTree(selectedRepo.id, path);
+        notifyContextMenu(type === 'dir' ? 'Folder created' : 'File created');
+      } catch (err) {
+        if (!handleAuthError(err)) {
+          notifyContextMenu(message(err), 'error');
+        }
+      }
+    },
+    [selectedRepo, path, loadTree, handleAuthError],
+  );
+
+  const renameEntryTo = useCallback(
+    async (entryPath: string, type: 'file' | 'dir') => {
+      if (!selectedRepo) return;
+      const label = type === 'dir' ? 'folder' : 'file';
+      const currentName = entryPath.split('/').pop() ?? entryPath;
+      const value = window.prompt(`Rename ${label}`, currentName);
+      if (value === null) return;
+      const name = value.trim();
+      if (name === currentName) return;
+      if (!isValidEntryName(name)) {
+        notifyContextMenu('Enter a name without slashes.', 'error');
+        return;
+      }
+      const newPath = joinRepoPath(parentRepoPath(entryPath), name);
+      try {
+        await api(
+          `/api/git/repos/${encodeURIComponent(selectedRepo.id)}/rename`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              path: entryPath,
+              newPath,
+              branch: selectedRepo.defaultBranch,
+            }),
+          },
+        );
+        if (file?.path === entryPath) {
+          await loadFile(selectedRepo.id, newPath);
+        } else {
+          await loadTree(selectedRepo.id, path);
+        }
+        notifyContextMenu(type === 'dir' ? 'Folder renamed' : 'File renamed');
+      } catch (err) {
+        if (!handleAuthError(err)) {
+          notifyContextMenu(message(err), 'error');
+        }
+      }
+    },
+    [selectedRepo, file, path, loadFile, loadTree, handleAuthError],
+  );
+
+  const deleteEntryAt = useCallback(
+    async (entryPath: string, type: 'file' | 'dir') => {
+      if (!selectedRepo) return;
+      const label = type === 'dir' ? 'folder' : 'file';
+      if (
+        !window.confirm(
+          `Delete ${label} "${entryPath}"? This saves a commit that removes it from ${selectedRepo.defaultBranch}.`,
+        )
+      ) {
+        return;
+      }
+      try {
+        await api(
+          `/api/git/repos/${encodeURIComponent(selectedRepo.id)}/entry?path=${encodeURIComponent(entryPath)}&branch=${encodeURIComponent(selectedRepo.defaultBranch)}`,
+          { method: 'DELETE' },
+        );
+        await loadTree(selectedRepo.id, path);
+        notifyContextMenu(type === 'dir' ? 'Folder deleted' : 'File deleted');
+      } catch (err) {
+        if (!handleAuthError(err)) {
+          notifyContextMenu(message(err), 'error');
+        }
+      }
+    },
+    [selectedRepo, path, loadTree, handleAuthError],
+  );
+
   const createToken = async () => {
     setTokenBusy(true);
     setError(null);
@@ -440,21 +561,51 @@ const GitPage = () => {
         );
         if (!entry) return null;
         if (entry.type === 'dir') {
-          return [
+          const items: ContextMenuExtra[] = [
             {
               key: 'git-folder-open',
               label: 'Open folder',
               icon: 'folderOpen',
               action: () => void loadTree(selectedRepo.id, entry.path),
             },
-            {
-              key: 'git-folder-path',
-              label: 'Copy folder path',
-              icon: 'copy',
-              action: () =>
-                void copyWithNotice(entry.path, 'Folder path copied'),
-            },
           ];
+          if (hasWrite) {
+            items.push(
+              {
+                key: 'git-folder-create-file',
+                label: 'New file here',
+                icon: 'plus',
+                action: () => void createEntryIn(entry.path, 'file'),
+              },
+              {
+                key: 'git-folder-create-folder',
+                label: 'New folder here',
+                icon: 'folder',
+                action: () => void createEntryIn(entry.path, 'dir'),
+              },
+              {
+                key: 'git-folder-rename',
+                label: 'Rename folder',
+                icon: 'edit',
+                action: () => void renameEntryTo(entry.path, 'dir'),
+              },
+              {
+                key: 'git-folder-delete',
+                label: 'Delete folder',
+                icon: 'trash',
+                danger: true,
+                action: () => void deleteEntryAt(entry.path, 'dir'),
+              },
+            );
+          }
+          items.push({
+            key: 'git-folder-path',
+            label: 'Copy folder path',
+            icon: 'copy',
+            divider: hasWrite,
+            action: () => void copyWithNotice(entry.path, 'Folder path copied'),
+          });
+          return items;
         }
         const items: ContextMenuExtra[] = [
           {
@@ -465,12 +616,27 @@ const GitPage = () => {
           },
         ];
         if (hasWrite) {
-          items.push({
-            key: 'git-entry-edit',
-            label: 'Edit file',
-            icon: 'edit',
-            action: () => void loadFile(selectedRepo.id, entry.path, true),
-          });
+          items.push(
+            {
+              key: 'git-entry-edit',
+              label: 'Edit file',
+              icon: 'edit',
+              action: () => void loadFile(selectedRepo.id, entry.path, true),
+            },
+            {
+              key: 'git-entry-rename',
+              label: 'Rename file',
+              icon: 'edit',
+              action: () => void renameEntryTo(entry.path, 'file'),
+            },
+            {
+              key: 'git-entry-delete',
+              label: 'Delete file',
+              icon: 'trash',
+              danger: true,
+              action: () => void deleteEntryAt(entry.path, 'file'),
+            },
+          );
         }
         const rawLink = rawFileUrl(selectedRepo.id, entry.path);
         items.push(
@@ -478,6 +644,7 @@ const GitPage = () => {
             key: 'git-entry-copy-path',
             label: 'Copy file path',
             icon: 'copy',
+            divider: hasWrite,
             action: () => void copyWithNotice(entry.path, 'File path copied'),
           },
           {
@@ -542,12 +709,32 @@ const GitPage = () => {
               ),
           });
         }
+        if (hasWrite) {
+          items.push(
+            {
+              key: 'git-file-rename',
+              label: 'Rename file',
+              icon: 'edit',
+              disabled: saving,
+              action: () => void renameEntryTo(file.path, 'file'),
+            },
+            {
+              key: 'git-file-delete',
+              label: 'Delete file',
+              icon: 'trash',
+              danger: true,
+              disabled: saving,
+              action: () => void deleteEntryAt(file.path, 'file'),
+            },
+          );
+        }
         const rawLink = rawFileUrl(selectedRepo.id, file.path);
         items.push(
           {
             key: 'git-file-copy-path',
             label: 'Copy file path',
             icon: 'copy',
+            divider: hasWrite,
             action: () => void copyWithNotice(file.path, 'File path copied'),
           },
           {
@@ -566,6 +753,25 @@ const GitPage = () => {
         return items;
       }
 
+      const treeElement = target.closest<HTMLElement>('[data-context-tree]');
+      if (treeElement && hasWrite) {
+        const folder = treeElement.dataset.contextTree ?? '';
+        return [
+          {
+            key: 'git-tree-create-file',
+            label: 'New file',
+            icon: 'plus',
+            action: () => void createEntryIn(folder, 'file'),
+          },
+          {
+            key: 'git-tree-create-folder',
+            label: 'New folder',
+            icon: 'folder',
+            action: () => void createEntryIn(folder, 'dir'),
+          },
+        ];
+      }
+
       return null;
     });
   }, [
@@ -581,6 +787,9 @@ const GitPage = () => {
     loadFile,
     openRepo,
     saveFile,
+    createEntryIn,
+    renameEntryTo,
+    deleteEntryAt,
   ]);
 
   const crumbs = path ? path.split('/') : [];
@@ -1008,6 +1217,7 @@ const GitPage = () => {
 
                   <section
                     data-context-file-view={file ? file.path : undefined}
+                    data-context-tree={path}
                     className="context-no-select rounded-[28px] bg-card p-4 sm:p-5"
                   >
                     {fileLoading ? (

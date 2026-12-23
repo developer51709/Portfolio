@@ -447,6 +447,320 @@ export async function writeFile(
   };
 }
 
+interface BranchFileEntry {
+  path: string;
+  mode: string;
+  type: 'blob' | 'commit';
+  sha: string;
+}
+
+interface TreeChangeEntry {
+  path: string;
+  mode: string;
+  type: 'blob' | 'commit';
+  sha: string | null;
+}
+
+const repoApi = (owner: string, name: string): string =>
+  `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
+
+const startsInside = (path: string, parent: string): boolean =>
+  path === parent || path.startsWith(`${parent}/`);
+
+const ancestorPaths = (path: string): string[] => {
+  const parts = path.split('/');
+  const ancestors: string[] = [];
+  for (let index = 1; index < parts.length; index += 1) {
+    ancestors.push(parts.slice(0, index).join('/'));
+  }
+  return ancestors;
+};
+
+async function branchHead(
+  owner: string,
+  name: string,
+  branch: string,
+): Promise<{ commitSha: string; treeSha: string }> {
+  const subject = `${owner}/${name}/${branch}`;
+  const base = repoApi(owner, name);
+  const ref = await githubJson<{ object?: { sha?: string } }>(
+    `${base}/git/ref/heads/${contentsPath(branch)}`,
+    {},
+    subject,
+  );
+  const commitSha = ref.object?.sha ?? '';
+  if (!commitSha) {
+    throw new HttpError(502, `GitHub returned no head commit for ${branch}`);
+  }
+  const commit = await githubJson<{ tree?: { sha?: string } }>(
+    `${base}/git/commits/${commitSha}`,
+    {},
+    subject,
+  );
+  const treeSha = commit.tree?.sha ?? '';
+  if (!treeSha) {
+    throw new HttpError(502, `GitHub returned no tree for ${branch}`);
+  }
+  return { commitSha, treeSha };
+}
+
+/** Every file and submodule on a branch, with the tree they belong to. */
+async function listBranchFiles(
+  owner: string,
+  name: string,
+  branch: string,
+): Promise<{
+  commitSha: string;
+  treeSha: string;
+  entries: BranchFileEntry[];
+}> {
+  const head = await branchHead(owner, name, branch);
+  const payload = await githubJson<{
+    tree?: Array<{
+      path?: string;
+      mode?: string;
+      type?: string;
+      sha?: string;
+    }>;
+    truncated?: boolean;
+  }>(
+    `${repoApi(owner, name)}/git/trees/${head.treeSha}?recursive=1`,
+    {},
+    `${owner}/${name}/${branch}`,
+  );
+  if (payload.truncated) {
+    throw new HttpError(
+      413,
+      'This repository is too large to change through the web editor. Use git instead.',
+    );
+  }
+  const entries: BranchFileEntry[] = [];
+  for (const entry of payload.tree ?? []) {
+    if (
+      !entry.path ||
+      !entry.mode ||
+      !entry.sha ||
+      (entry.type !== 'blob' && entry.type !== 'commit')
+    ) {
+      continue;
+    }
+    entries.push({
+      path: entry.path,
+      mode: entry.mode,
+      type: entry.type,
+      sha: entry.sha,
+    });
+  }
+  return { ...head, entries };
+}
+
+async function commitFileChanges(
+  owner: string,
+  name: string,
+  branch: string,
+  head: { commitSha: string; treeSha: string },
+  changes: TreeChangeEntry[],
+  message: string,
+): Promise<{ commit: string; branch: string }> {
+  const subject = `${owner}/${name}/${branch}`;
+  const base = repoApi(owner, name);
+  const tree = await githubJson<{ sha?: string }>(
+    `${base}/git/trees`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ base_tree: head.treeSha, tree: changes }),
+    },
+    subject,
+  );
+  if (!tree.sha) {
+    throw new HttpError(502, 'GitHub returned no tree for the change');
+  }
+  const commit = await githubJson<{ sha?: string }>(
+    `${base}/git/commits`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        message,
+        tree: tree.sha,
+        parents: [head.commitSha],
+      }),
+    },
+    subject,
+  );
+  if (!commit.sha) {
+    throw new HttpError(502, 'GitHub returned no commit for the change');
+  }
+  await githubJson(
+    `${base}/git/refs/heads/${contentsPath(branch)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ sha: commit.sha, force: false }),
+    },
+    subject,
+  );
+  return { commit: commit.sha, branch };
+}
+
+export interface CreateEntryInput {
+  path: string;
+  type: 'file' | 'dir';
+  branch: string;
+}
+
+export async function createEntry(
+  owner: string,
+  name: string,
+  input: CreateEntryInput,
+): Promise<{
+  path: string;
+  type: 'file' | 'dir';
+  sha: string;
+  commit: string;
+  branch: string;
+}> {
+  const path = normalizeRepoPath(input.path);
+  if (!path) throw new HttpError(400, 'path is required');
+  const { entries } = await listBranchFiles(owner, name, input.branch);
+  if (entries.some((entry) => startsInside(entry.path, path))) {
+    throw new HttpError(409, `Something already exists at ${path}`);
+  }
+  const fileAncestor = ancestorPaths(path).find((ancestor) =>
+    entries.some((entry) => entry.path === ancestor),
+  );
+  if (fileAncestor) {
+    throw new HttpError(409, `A file already exists at ${fileAncestor}`);
+  }
+  // Git cannot store an empty folder, so a new folder gets a .gitkeep file.
+  const target =
+    input.type === 'dir' && !path.endsWith('/.gitkeep')
+      ? `${path}/.gitkeep`
+      : path;
+  const message =
+    input.type === 'dir' ? `Create folder ${path}` : `Create file ${path}`;
+  const result = await writeFile(owner, name, {
+    path: target,
+    content: '',
+    message,
+    branch: input.branch,
+  });
+  return {
+    path,
+    type: input.type,
+    sha: result.sha,
+    commit: result.commit,
+    branch: result.branch,
+  };
+}
+
+export interface RenameEntryInput {
+  path: string;
+  newPath: string;
+  branch: string;
+  message?: string;
+}
+
+export async function renameEntry(
+  owner: string,
+  name: string,
+  input: RenameEntryInput,
+): Promise<{ from: string; path: string; branch: string; commit: string }> {
+  const from = normalizeRepoPath(input.path);
+  const to = normalizeRepoPath(input.newPath);
+  if (!from || !to) {
+    throw new HttpError(400, 'path and newPath are required');
+  }
+  if (from === to) throw new HttpError(400, 'Use a different path');
+  if (to.startsWith(`${from}/`)) {
+    throw new HttpError(400, 'A path cannot move inside itself');
+  }
+  const head = await listBranchFiles(owner, name, input.branch);
+  const { entries } = head;
+  const moved = entries.filter((entry) => startsInside(entry.path, from));
+  if (moved.length === 0) {
+    throw new HttpError(404, 'That path was not found on this branch');
+  }
+  const remaining = entries.filter((entry) => !startsInside(entry.path, from));
+  if (remaining.some((entry) => startsInside(entry.path, to))) {
+    throw new HttpError(409, `Something already exists at ${to}`);
+  }
+  const fileAncestor = ancestorPaths(to).find((ancestor) =>
+    remaining.some((entry) => entry.path === ancestor),
+  );
+  if (fileAncestor) {
+    throw new HttpError(409, `A file already exists at ${fileAncestor}`);
+  }
+  const changes: TreeChangeEntry[] = [];
+  for (const entry of moved) {
+    changes.push(
+      {
+        path: `${to}${entry.path.slice(from.length)}`,
+        mode: entry.mode,
+        type: entry.type,
+        sha: entry.sha,
+      },
+      {
+        path: entry.path,
+        mode: entry.mode,
+        type: entry.type,
+        sha: null,
+      },
+    );
+  }
+  const message =
+    input.message?.trim().slice(0, 200) || `Rename ${from} to ${to}`;
+  const result = await commitFileChanges(
+    owner,
+    name,
+    input.branch,
+    head,
+    changes,
+    message,
+  );
+  return { from, path: to, ...result };
+}
+
+export interface DeleteEntryInput {
+  path: string;
+  branch: string;
+  message?: string;
+}
+
+export async function deleteEntry(
+  owner: string,
+  name: string,
+  input: DeleteEntryInput,
+): Promise<{
+  path: string;
+  branch: string;
+  commit: string;
+  deleted: number;
+}> {
+  const target = normalizeRepoPath(input.path);
+  if (!target) throw new HttpError(400, 'path is required');
+  const head = await listBranchFiles(owner, name, input.branch);
+  const { entries } = head;
+  const removed = entries.filter((entry) => startsInside(entry.path, target));
+  if (removed.length === 0) {
+    throw new HttpError(404, 'That path was not found on this branch');
+  }
+  const changes: TreeChangeEntry[] = removed.map((entry) => ({
+    path: entry.path,
+    mode: entry.mode,
+    type: entry.type,
+    sha: null,
+  }));
+  const message = input.message?.trim().slice(0, 200) || `Delete ${target}`;
+  const result = await commitFileChanges(
+    owner,
+    name,
+    input.branch,
+    head,
+    changes,
+    message,
+  );
+  return { path: target, ...result, deleted: removed.length };
+}
+
 /** Relay Git smart HTTP to GitHub with the owner's token. */
 export async function proxyGithubGit(
   config: Config,

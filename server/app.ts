@@ -188,6 +188,9 @@ export function createApp(config: Config): App {
   api.get('/api/git/repos/:id/file', git.file, { ttlSeconds: 0 });
   api.get('/api/git/repos/:id/raw', git.raw, { ttlSeconds: 0 });
   api.put('/api/git/repos/:id/file', git.saveFile, { ttlSeconds: 0 });
+  api.post('/api/git/repos/:id/create', git.createEntry, { ttlSeconds: 0 });
+  api.post('/api/git/repos/:id/rename', git.renameEntry, { ttlSeconds: 0 });
+  api.delete('/api/git/repos/:id/entry', git.deleteEntry, { ttlSeconds: 0 });
   api.post('/api/git/token', git.createToken, { ttlSeconds: 0 });
   api.delete('/api/git/token', git.revokeToken, { ttlSeconds: 0 });
   api.get('/api/admin/git', git.adminState, { ttlSeconds: 0 });
