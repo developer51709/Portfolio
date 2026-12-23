@@ -1394,6 +1394,182 @@ svg {
   font-display: swap;
 }
 
+/* ---------------------------------------------------------------------------
+ * Context menu
+ * Right-click on desktop, long press on a phone. It is portalled to <body>
+ * and follows the site palette, so every page and subdomain uses one menu.
+ * ------------------------------------------------------------------------- */
+
+html {
+  -webkit-touch-callout: none;
+}
+
+/* Fields keep the browser's own menu and normal text editing. */
+input,
+textarea,
+select,
+[contenteditable]:not([contenteditable='false']) {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Rows that own a long press must not select their label text under the
+   finger. The menu carries the copy actions instead. */
+.context-no-select {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.context-menu {
+  position: fixed;
+  z-index: 12000;
+  min-width: 220px;
+  max-width: min(300px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  color: var(--color-base-content);
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  background: var(--color-row);
+  border: 1px solid var(--color-line);
+  border-radius: 16px;
+  box-shadow: 0 18px 48px var(--color-base-300);
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: context-menu-in 0.12s ease-out;
+}
+
+.context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 9px 10px;
+  color: var(--color-base-content);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color 0.12s ease,
+    background 0.12s ease;
+}
+
+.context-menu-item > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-menu-icon,
+.context-menu-icon-space {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  color: var(--color-muted);
+}
+
+.context-menu-icon-space {
+  display: block;
+}
+
+.context-menu-item.is-highlighted {
+  background: var(--color-field);
+}
+
+.context-menu-item.is-highlighted .context-menu-icon {
+  color: var(--color-primary);
+}
+
+.context-menu-item:active {
+  background: var(--color-tint-strong);
+}
+
+.context-menu-item.is-danger {
+  color: var(--color-error);
+}
+
+.context-menu-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.context-menu-separator {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--color-line);
+}
+
+.context-menu-notice {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 12001;
+  max-width: calc(100vw - 2rem);
+  padding: 10px 16px;
+  overflow: hidden;
+  color: var(--color-base-content);
+  background: var(--color-row);
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  box-shadow: 0 18px 48px var(--color-base-300);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: context-menu-in 0.12s ease-out;
+}
+
+.context-menu-notice.is-error {
+  color: var(--color-error);
+  background: var(--color-error-soft);
+}
+
+@media (pointer: coarse) {
+  .context-menu {
+    min-width: 232px;
+    border-radius: 18px;
+  }
+
+  .context-menu-item {
+    min-height: 42px;
+    font-size: 14px;
+  }
+}
+
+@keyframes context-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--context-menu-shift, -3px)) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .context-menu,
+  .context-menu-notice {
+    animation: none;
+  }
+}
+
 /* Journal is a static family, so its three weights get a face each and the
    bold display name picks 700 without the browser faking it. */
 @font-face {

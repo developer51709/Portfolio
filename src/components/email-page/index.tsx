@@ -23,6 +23,11 @@ import type {
 } from '../../interfaces/email';
 import { ApiError, PrimaryButton, api, message } from '../admin-page/ui';
 import SiteBackground from '../site-background';
+import {
+  copyWithNotice,
+  registerContextMenuExtras,
+  type ContextMenuExtra,
+} from '../../utils/contextMenu';
 import Compose, { type ComposeDraft } from './compose';
 
 const brandName = (): string => {
@@ -443,13 +448,14 @@ const EmailPage = () => {
   const currentMailbox =
     session?.mailboxes.find((mailbox) => mailbox.address === mailboxAddress) ??
     session?.mailboxes[0];
+  const currentMailboxAddress = currentMailbox?.address;
 
-  const selectMailbox = (address: string) => {
+  const selectMailbox = useCallback((address: string) => {
     setMailboxAddress(address);
     setFolder('inbox');
     setSelectedKey(null);
     setThreadDetails([]);
-  };
+  }, []);
 
   const selectFolder = (next: EmailFolder) => {
     setFolder(next);
@@ -463,56 +469,59 @@ const EmailPage = () => {
     void loadUnread();
   };
 
-  const openThread = async (thread: EmailThread) => {
-    setSelectedKey(thread.key);
-    setThreadDetails([]);
-    setThreadLoading(true);
-    try {
-      const ordered = [...thread.messages].sort((a, b) =>
-        a.createdAt.localeCompare(b.createdAt),
-      );
-      const details = await Promise.all(
-        ordered.map(async (summary) => {
-          const data = await api<{ message: EmailDetail }>(
-            `/api/email/messages/${encodeURIComponent(
-              summary.id,
-            )}?direction=${summary.direction}`,
-          );
-          return data.message;
-        }),
-      );
-      setThreadDetails(details);
-      const unreadInbound = thread.messages.filter(
-        (entry) => entry.direction === 'inbound' && !entry.read,
-      );
-      if (unreadInbound.length > 0) {
-        const keys = new Set(
-          unreadInbound.map((entry) => `${entry.direction}:${entry.id}`),
-        );
-        setMessages((current) =>
-          current.map((entry) =>
-            keys.has(`${entry.direction}:${entry.id}`)
-              ? { ...entry, read: true }
-              : entry,
-          ),
-        );
-        void Promise.all(
-          unreadInbound.map((entry) =>
-            api(`/api/email/messages/${encodeURIComponent(entry.id)}/read`, {
-              method: 'POST',
-              body: JSON.stringify({ direction: entry.direction }),
-            }).catch(() => undefined),
-          ),
-        ).then(() => loadUnread());
-      }
-    } catch (err) {
-      if (!handleAuthError(err)) setError(message(err));
-      setSelectedKey(null);
+  const openThread = useCallback(
+    async (thread: EmailThread) => {
+      setSelectedKey(thread.key);
       setThreadDetails([]);
-    } finally {
-      setThreadLoading(false);
-    }
-  };
+      setThreadLoading(true);
+      try {
+        const ordered = [...thread.messages].sort((a, b) =>
+          a.createdAt.localeCompare(b.createdAt),
+        );
+        const details = await Promise.all(
+          ordered.map(async (summary) => {
+            const data = await api<{ message: EmailDetail }>(
+              `/api/email/messages/${encodeURIComponent(
+                summary.id,
+              )}?direction=${summary.direction}`,
+            );
+            return data.message;
+          }),
+        );
+        setThreadDetails(details);
+        const unreadInbound = thread.messages.filter(
+          (entry) => entry.direction === 'inbound' && !entry.read,
+        );
+        if (unreadInbound.length > 0) {
+          const keys = new Set(
+            unreadInbound.map((entry) => `${entry.direction}:${entry.id}`),
+          );
+          setMessages((current) =>
+            current.map((entry) =>
+              keys.has(`${entry.direction}:${entry.id}`)
+                ? { ...entry, read: true }
+                : entry,
+            ),
+          );
+          void Promise.all(
+            unreadInbound.map((entry) =>
+              api(`/api/email/messages/${encodeURIComponent(entry.id)}/read`, {
+                method: 'POST',
+                body: JSON.stringify({ direction: entry.direction }),
+              }).catch(() => undefined),
+            ),
+          ).then(() => loadUnread());
+        }
+      } catch (err) {
+        if (!handleAuthError(err)) setError(message(err));
+        setSelectedKey(null);
+        setThreadDetails([]);
+      } finally {
+        setThreadLoading(false);
+      }
+    },
+    [handleAuthError, loadUnread],
+  );
 
   const openCompose = () => {
     setCompose({
@@ -525,25 +534,32 @@ const EmailPage = () => {
     });
   };
 
+  const composeReply = useCallback(
+    (source: EmailSummary) => {
+      const target =
+        source.direction === 'inbound'
+          ? parseAddress(source.from).address
+          : (source.to[0] ?? '');
+      const subject = /^re:/i.test(source.subject)
+        ? source.subject
+        : `Re: ${source.subject}`;
+      setCompose({
+        mailbox: currentMailboxAddress ?? source.mailbox,
+        to: target,
+        cc: '',
+        subject,
+        body: '',
+        branded: true,
+        inReplyTo: source.messageId ?? undefined,
+      });
+    },
+    [currentMailboxAddress],
+  );
+
   const reply = () => {
     const source = latestDetail ?? selectedThread?.latest;
     if (!source) return;
-    const target =
-      source.direction === 'inbound'
-        ? parseAddress(source.from).address
-        : (source.to[0] ?? '');
-    const subject = /^re:/i.test(source.subject)
-      ? source.subject
-      : `Re: ${source.subject}`;
-    setCompose({
-      mailbox: currentMailbox?.address ?? source.mailbox,
-      to: target,
-      cc: '',
-      subject,
-      body: '',
-      branded: true,
-      inReplyTo: latestDetail?.messageId ?? undefined,
-    });
+    composeReply(source);
   };
 
   const handleSent = (address: string) => {
@@ -572,6 +588,101 @@ const EmailPage = () => {
     setSelectedKey(null);
     setThreadDetails([]);
   };
+
+  useEffect(() => {
+    const threadItems = (
+      thread: EmailThread,
+      includeOpen: boolean,
+    ): ContextMenuExtra[] => {
+      const inbound = thread.messages.find(
+        (item) => item.direction === 'inbound',
+      );
+      const addressEntry = inbound ?? thread.latest;
+      const address =
+        addressEntry.direction === 'inbound'
+          ? parseAddress(addressEntry.from).address
+          : (addressEntry.to[0] ?? '');
+      const items: ContextMenuExtra[] = [];
+      if (includeOpen) {
+        items.push({
+          key: 'email-thread-open',
+          label: 'Open conversation',
+          icon: 'mailOpen',
+          action: () => void openThread(thread),
+        });
+      }
+      items.push({
+        key: 'email-thread-reply',
+        label: 'Reply',
+        icon: 'reply',
+        action: () => composeReply(thread.latest),
+      });
+      if (address) {
+        items.push({
+          key: 'email-thread-address',
+          label: 'Copy email address',
+          icon: 'copy',
+          action: () => void copyWithNotice(address, 'Email address copied'),
+        });
+      }
+      items.push({
+        key: 'email-thread-subject',
+        label: 'Copy subject',
+        icon: 'copy',
+        action: () =>
+          void copyWithNotice(
+            thread.latest.subject || '(no subject)',
+            'Subject copied',
+          ),
+      });
+      return items;
+    };
+
+    return registerContextMenuExtras((target) => {
+      const mailboxElement = target.closest<HTMLElement>(
+        '[data-context-mailbox]',
+      );
+      if (mailboxElement) {
+        const address = mailboxElement.dataset.contextMailbox ?? '';
+        if (!address) return null;
+        return [
+          {
+            key: 'email-mailbox-open',
+            label: 'Open mailbox',
+            icon: 'mailOpen',
+            action: () => selectMailbox(address),
+          },
+          {
+            key: 'email-mailbox-address',
+            label: 'Copy email address',
+            icon: 'copy',
+            action: () => void copyWithNotice(address, 'Email address copied'),
+          },
+        ];
+      }
+      const threadElement = target.closest<HTMLElement>(
+        '[data-context-thread]',
+      );
+      if (threadElement) {
+        const thread = threads.find(
+          (entry) => entry.key === threadElement.dataset.contextThread,
+        );
+        if (thread) return threadItems(thread, true);
+      }
+      const conversationElement = target.closest<HTMLElement>(
+        '[data-context-conversation]',
+      );
+      if (conversationElement) {
+        const thread =
+          selectedThread &&
+          selectedThread.key === conversationElement.dataset.contextConversation
+            ? selectedThread
+            : null;
+        if (thread) return threadItems(thread, false);
+      }
+      return null;
+    });
+  }, [threads, selectedThread, openThread, composeReply, selectMailbox]);
 
   if (loading) {
     return (
@@ -776,10 +887,11 @@ const EmailPage = () => {
                 <button
                   key={mailbox.id}
                   type="button"
+                  data-context-mailbox={mailbox.address}
                   onClick={() => selectMailbox(mailbox.address)}
                   aria-pressed={active}
                   title={mailbox.address}
-                  className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-full pl-1.5 pr-3 text-xs font-semibold transition-colors ${
+                  className={`context-no-select inline-flex h-10 shrink-0 items-center gap-2 rounded-full pl-1.5 pr-3 text-xs font-semibold transition-colors ${
                     active
                       ? 'bg-primary text-primary-content'
                       : 'bg-field text-base-content/65 hover:bg-tint-strong hover:text-base-content'
@@ -827,9 +939,10 @@ const EmailPage = () => {
                   <button
                     key={mailbox.id}
                     type="button"
+                    data-context-mailbox={mailbox.address}
                     onClick={() => selectMailbox(mailbox.address)}
                     aria-current={active ? 'true' : undefined}
-                    className={`flex w-full items-center gap-2.5 rounded-[18px] px-2.5 py-2.5 text-left transition-colors ${
+                    className={`context-no-select flex w-full items-center gap-2.5 rounded-[18px] px-2.5 py-2.5 text-left transition-colors ${
                       active ? 'bg-primary-soft' : 'hover:bg-tint'
                     }`}
                   >
@@ -981,9 +1094,10 @@ const EmailPage = () => {
                       <motion.button
                         key={thread.key}
                         type="button"
+                        data-context-thread={thread.key}
                         onClick={() => void openThread(thread)}
                         whileTap={{ scale: 0.99 }}
-                        className={`w-full rounded-[20px] px-3.5 py-3 text-left transition-colors ${
+                        className={`context-no-select w-full rounded-[20px] px-3.5 py-3 text-left transition-colors ${
                           active ? 'bg-primary-soft' : 'hover:bg-tint'
                         }`}
                       >
@@ -1076,7 +1190,10 @@ const EmailPage = () => {
               </div>
             ) : (
               <>
-                <div className="flex items-start gap-2 border-b border-line px-3 py-3.5 sm:px-5">
+                <div
+                  data-context-conversation={selectedThread.key}
+                  className="context-no-select flex items-start gap-2 border-b border-line px-3 py-3.5 sm:px-5"
+                >
                   <button
                     type="button"
                     onClick={() => {

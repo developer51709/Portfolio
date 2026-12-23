@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import GitProfile from './components/gitprofile.tsx';
+import { ContextMenuHost } from './components/context-menu';
 import {
   applySeo,
   loadSiteSettings,
@@ -29,6 +30,7 @@ void (async () => {
   root.render(
     <React.StrictMode>
       <GitProfile config={mergeSiteSettings(CONFIG, settings)} />
+      <ContextMenuHost />
     </React.StrictMode>,
   );
 })();

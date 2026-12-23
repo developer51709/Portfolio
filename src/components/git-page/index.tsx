@@ -26,6 +26,11 @@ import type {
 } from '../../interfaces/git';
 import { ApiError, PrimaryButton, api, message } from '../admin-page/ui';
 import SiteBackground from '../site-background';
+import {
+  copyWithNotice,
+  registerContextMenuExtras,
+  type ContextMenuExtra,
+} from '../../utils/contextMenu';
 
 const brandName = (): string => {
   const title = CONFIG.seo?.title ?? '';
@@ -41,6 +46,11 @@ const formatSize = (bytes: number): string => {
 
 const isImagePath = (path: string): boolean =>
   /\.(png|jpe?g|gif|webp|svg|ico|avif)$/i.test(path);
+
+const rawFileUrl = (repoId: string, filePath: string): string =>
+  `${window.location.origin}/api/git/repos/${encodeURIComponent(
+    repoId,
+  )}/raw?path=${encodeURIComponent(filePath)}`;
 
 const GitPage = () => {
   const brand = brandName();
@@ -189,8 +199,23 @@ const GitPage = () => {
     void loadTree(selectedRepoId, '');
   }, [session?.authenticated, selectedRepoId, loadTree]);
 
+  const openRepo = useCallback(
+    (repoId: string) => {
+      if (repoId === selectedRepoId) {
+        void loadTree(repoId, '');
+        return;
+      }
+      setSelectedRepoId(repoId);
+      setPath('');
+      setEntries([]);
+      setFile(null);
+      setEditing(false);
+    },
+    [selectedRepoId, loadTree],
+  );
+
   const loadFile = useCallback(
-    async (repoId: string, filePath: string) => {
+    async (repoId: string, filePath: string, openEditor = false) => {
       setFileLoading(true);
       setTreeError(null);
       setSaveError(null);
@@ -202,6 +227,14 @@ const GitPage = () => {
         setFile(data);
         setDraft(data.content ?? '');
         setCommitMessage(`Update ${data.path}`);
+        if (
+          openEditor &&
+          !data.binary &&
+          !data.tooLarge &&
+          data.content !== null
+        ) {
+          setEditing(true);
+        }
       } catch (err) {
         if (!handleAuthError(err)) setTreeError(message(err));
       } finally {
@@ -211,7 +244,7 @@ const GitPage = () => {
     [handleAuthError],
   );
 
-  const saveFile = async () => {
+  const saveFile = useCallback(async () => {
     if (!selectedRepo || !file) return;
     setSaving(true);
     setSaveError(null);
@@ -233,7 +266,15 @@ const GitPage = () => {
     } finally {
       setSaving(false);
     }
-  };
+  }, [
+    selectedRepo,
+    file,
+    draft,
+    commitMessage,
+    loadFile,
+    showToast,
+    handleAuthError,
+  ]);
 
   const createToken = async () => {
     setTokenBusy(true);
@@ -318,6 +359,229 @@ const GitPage = () => {
     setEntries([]);
     setFile(null);
   };
+
+  const hasWrite = selectedRepo?.scope === 'write';
+
+  useEffect(() => {
+    return registerContextMenuExtras((target) => {
+      const repoElement = target.closest<HTMLElement>('[data-context-repo]');
+      if (repoElement) {
+        const repo = repos.find(
+          (entry) => entry.id === repoElement.dataset.contextRepo,
+        );
+        if (repo) {
+          return [
+            {
+              key: 'git-repo-open',
+              label: 'Open repository',
+              icon: 'folderOpen',
+              action: () => openRepo(repo.id),
+            },
+            {
+              key: 'git-repo-clone-command',
+              label: 'Copy clone command',
+              icon: 'terminal',
+              action: () =>
+                void copyWithNotice(
+                  `git clone ${repo.cloneUrl}`,
+                  'Clone command copied',
+                ),
+            },
+            {
+              key: 'git-repo-clone-url',
+              label: 'Copy clone URL',
+              icon: 'link',
+              action: () =>
+                void copyWithNotice(repo.cloneUrl, 'Clone URL copied'),
+            },
+            {
+              key: 'git-repo-name',
+              label: 'Copy repository name',
+              icon: 'copy',
+              action: () =>
+                void copyWithNotice(
+                  `${repo.owner}/${repo.name}`,
+                  'Repository name copied',
+                ),
+            },
+          ];
+        }
+      }
+
+      if (!selectedRepo) return null;
+
+      const cloneElement = target.closest<HTMLElement>('[data-context-clone]');
+      if (cloneElement) {
+        return [
+          {
+            key: 'git-clone-command',
+            label: 'Copy clone command',
+            icon: 'terminal',
+            action: () =>
+              void copyWithNotice(
+                `git clone ${selectedRepo.cloneUrl}`,
+                'Clone command copied',
+              ),
+          },
+          {
+            key: 'git-clone-url',
+            label: 'Copy clone URL',
+            icon: 'link',
+            action: () =>
+              void copyWithNotice(selectedRepo.cloneUrl, 'Clone URL copied'),
+          },
+        ];
+      }
+
+      const entryElement = target.closest<HTMLElement>('[data-context-entry]');
+      if (entryElement) {
+        const entry = entries.find(
+          (item) => item.path === entryElement.dataset.contextEntry,
+        );
+        if (!entry) return null;
+        if (entry.type === 'dir') {
+          return [
+            {
+              key: 'git-folder-open',
+              label: 'Open folder',
+              icon: 'folderOpen',
+              action: () => void loadTree(selectedRepo.id, entry.path),
+            },
+            {
+              key: 'git-folder-path',
+              label: 'Copy folder path',
+              icon: 'copy',
+              action: () =>
+                void copyWithNotice(entry.path, 'Folder path copied'),
+            },
+          ];
+        }
+        const items: ContextMenuExtra[] = [
+          {
+            key: 'git-entry-open',
+            label: 'Open file',
+            icon: 'file',
+            action: () => void loadFile(selectedRepo.id, entry.path),
+          },
+        ];
+        if (hasWrite) {
+          items.push({
+            key: 'git-entry-edit',
+            label: 'Edit file',
+            icon: 'edit',
+            action: () => void loadFile(selectedRepo.id, entry.path, true),
+          });
+        }
+        const rawLink = rawFileUrl(selectedRepo.id, entry.path);
+        items.push(
+          {
+            key: 'git-entry-copy-path',
+            label: 'Copy file path',
+            icon: 'copy',
+            action: () => void copyWithNotice(entry.path, 'File path copied'),
+          },
+          {
+            key: 'git-entry-copy-raw',
+            label: 'Copy raw file link',
+            icon: 'link',
+            action: () => void copyWithNotice(rawLink, 'Raw file link copied'),
+          },
+        );
+        return items;
+      }
+
+      const fileElement = target.closest<HTMLElement>(
+        '[data-context-file-view]',
+      );
+      if (fileElement && file) {
+        const items: ContextMenuExtra[] = [];
+        const editable =
+          hasWrite && !file.binary && !file.tooLarge && file.content !== null;
+        if (editing) {
+          items.push(
+            {
+              key: 'git-file-save',
+              label: 'Save changes',
+              icon: 'save',
+              disabled: saving,
+              action: () => void saveFile(),
+            },
+            {
+              key: 'git-file-cancel',
+              label: 'Cancel editing',
+              icon: 'cancel',
+              disabled: saving,
+              action: () => {
+                setEditing(false);
+                setDraft(file.content ?? '');
+                setSaveError(null);
+              },
+            },
+          );
+        } else if (editable) {
+          items.push({
+            key: 'git-file-edit',
+            label: 'Edit file',
+            icon: 'edit',
+            action: () => setEditing(true),
+          });
+        }
+        if (
+          !file.binary &&
+          !file.tooLarge &&
+          (editing || file.content !== null)
+        ) {
+          items.push({
+            key: 'git-file-copy-content',
+            label: 'Copy file contents',
+            icon: 'clipboard',
+            action: () =>
+              void copyWithNotice(
+                editing ? draft : (file.content ?? ''),
+                'File contents copied',
+              ),
+          });
+        }
+        const rawLink = rawFileUrl(selectedRepo.id, file.path);
+        items.push(
+          {
+            key: 'git-file-copy-path',
+            label: 'Copy file path',
+            icon: 'copy',
+            action: () => void copyWithNotice(file.path, 'File path copied'),
+          },
+          {
+            key: 'git-file-copy-raw',
+            label: 'Copy raw file link',
+            icon: 'link',
+            action: () => void copyWithNotice(rawLink, 'Raw file link copied'),
+          },
+          {
+            key: 'git-file-open-raw',
+            label: 'Open raw file',
+            icon: 'external',
+            action: () => window.open(rawLink, '_blank', 'noopener,noreferrer'),
+          },
+        );
+        return items;
+      }
+
+      return null;
+    });
+  }, [
+    repos,
+    entries,
+    selectedRepo,
+    hasWrite,
+    file,
+    editing,
+    draft,
+    saving,
+    loadTree,
+    loadFile,
+    openRepo,
+    saveFile,
+  ]);
 
   const crumbs = path ? path.split('/') : [];
 
@@ -407,7 +671,6 @@ const GitPage = () => {
     );
   }
 
-  const hasWrite = selectedRepo?.scope === 'write';
   const rawUrl =
     selectedRepo && file
       ? `/api/git/repos/${encodeURIComponent(
@@ -536,18 +799,9 @@ const GitPage = () => {
                     <button
                       key={repo.id}
                       type="button"
-                      onClick={() => {
-                        if (repo.id === selectedRepoId) {
-                          void loadTree(repo.id, '');
-                          return;
-                        }
-                        setSelectedRepoId(repo.id);
-                        setPath('');
-                        setEntries([]);
-                        setFile(null);
-                        setEditing(false);
-                      }}
-                      className={`flex w-full items-center gap-2.5 rounded-[18px] px-3 py-3 text-left transition-colors ${
+                      data-context-repo={repo.id}
+                      onClick={() => openRepo(repo.id)}
+                      className={`context-no-select flex w-full items-center gap-2.5 rounded-[18px] px-3 py-3 text-left transition-colors ${
                         active ? 'bg-primary-soft' : 'hover:bg-tint'
                       }`}
                     >
@@ -591,7 +845,10 @@ const GitPage = () => {
                   <p className="mb-2 px-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-base-content/40">
                     Clone with git
                   </p>
-                  <div className="rounded-[18px] bg-field p-3">
+                  <div
+                    data-context-clone={selectedRepo.id}
+                    className="context-no-select rounded-[18px] bg-field p-3"
+                  >
                     <code className="block break-all text-[11px] leading-relaxed text-base-content/70">
                       git clone {selectedRepo.cloneUrl}
                     </code>
@@ -749,7 +1006,10 @@ const GitPage = () => {
                     </div>
                   </section>
 
-                  <section className="rounded-[28px] bg-card p-4 sm:p-5">
+                  <section
+                    data-context-file-view={file ? file.path : undefined}
+                    className="context-no-select rounded-[28px] bg-card p-4 sm:p-5"
+                  >
                     {fileLoading ? (
                       <div className="space-y-3">
                         <div className="h-6 w-1/2 animate-pulse rounded-full bg-tint" />
@@ -970,10 +1230,12 @@ const GitPage = () => {
                                 <button
                                   key={entry.path}
                                   type="button"
+                                  data-context-entry={entry.path}
+                                  data-context-entry-type="dir"
                                   onClick={() =>
                                     void loadTree(selectedRepo.id, entry.path)
                                   }
-                                  className="flex w-full items-center gap-3 rounded-[16px] px-3 py-2.5 text-left transition-colors hover:bg-tint"
+                                  className="context-no-select flex w-full items-center gap-3 rounded-[16px] px-3 py-2.5 text-left transition-colors hover:bg-tint"
                                 >
                                   <FaFolder className="h-3.5 w-3.5 shrink-0 text-primary" />
                                   <span className="min-w-0 flex-1 truncate text-sm text-base-content/80">
@@ -984,10 +1246,12 @@ const GitPage = () => {
                                 <button
                                   key={entry.path}
                                   type="button"
+                                  data-context-entry={entry.path}
+                                  data-context-entry-type="file"
                                   onClick={() =>
                                     void loadFile(selectedRepo.id, entry.path)
                                   }
-                                  className="flex w-full items-center gap-3 rounded-[16px] px-3 py-2.5 text-left transition-colors hover:bg-tint"
+                                  className="context-no-select flex w-full items-center gap-3 rounded-[16px] px-3 py-2.5 text-left transition-colors hover:bg-tint"
                                 >
                                   <FaFile className="h-3.5 w-3.5 shrink-0 text-base-content/35" />
                                   <span className="min-w-0 flex-1 truncate text-sm text-base-content/80">
