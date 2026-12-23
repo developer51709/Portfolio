@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   FaArrowLeft,
@@ -117,6 +117,170 @@ const FOLDERS: Array<{ value: EmailFolder; label: string }> = [
   { value: 'all', label: 'All' },
 ];
 
+interface EmailThread {
+  key: string;
+  /** Newest first, the same order as the API list. */
+  messages: EmailSummary[];
+  latest: EmailSummary;
+  count: number;
+  unreadCount: number;
+  hasInbound: boolean;
+  hasAttachments: boolean;
+}
+
+/** Replies carry `Re:`/`Fwd:` prefixes; the conversation subject drops them. */
+const normalizeSubject = (value: string): string =>
+  value
+    .replace(/^\s*((re|fwd|fw)\s*:\s*)+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+
+const REPLY_PREFIX = /^\s*(re|fwd|fw)\s*:/i;
+
+const addressOf = (value: string): string =>
+  parseAddress(value).address.toLowerCase();
+
+const normalizeMessageId = (value: string | null): string =>
+  (value ?? '')
+    .trim()
+    .replace(/^<+|>+$/g, '')
+    .trim()
+    .toLowerCase();
+
+/** All external addresses on a message, excluding our own mailboxes. */
+const participantsOf = (
+  entry: EmailSummary,
+  ownAddresses: Set<string>,
+): string[] => {
+  const mailbox = entry.mailbox.toLowerCase();
+  const addresses = new Set<string>();
+  const add = (value: string) => {
+    const address = addressOf(value);
+    if (!address || address === mailbox || ownAddresses.has(address)) return;
+    addresses.add(address);
+  };
+  if (entry.direction === 'inbound') add(entry.from);
+  for (const value of [...entry.to, ...entry.cc]) add(value);
+  return [...addresses].sort();
+};
+
+/**
+ * Threads are linked by real reply headers (Message-ID vs In-Reply-To and
+ * References) first. A reply with no known parent only falls back to an
+ * earlier original with the same subject and exact participant set. Originals
+ * never merge on subject alone, so unrelated same-subject mail stays apart.
+ */
+const buildThreads = (
+  entries: EmailSummary[],
+  ownAddresses: Set<string>,
+): EmailThread[] => {
+  const ordered = [...entries].sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt),
+  );
+  const parent = ordered.map((_, index) => index);
+  const find = (start: number): number => {
+    let root = start;
+    while (parent[root] !== root) root = parent[root];
+    let current = start;
+    while (parent[current] !== root) {
+      const next = parent[current];
+      parent[current] = root;
+      current = next;
+    }
+    return root;
+  };
+  const union = (a: number, b: number) => {
+    const rootA = find(a);
+    const rootB = find(b);
+    if (rootA !== rootB) parent[rootB] = rootA;
+  };
+
+  const byMessageId = new Map<string, number[]>();
+  ordered.forEach((entry, index) => {
+    const id = normalizeMessageId(entry.messageId);
+    if (!id) return;
+    const indices = byMessageId.get(id);
+    if (indices) indices.push(index);
+    else byMessageId.set(id, [index]);
+  });
+
+  // Replies that cite the same ancestor belong together even when that
+  // ancestor is not in this folder (for example, in Sent).
+  const firstByReference = new Map<string, number>();
+  ordered.forEach((entry, index) => {
+    for (const reference of entry.references ?? []) {
+      const id = normalizeMessageId(reference);
+      if (!id) continue;
+      const first = firstByReference.get(id);
+      if (first === undefined) firstByReference.set(id, index);
+      else union(index, first);
+    }
+  });
+
+  const linked = new Set<number>();
+  ordered.forEach((entry, index) => {
+    for (const reference of entry.references ?? []) {
+      const id = normalizeMessageId(reference);
+      if (!id) continue;
+      for (const target of byMessageId.get(id) ?? []) {
+        if (target === index) continue;
+        union(index, target);
+        linked.add(index);
+      }
+    }
+  });
+
+  // Clients that drop reply headers: attach a reply only to an earlier
+  // original with the exact same normalised subject and participants.
+  const originalsByKey = new Map<string, number[]>();
+  const chronological = [...ordered.keys()].reverse();
+  for (const index of chronological) {
+    const entry = ordered[index];
+    const subject = normalizeSubject(entry.subject);
+    if (!subject || subject === '(no subject)') continue;
+    const participants = participantsOf(entry, ownAddresses);
+    if (participants.length === 0) continue;
+    const key = [entry.mailbox.toLowerCase(), subject, ...participants].join(
+      '|',
+    );
+    if (REPLY_PREFIX.test(entry.subject)) {
+      if (linked.has(index)) continue;
+      const originals = originalsByKey.get(key);
+      if (!originals || originals.length === 0) continue;
+      union(index, originals[originals.length - 1]);
+    } else {
+      const originals = originalsByKey.get(key) ?? [];
+      originals.push(index);
+      originalsByKey.set(key, originals);
+    }
+  }
+
+  const groups = new Map<number, EmailSummary[]>();
+  ordered.forEach((entry, index) => {
+    const root = find(index);
+    const group = groups.get(root);
+    if (group) group.push(entry);
+    else groups.set(root, [entry]);
+  });
+
+  return [...groups.values()].map((group) => {
+    const latest = group[0];
+    const earliest = group[group.length - 1];
+    return {
+      key: `${earliest.direction}:${earliest.id}`,
+      messages: group,
+      latest,
+      count: group.length,
+      unreadCount: group.filter(
+        (entry) => entry.direction === 'inbound' && !entry.read,
+      ).length,
+      hasInbound: group.some((entry) => entry.direction === 'inbound'),
+      hasAttachments: group.some((entry) => entry.attachments.length > 0),
+    };
+  });
+};
+
 const MailboxAvatar = ({
   mailbox,
   className = 'h-9 w-9 rounded-[13px] text-xs',
@@ -148,9 +312,9 @@ const EmailPage = () => {
   const [query, setQuery] = useState('');
   const [unread, setUnread] = useState<Record<string, number>>({});
 
-  const [selected, setSelected] = useState<EmailSummary | null>(null);
-  const [detail, setDetail] = useState<EmailDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [threadDetails, setThreadDetails] = useState<EmailDetail[]>([]);
+  const [threadLoading, setThreadLoading] = useState(false);
   const [compose, setCompose] = useState<ComposeDraft | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -167,8 +331,8 @@ const EmailPage = () => {
           : current,
       );
       setMessages([]);
-      setSelected(null);
-      setDetail(null);
+      setSelectedKey(null);
+      setThreadDetails([]);
       return true;
     }
     return false;
@@ -257,6 +421,25 @@ const EmailPage = () => {
     void loadUnread();
   }, [session?.authenticated, loadUnread]);
 
+  const ownAddresses = useMemo(
+    () =>
+      new Set(
+        (session?.mailboxes ?? []).map((mailbox) =>
+          mailbox.address.toLowerCase(),
+        ),
+      ),
+    [session?.mailboxes],
+  );
+  const threads = useMemo(
+    () => buildThreads(messages, ownAddresses),
+    [messages, ownAddresses],
+  );
+  const selectedThread = selectedKey
+    ? (threads.find((thread) => thread.key === selectedKey) ?? null)
+    : null;
+  const latestDetail =
+    threadDetails.length > 0 ? threadDetails[threadDetails.length - 1] : null;
+
   const currentMailbox =
     session?.mailboxes.find((mailbox) => mailbox.address === mailboxAddress) ??
     session?.mailboxes[0];
@@ -264,14 +447,14 @@ const EmailPage = () => {
   const selectMailbox = (address: string) => {
     setMailboxAddress(address);
     setFolder('inbox');
-    setSelected(null);
-    setDetail(null);
+    setSelectedKey(null);
+    setThreadDetails([]);
   };
 
   const selectFolder = (next: EmailFolder) => {
     setFolder(next);
-    setSelected(null);
-    setDetail(null);
+    setSelectedKey(null);
+    setThreadDetails([]);
   };
 
   const refresh = () => {
@@ -280,44 +463,54 @@ const EmailPage = () => {
     void loadUnread();
   };
 
-  const openMessage = async (summary: EmailSummary) => {
-    setSelected(summary);
-    setDetail(null);
-    setDetailLoading(true);
+  const openThread = async (thread: EmailThread) => {
+    setSelectedKey(thread.key);
+    setThreadDetails([]);
+    setThreadLoading(true);
     try {
-      const data = await api<{ message: EmailDetail }>(
-        `/api/email/messages/${encodeURIComponent(
-          summary.id,
-        )}?direction=${summary.direction}`,
+      const ordered = [...thread.messages].sort((a, b) =>
+        a.createdAt.localeCompare(b.createdAt),
       );
-      setDetail(data.message);
-      if (summary.direction === 'inbound' && !summary.read) {
+      const details = await Promise.all(
+        ordered.map(async (summary) => {
+          const data = await api<{ message: EmailDetail }>(
+            `/api/email/messages/${encodeURIComponent(
+              summary.id,
+            )}?direction=${summary.direction}`,
+          );
+          return data.message;
+        }),
+      );
+      setThreadDetails(details);
+      const unreadInbound = thread.messages.filter(
+        (entry) => entry.direction === 'inbound' && !entry.read,
+      );
+      if (unreadInbound.length > 0) {
+        const keys = new Set(
+          unreadInbound.map((entry) => `${entry.direction}:${entry.id}`),
+        );
         setMessages((current) =>
           current.map((entry) =>
-            entry.id === summary.id && entry.direction === summary.direction
+            keys.has(`${entry.direction}:${entry.id}`)
               ? { ...entry, read: true }
               : entry,
           ),
         );
-        setSelected((current) =>
-          current && current.id === summary.id
-            ? { ...current, read: true }
-            : current,
-        );
-        await api(
-          `/api/email/messages/${encodeURIComponent(summary.id)}/read`,
-          {
-            method: 'POST',
-            body: JSON.stringify({ direction: summary.direction }),
-          },
-        ).catch(() => undefined);
-        void loadUnread();
+        void Promise.all(
+          unreadInbound.map((entry) =>
+            api(`/api/email/messages/${encodeURIComponent(entry.id)}/read`, {
+              method: 'POST',
+              body: JSON.stringify({ direction: entry.direction }),
+            }).catch(() => undefined),
+          ),
+        ).then(() => loadUnread());
       }
     } catch (err) {
       if (!handleAuthError(err)) setError(message(err));
-      setSelected(null);
+      setSelectedKey(null);
+      setThreadDetails([]);
     } finally {
-      setDetailLoading(false);
+      setThreadLoading(false);
     }
   };
 
@@ -333,22 +526,23 @@ const EmailPage = () => {
   };
 
   const reply = () => {
-    if (!detail) return;
+    const source = latestDetail ?? selectedThread?.latest;
+    if (!source) return;
     const target =
-      detail.direction === 'inbound'
-        ? parseAddress(detail.from).address
-        : (detail.to[0] ?? '');
-    const subject = /^re:/i.test(detail.subject)
-      ? detail.subject
-      : `Re: ${detail.subject}`;
+      source.direction === 'inbound'
+        ? parseAddress(source.from).address
+        : (source.to[0] ?? '');
+    const subject = /^re:/i.test(source.subject)
+      ? source.subject
+      : `Re: ${source.subject}`;
     setCompose({
-      mailbox: currentMailbox?.address ?? detail.mailbox,
+      mailbox: currentMailbox?.address ?? source.mailbox,
       to: target,
       cc: '',
       subject,
       body: '',
       branded: true,
-      inReplyTo: detail.messageId ?? undefined,
+      inReplyTo: latestDetail?.messageId ?? undefined,
     });
   };
 
@@ -358,8 +552,8 @@ const EmailPage = () => {
       setMailboxAddress(address);
     }
     setFolder('sent');
-    setSelected(null);
-    setDetail(null);
+    setSelectedKey(null);
+    setThreadDetails([]);
     void loadUnread();
   };
 
@@ -375,8 +569,8 @@ const EmailPage = () => {
         : current,
     );
     setMessages([]);
-    setSelected(null);
-    setDetail(null);
+    setSelectedKey(null);
+    setThreadDetails([]);
   };
 
   if (loading) {
@@ -468,14 +662,17 @@ const EmailPage = () => {
 
   const mailboxes = session.mailboxes;
   const needle = query.trim().toLowerCase();
-  const visible = messages.filter((entry) => {
-    if (!needle) return true;
-    return [entry.from, entry.subject, entry.preview, ...entry.to]
-      .join(' ')
-      .toLowerCase()
-      .includes(needle);
-  });
-  const sender = detail ? parseAddress(detail.from) : null;
+  const visibleThreads = threads
+    .filter((thread) => (folder === 'inbox' ? thread.hasInbound : true))
+    .filter((thread) => {
+      if (!needle) return true;
+      return thread.messages.some((entry) =>
+        [entry.from, entry.subject, entry.preview, ...entry.to, ...entry.cc]
+          .join(' ')
+          .toLowerCase()
+          .includes(needle),
+      );
+    });
   const accessLabel =
     session.user?.role === 'owner'
       ? 'the owner'
@@ -662,7 +859,7 @@ const EmailPage = () => {
 
           <section
             className={`flex min-w-0 flex-col rounded-[28px] bg-card ${
-              selected ? 'hidden md:flex' : 'flex'
+              selectedKey ? 'hidden md:flex' : 'flex'
             }`}
           >
             <div className="border-b border-line px-4 pb-4 pt-4 sm:px-5 sm:pt-5">
@@ -744,7 +941,7 @@ const EmailPage = () => {
                     />
                   ))}
                 </div>
-              ) : visible.length === 0 ? (
+              ) : visibleThreads.length === 0 ? (
                 <div className="flex flex-col items-center justify-center gap-2 px-6 py-14 text-center">
                   <span className="grid h-12 w-12 place-items-center rounded-[18px] bg-field text-base-content/30">
                     {folder === 'sent' ? (
@@ -770,18 +967,21 @@ const EmailPage = () => {
                 </div>
               ) : (
                 <div className="space-y-1">
-                  {visible.map((entry) => {
-                    const person = parseAddress(entry.from);
-                    const isUnread =
-                      entry.direction === 'inbound' && !entry.read;
-                    const active =
-                      selected?.id === entry.id &&
-                      selected.direction === entry.direction;
+                  {visibleThreads.map((thread) => {
+                    const entry = thread.latest;
+                    const inbound = thread.messages.find(
+                      (item) => item.direction === 'inbound',
+                    );
+                    const labelEntry =
+                      folder !== 'sent' && inbound ? inbound : entry;
+                    const person = parseAddress(labelEntry.from);
+                    const isUnread = thread.unreadCount > 0;
+                    const active = selectedKey === thread.key;
                     return (
                       <motion.button
-                        key={`${entry.direction}:${entry.id}`}
+                        key={thread.key}
                         type="button"
-                        onClick={() => void openMessage(entry)}
+                        onClick={() => void openThread(thread)}
                         whileTap={{ scale: 0.99 }}
                         className={`w-full rounded-[20px] px-3.5 py-3 text-left transition-colors ${
                           active ? 'bg-primary-soft' : 'hover:bg-tint'
@@ -801,11 +1001,19 @@ const EmailPage = () => {
                                 : 'font-medium text-base-content/75'
                             }`}
                           >
-                            {entry.direction === 'outbound'
-                              ? `To ${entry.to.join(', ') || 'recipient'}`
+                            {labelEntry.direction === 'outbound'
+                              ? `To ${labelEntry.to.join(', ') || 'recipient'}`
                               : person.name || person.address}
                           </span>
-                          {entry.attachments.length > 0 && (
+                          {thread.count > 1 && (
+                            <span
+                              title={`${thread.count} messages in this conversation`}
+                              className="shrink-0 rounded-full bg-field px-2 py-0.5 text-[10px] font-semibold leading-none text-base-content/60"
+                            >
+                              {thread.count} messages
+                            </span>
+                          )}
+                          {thread.hasAttachments && (
                             <FaPaperclip className="h-2.5 w-2.5 shrink-0 text-base-content/30" />
                           )}
                           <span className="shrink-0 text-[11px] text-base-content/40">
@@ -825,7 +1033,7 @@ const EmailPage = () => {
                           {entry.preview ||
                             (entry.direction === 'outbound'
                               ? `From ${currentMailbox?.address ?? ''}`
-                              : 'Open to read this message')}
+                              : 'Open to read this conversation')}
                         </p>
                       </motion.button>
                     );
@@ -837,24 +1045,24 @@ const EmailPage = () => {
 
           <section
             className={`min-w-0 flex-col rounded-[28px] bg-card ${
-              selected ? 'flex' : 'hidden md:flex'
+              selectedKey ? 'flex' : 'hidden md:flex'
             }`}
           >
-            {!selected ? (
+            {!selectedKey || !selectedThread ? (
               <div className="flex min-h-[420px] flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
                 <span className="grid h-16 w-16 place-items-center rounded-[22px] bg-primary-soft text-primary">
                   <FaEnvelope className="h-6 w-6" />
                 </span>
                 <div>
                   <p className="text-sm font-semibold text-base-content/75">
-                    Select a message to read
+                    Select a conversation to read
                   </p>
                   <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-base-content/45">
                     Your mail is private to you and the people you allowlist.
                   </p>
                 </div>
               </div>
-            ) : detailLoading || !detail || !sender ? (
+            ) : threadLoading || threadDetails.length === 0 ? (
               <div className="space-y-4 p-4 sm:p-5">
                 <div className="h-7 w-2/3 animate-pulse rounded-full bg-tint" />
                 <div className="flex items-center gap-3">
@@ -872,8 +1080,8 @@ const EmailPage = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      setSelected(null);
-                      setDetail(null);
+                      setSelectedKey(null);
+                      setThreadDetails([]);
                     }}
                     aria-label="Back to messages"
                     className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-field text-base-content/60 transition-colors hover:bg-tint-strong hover:text-base-content lg:hidden"
@@ -882,13 +1090,18 @@ const EmailPage = () => {
                   </button>
                   <div className="min-w-0 flex-1">
                     <h2 className="text-base font-semibold leading-snug text-base-content sm:text-lg">
-                      {detail.subject}
+                      {latestDetail?.subject ?? selectedThread.latest.subject}
                     </h2>
-                    {detail.direction === 'outbound' && (
+                    {selectedThread.count > 1 ? (
                       <p className="mt-0.5 truncate text-[11px] text-base-content/40">
-                        Sent from {detail.mailbox}
+                        {selectedThread.count} messages ·{' '}
+                        {selectedThread.latest.mailbox}
                       </p>
-                    )}
+                    ) : latestDetail?.direction === 'outbound' ? (
+                      <p className="mt-0.5 truncate text-[11px] text-base-content/40">
+                        Sent from {latestDetail.mailbox}
+                      </p>
+                    ) : null}
                   </div>
                   <button
                     type="button"
@@ -900,84 +1113,109 @@ const EmailPage = () => {
                 </div>
 
                 <div className="px-4 py-4 sm:px-5 sm:py-5">
-                  <div className="flex items-start gap-3">
-                    <span
-                      aria-hidden="true"
-                      style={{
-                        backgroundColor: colorFor(
-                          sender.name || sender.address,
-                        ),
-                      }}
-                      className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-xs font-bold text-white"
-                    >
-                      {initials(sender.name || sender.address)}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-base-content">
-                        {sender.name}
-                      </p>
-                      <p className="truncate text-xs text-base-content/45">
-                        {sender.address}
-                      </p>
-                      <p className="mt-1 break-words text-[11px] leading-relaxed text-base-content/40">
-                        to {detail.to.join(', ') || '—'}
-                        {detail.cc.length > 0
-                          ? ` · cc ${detail.cc.join(', ')}`
-                          : ''}
-                      </p>
-                      <time
-                        dateTime={detail.createdAt}
-                        className="mt-1 block text-[11px] text-base-content/40 sm:hidden"
+                  {threadDetails.map((message, index) => {
+                    const person = parseAddress(message.from);
+                    const isOutbound = message.direction === 'outbound';
+                    return (
+                      <article
+                        key={`${message.direction}:${message.id}`}
+                        className={
+                          index > 0
+                            ? 'mt-6 border-t border-line pt-6'
+                            : undefined
+                        }
                       >
-                        {fullDate(detail.createdAt)}
-                      </time>
-                    </div>
-                    <time
-                      dateTime={detail.createdAt}
-                      className="hidden shrink-0 text-[11px] text-base-content/40 sm:block"
-                    >
-                      {fullDate(detail.createdAt)}
-                    </time>
-                  </div>
-
-                  {detail.attachments.length > 0 && (
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      {detail.attachments.map((attachment) => (
-                        <a
-                          key={attachment.id}
-                          href={`/api/email/messages/${encodeURIComponent(
-                            detail.id,
-                          )}/attachments/${encodeURIComponent(attachment.id)}`}
-                          className="inline-flex max-w-full items-center gap-2 rounded-full bg-field px-3 py-2 text-xs text-base-content/70 transition-colors hover:bg-tint-strong hover:text-base-content"
-                        >
-                          <FaPaperclip className="h-3 w-3 shrink-0" />
-                          <span className="truncate">
-                            {attachment.filename}
+                        <div className="flex items-start gap-3">
+                          <span
+                            aria-hidden="true"
+                            style={{
+                              backgroundColor: colorFor(
+                                person.name || person.address,
+                              ),
+                            }}
+                            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-xs font-bold text-white"
+                          >
+                            {initials(person.name || person.address)}
                           </span>
-                          {attachment.size > 0 && (
-                            <span className="shrink-0 text-base-content/35">
-                              {formatSize(attachment.size)}
-                            </span>
-                          )}
-                        </a>
-                      ))}
-                    </div>
-                  )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <p className="truncate text-sm font-semibold text-base-content">
+                                {person.name}
+                              </p>
+                              {isOutbound && (
+                                <span className="shrink-0 rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-semibold text-primary">
+                                  Sent
+                                </span>
+                              )}
+                            </div>
+                            <p className="truncate text-xs text-base-content/45">
+                              {person.address}
+                            </p>
+                            <p className="mt-1 break-words text-[11px] leading-relaxed text-base-content/40">
+                              to {message.to.join(', ') || '—'}
+                              {message.cc.length > 0
+                                ? ` · cc ${message.cc.join(', ')}`
+                                : ''}
+                            </p>
+                            <time
+                              dateTime={message.createdAt}
+                              className="mt-1 block text-[11px] text-base-content/40 sm:hidden"
+                            >
+                              {fullDate(message.createdAt)}
+                            </time>
+                          </div>
+                          <time
+                            dateTime={message.createdAt}
+                            className="hidden shrink-0 text-[11px] text-base-content/40 sm:block"
+                          >
+                            {fullDate(message.createdAt)}
+                          </time>
+                        </div>
 
-                  <div className="mt-5">
-                    {detail.html ? (
-                      <iframe
-                        title={`Message: ${detail.subject}`}
-                        sandbox=""
-                        srcDoc={detail.html}
-                        className="h-[min(62dvh,600px)] min-h-[320px] w-full rounded-[20px] border border-line bg-white sm:min-h-[360px]"
-                      />
-                    ) : (
-                      <div className="whitespace-pre-wrap break-words rounded-[20px] bg-panel p-4 text-[15px] leading-relaxed text-base-content/80 sm:text-sm">
-                        {detail.text || 'This message has no text content.'}
-                      </div>
-                    )}
-                  </div>
+                        {message.attachments.length > 0 && (
+                          <div className="mt-4 flex flex-wrap gap-2">
+                            {message.attachments.map((attachment) => (
+                              <a
+                                key={attachment.id}
+                                href={`/api/email/messages/${encodeURIComponent(
+                                  message.id,
+                                )}/attachments/${encodeURIComponent(
+                                  attachment.id,
+                                )}`}
+                                className="inline-flex max-w-full items-center gap-2 rounded-full bg-field px-3 py-2 text-xs text-base-content/70 transition-colors hover:bg-tint-strong hover:text-base-content"
+                              >
+                                <FaPaperclip className="h-3 w-3 shrink-0" />
+                                <span className="truncate">
+                                  {attachment.filename}
+                                </span>
+                                {attachment.size > 0 && (
+                                  <span className="shrink-0 text-base-content/35">
+                                    {formatSize(attachment.size)}
+                                  </span>
+                                )}
+                              </a>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="mt-5">
+                          {message.html ? (
+                            <iframe
+                              title={`Message: ${message.subject}`}
+                              sandbox=""
+                              srcDoc={message.html}
+                              className="h-[min(62dvh,600px)] min-h-[320px] w-full rounded-[20px] border border-line bg-white sm:min-h-[360px]"
+                            />
+                          ) : (
+                            <div className="whitespace-pre-wrap break-words rounded-[20px] bg-panel p-4 text-[15px] leading-relaxed text-base-content/80 sm:text-sm">
+                              {message.text ||
+                                'This message has no text content.'}
+                            </div>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
               </>
             )}
@@ -992,7 +1230,7 @@ const EmailPage = () => {
         whileTap={{ scale: 0.96 }}
         whileHover={{ y: -2 }}
         className={`fixed bottom-5 right-5 z-40 h-12 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-content shadow-lg shadow-black/20 lg:hidden ${
-          selected ? 'hidden' : 'inline-flex'
+          selectedKey ? 'hidden' : 'inline-flex'
         }`}
       >
         <FaPen className="h-3.5 w-3.5" /> Compose

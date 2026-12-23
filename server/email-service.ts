@@ -51,6 +51,9 @@ export interface EmailSummary {
   createdAt: string;
   read: boolean;
   lastEvent: string | null;
+  messageId: string | null;
+  /** Message ids from In-Reply-To and References, normalised. */
+  references: string[];
   attachments: EmailAttachment[];
 }
 
@@ -76,6 +79,45 @@ export function parseAddress(value: string): {
     return { name: name || address, address };
   }
   return { name: trimmed, address: trimmed };
+}
+
+const normalizeMessageId = (value: string): string =>
+  value
+    .trim()
+    .replace(/^<+|>+$/g, '')
+    .trim()
+    .toLowerCase();
+
+/** Reply headers (`In-Reply-To` and `References`) as normalised message ids. */
+function headerReferences(
+  headers: Record<string, string> | undefined,
+): string[] {
+  const ids = new Set<string>();
+  for (const [key, value] of Object.entries(headers ?? {})) {
+    const name = key.toLowerCase();
+    if (name !== 'in-reply-to' && name !== 'references') continue;
+    if (typeof value !== 'string') continue;
+    const tokens = value.match(/<[^<>]+>/g) ?? value.split(/\s+/);
+    for (const token of tokens) {
+      const id = normalizeMessageId(token);
+      if (id) ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
+/** The parent id plus the parent's own chain, for a reply's References. */
+function replyReferences(data: EmailData, inReplyTo: string): string[] {
+  const id = normalizeMessageId(inReplyTo);
+  if (!id) return [];
+  const parent = data.messages.find(
+    (message) =>
+      message.messageId && normalizeMessageId(message.messageId) === id,
+  );
+  const inherited = (parent?.references ?? [])
+    .map(normalizeMessageId)
+    .filter(Boolean);
+  return [...new Set([...inherited, id])];
 }
 
 /** Resend sometimes uses `2026-04-03 22:13:42+00`; normalise to ISO. */
@@ -169,8 +211,11 @@ function belongsToMailbox(data: EmailData, message: EmailSummary): boolean {
   return addresses.has(parseAddress(message.from).address.toLowerCase());
 }
 
+/**
+ * Inbox returns both directions so the mail page can put sent replies inside
+ * their conversation threads; the page hides threads with no inbound mail.
+ */
 function matchesFolder(message: StoredEmail, folder: EmailFolder): boolean {
-  if (folder === 'inbox') return message.direction === 'inbound';
   if (folder === 'sent') return message.direction === 'outbound';
   return true;
 }
@@ -190,6 +235,10 @@ function storedSummary(data: EmailData, message: StoredEmail): EmailSummary {
       message.direction === 'outbound' ||
       emailIsRead(data, message.direction, message.id),
     lastEvent: message.lastEvent ?? null,
+    messageId: message.messageId ?? null,
+    references: Array.isArray(message.references)
+      ? message.references.map(normalizeMessageId).filter(Boolean)
+      : [],
     attachments: message.attachments ?? [],
   };
 }
@@ -211,6 +260,8 @@ function receivedSummary(
     createdAt: normalizeMailDate(item.created_at),
     read: emailIsRead(data, 'inbound', item.id),
     lastEvent: null,
+    messageId: item.message_id ?? null,
+    references: [],
     attachments: attachmentsOf(item.attachments),
   };
 }
@@ -232,6 +283,8 @@ function sentSummary(
     createdAt: normalizeMailDate(item.created_at),
     read: true,
     lastEvent: item.last_event ?? null,
+    messageId: item.message_id ?? null,
+    references: [],
     attachments: [],
   };
 }
@@ -248,6 +301,7 @@ function receivedDetail(
     html: item.html ?? null,
     text: item.text ?? null,
     messageId: item.message_id ?? null,
+    references: headerReferences(item.headers),
     headers: item.headers ?? {},
     attachments: attachmentsOf(item.attachments),
     preview: previewOf(item.text ?? stripHtml(item.html ?? '')),
@@ -262,6 +316,7 @@ function sentDetail(data: EmailData, item: ResendSentDetail): EmailDetail {
     html: item.html ?? null,
     text: item.text ?? null,
     messageId: item.message_id ?? null,
+    references: headerReferences(item.headers),
     headers: item.headers ?? {},
     preview: previewOf(item.text ?? stripHtml(item.html ?? '')),
   };
@@ -273,6 +328,9 @@ function localDetail(data: EmailData, message: StoredEmail): EmailDetail {
     html: message.html ?? null,
     text: message.text ?? null,
     messageId: message.messageId ?? null,
+    references: Array.isArray(message.references)
+      ? message.references.map(normalizeMessageId).filter(Boolean)
+      : [],
     headers: {},
     preview: message.preview || previewOf(message.text ?? ''),
   };
@@ -292,6 +350,10 @@ function mergeLocalBody(
     attachments:
       detail.attachments.length > 0 ? detail.attachments : local.attachments,
     messageId: detail.messageId ?? local.messageId ?? null,
+    references:
+      detail.references.length > 0
+        ? detail.references
+        : (local.references ?? []).map(normalizeMessageId).filter(Boolean),
   };
 }
 
@@ -344,32 +406,31 @@ export async function listMessages(
         console.error('Resend received list failed:', (error as Error).message);
       }
     }
-    if (folder !== 'inbox') {
-      try {
-        const sent = await listSent();
-        for (const item of sent) {
-          const from = parseAddress(item.from).address.toLowerCase();
-          if (from !== mailbox.address.toLowerCase()) continue;
-          const key = `outbound:${item.id}`;
-          if (merged.has(key)) {
-            const existing = merged.get(key);
-            if (existing) {
-              merged.set(key, {
-                ...existing,
-                lastEvent: item.last_event ?? existing.lastEvent,
-              });
-            }
-            continue;
+    // Sent mail is needed in every folder so Inbox threads include replies.
+    try {
+      const sent = await listSent();
+      for (const item of sent) {
+        const from = parseAddress(item.from).address.toLowerCase();
+        if (from !== mailbox.address.toLowerCase()) continue;
+        const key = `outbound:${item.id}`;
+        if (merged.has(key)) {
+          const existing = merged.get(key);
+          if (existing) {
+            merged.set(key, {
+              ...existing,
+              lastEvent: item.last_event ?? existing.lastEvent,
+            });
           }
-          merged.set(key, sentSummary(data, mailbox.address, item));
+          continue;
         }
-      } catch (error) {
-        warning =
-          error instanceof HttpError
-            ? error.message
-            : 'Could not load sent mail from Resend';
-        console.error('Resend sent list failed:', (error as Error).message);
+        merged.set(key, sentSummary(data, mailbox.address, item));
       }
+    } catch (error) {
+      warning =
+        error instanceof HttpError
+          ? error.message
+          : 'Could not load sent mail from Resend';
+      console.error('Resend sent list failed:', (error as Error).message);
     }
   }
 
@@ -575,10 +636,13 @@ export async function sendMessage(
     domain: config.emailDomain,
   });
   const from = `${parsed.mailbox.name} <${parsed.mailbox.address}>`;
+  const replyRefs = parsed.inReplyTo
+    ? replyReferences(data, parsed.inReplyTo)
+    : [];
   const headers: Record<string, string> = {};
   if (parsed.inReplyTo) {
     headers['In-Reply-To'] = parsed.inReplyTo;
-    headers.References = parsed.inReplyTo;
+    headers.References = replyRefs.join(' ');
   }
 
   const sent = await sendEmail({
@@ -605,6 +669,7 @@ export async function sendMessage(
     text: rendered.text,
     createdAt: new Date().toISOString(),
     messageId: null,
+    references: replyRefs,
     lastEvent: 'sent',
     attachments: [],
   };
@@ -622,6 +687,8 @@ export async function sendMessage(
     createdAt: stored.createdAt,
     read: true,
     lastEvent: 'sent',
+    messageId: null,
+    references: replyRefs,
     attachments: [],
   };
   return { id: sent.id, message };
@@ -732,6 +799,7 @@ export async function hydrateInbound(
       text: detail.text,
       createdAt: detail.createdAt,
       messageId: detail.messageId,
+      references: headerReferences(item.headers),
       lastEvent: null,
       attachments: detail.attachments,
     },

@@ -58,6 +58,8 @@ export interface StoredEmail {
   text: string | null;
   createdAt: string;
   messageId: string | null;
+  /** Message ids from In-Reply-To and References, normalised. */
+  references?: string[];
   lastEvent: string | null;
   attachments: EmailAttachmentInfo[];
 }
@@ -241,6 +243,11 @@ export async function storeEmailMessage(
         html: message.html ?? existing?.html ?? null,
         text: message.text ?? existing?.text ?? null,
         preview: message.preview || existing?.preview || '',
+        messageId: message.messageId ?? existing?.messageId ?? null,
+        references:
+          message.references && message.references.length > 0
+            ? message.references
+            : (existing?.references ?? []),
         attachments:
           message.attachments.length > 0
             ? message.attachments

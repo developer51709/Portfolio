@@ -63,13 +63,15 @@ export interface EmailSummary {
   createdAt: string;
   read: boolean;
   lastEvent: string | null;
+  messageId: string | null;
+  /** Message ids from In-Reply-To and References, normalised. */
+  references: string[];
   attachments: EmailAttachment[];
 }
 
 export interface EmailDetail extends EmailSummary {
   html: string | null;
   text: string | null;
-  messageId: string | null;
   headers: Record<string, string>;
 }
 
