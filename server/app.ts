@@ -306,6 +306,17 @@ export function createApp(config: Config): App {
       return new RegExp(`^${escaped}$`, 'i').test(hostname);
     });
 
+  const isMailHost = (hostname: string): boolean => {
+    const host = hostname.toLowerCase();
+    if (
+      config.emailOrigin &&
+      new URL(config.emailOrigin).hostname.toLowerCase() === host
+    ) {
+      return true;
+    }
+    return (config.emailHosts ?? []).length > 0 && isEmailHost(host);
+  };
+
   /** Root of an invoice subdomain: no id to show, so say how the links work. */
   const invoicePortal = (): Response =>
     new Response(
@@ -447,20 +458,30 @@ export function createApp(config: Config): App {
         }
       }
 
-      // The mail app lives on the email subdomain at `/email`. A request to
-      // `/email` on another host goes there, and the subdomain's root opens the
-      // app instead of the portfolio.
+      // The mail app lives at the root of the email subdomain. A `/email`
+      // request on another host goes there, and `/email` on the mail host
+      // itself redirects to the clean root URL.
       if (
         (method === 'GET' || method === 'HEAD') &&
-        config.emailOrigin &&
         url.pathname.replace(/\/+$/, '') === '/email'
       ) {
-        const mailHost = new URL(config.emailOrigin).hostname.toLowerCase();
-        if (url.hostname.toLowerCase() !== mailHost) {
+        const mailHost = config.emailOrigin
+          ? new URL(config.emailOrigin).hostname.toLowerCase()
+          : null;
+        if (config.emailOrigin && url.hostname.toLowerCase() !== mailHost) {
           return new Response(null, {
             status: 302,
             headers: {
-              location: `${config.emailOrigin}/email${url.search}`,
+              location: `${config.emailOrigin}/${url.search}`,
+              'cache-control': 'no-store',
+            },
+          });
+        }
+        if (isMailHost(url.hostname)) {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location: `/${url.search}`,
               'cache-control': 'no-store',
             },
           });
@@ -468,17 +489,14 @@ export function createApp(config: Config): App {
       }
       if (
         (method === 'GET' || method === 'HEAD') &&
-        (config.emailHosts ?? []).length > 0 &&
-        isEmailHost(url.hostname) &&
+        isMailHost(url.hostname) &&
         (url.pathname === '/' || url.pathname === '')
       ) {
-        return new Response(null, {
-          status: 302,
-          headers: {
-            location: `/email${url.search}`,
-            'cache-control': 'no-store',
-          },
-        });
+        const shell = await staticFiles.shell();
+        if (shell) {
+          shell.headers.set('x-robots-tag', 'noindex, nofollow');
+          return withCors(request, shell);
+        }
       }
 
       // Invoice subdomains get folder-style links: `/<inv_...>` is redirected

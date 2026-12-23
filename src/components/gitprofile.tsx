@@ -84,13 +84,20 @@ const GitProfile = ({ config }: { config: Config }) => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [githubProjects, setGithubProjects] = useState<GithubProject[]>([]);
   const [rawRoute, navigate] = usePathRoute();
-  // A `twitch.` subdomain serves the donation page at its root and a `stream.`
-  // subdomain the studio, so both need no path. Everything else keeps its own
-  // route.
+  // A `twitch.` subdomain serves the donation page at its root, a `stream.`
+  // subdomain the studio, and an `email.` subdomain the mail app, so each needs
+  // no path. Everything else keeps its own route.
   const host = typeof window === 'undefined' ? '' : window.location.hostname;
   const twitchHost = host.startsWith('twitch.');
   const streamHost = host.startsWith('stream.');
-  const rootRoute = streamHost ? 'stream' : twitchHost ? 'twitch' : '';
+  const emailHost = host.startsWith('email.');
+  const rootRoute = streamHost
+    ? 'stream'
+    : twitchHost
+      ? 'twitch'
+      : emailHost
+        ? 'email'
+        : '';
   const route = rawRoute === '' && rootRoute ? rootRoute : rawRoute;
   const [sponsorOpenState, setSponsorOpenState] = useState<boolean>(false);
   const {

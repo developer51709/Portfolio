@@ -191,8 +191,9 @@ the main domain (`/invoice/<id>`); the console's copy button follows
 
 ### Email
 
-The mail app lives on its own subdomain at `/email` and uses Resend to send and
-receive mail from your domain. It has a Gmail-style inbox where you switch
+The mail app lives at the root of its own subdomain (`https://email.nyxen.dev/`),
+or at `/email` on the main site when `EMAIL_ORIGIN` is not set. It uses Resend
+to send and receive mail from your domain. It has a Gmail-style inbox where you switch
 between all configured mailboxes, read received mail, and compose or reply in
 a branded wrapper that uses the site's colours and header. The same branded
 template sends receipts for paid invoices: when an invoice is marked paid, the

@@ -115,6 +115,23 @@ export function createEmailRoutes(
     }
   };
 
+  /** The mail page is at the email subdomain root, or `/email` elsewhere. */
+  const mailHome = (context: RouteContext, search = ''): string => {
+    const host = new URL(requestOrigin(context)).hostname.toLowerCase();
+    const mailHost = config.emailOrigin
+      ? new URL(config.emailOrigin).hostname.toLowerCase()
+      : null;
+    const onMailHost =
+      mailHost === host ||
+      (config.emailHosts ?? []).some((pattern) => {
+        const escaped = pattern
+          .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+          .replace(/\*/g, '[^.]+');
+        return new RegExp(`^${escaped}$`, 'i').test(host);
+      });
+    return `${onMailHost ? '/' : '/email'}${search}`;
+  };
+
   /** Owner or allowlisted member, or null when this browser is signed out. */
   const mailUser = async (context: RouteContext): Promise<EmailUser | null> => {
     const owner = ownerOf(context);
@@ -221,7 +238,7 @@ export function createEmailRoutes(
         throw new HttpError(400, 'This sign-in link is invalid or expired');
       }
       if (params.get('error')) {
-        return redirect('/email?error=denied', [
+        return redirect(mailHome(context, '?error=denied'), [
           clearCookie(context, EMAIL_STATE_COOKIE),
         ]);
       }
@@ -237,7 +254,7 @@ export function createEmailRoutes(
       const access = isOwner ? null : await findEmailAccess(config, user.id);
       if (!isOwner && !access) {
         console.warn(`email login rejected for Discord id ${user.id}`);
-        return redirect('/email?error=not-allowed', [
+        return redirect(mailHome(context, '?error=not-allowed'), [
           clearCookie(context, EMAIL_STATE_COOKIE),
         ]);
       }
@@ -247,7 +264,7 @@ export function createEmailRoutes(
         username: user.username,
         avatar: user.avatar,
       });
-      return redirect('/email', [
+      return redirect(mailHome(context), [
         buildCookie(EMAIL_SESSION_COOKIE, session, {
           maxAgeSeconds: SESSION_SECONDS,
           secure: isSecureRequest(context),
@@ -425,7 +442,7 @@ export function createEmailRoutes(
           webhook: Boolean(resendWebhookSecret()),
         },
         webhookUrl: `${base}/api/email/webhook`,
-        mailUrl: `${config.emailOrigin ?? base}/email`,
+        mailUrl: config.emailOrigin ?? `${base}/email`,
       });
     },
 
