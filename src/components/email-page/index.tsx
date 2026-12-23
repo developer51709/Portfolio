@@ -119,7 +119,7 @@ const FOLDERS: Array<{ value: EmailFolder; label: string }> = [
 
 const MailboxAvatar = ({
   mailbox,
-  className = 'h-8 w-8 rounded-[11px] text-xs',
+  className = 'h-9 w-9 rounded-[13px] text-xs',
 }: {
   mailbox: EmailMailbox;
   className?: string;
@@ -381,8 +381,20 @@ const EmailPage = () => {
 
   if (loading) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-base-100 p-6">
-        <div className="h-64 w-full max-w-4xl animate-pulse rounded-[32px] bg-tint-strong" />
+      <div className="relative min-h-dvh text-base-content">
+        <SiteBackground />
+        <div className="relative z-10 mx-auto max-w-6xl px-4 pb-8 pt-6 sm:px-6 lg:px-10 lg:pt-10">
+          <div className="mb-8 space-y-3">
+            <div className="h-3 w-24 animate-pulse rounded-full bg-tint-strong" />
+            <div className="h-8 w-52 animate-pulse rounded-full bg-tint-strong" />
+            <div className="h-3 w-72 max-w-full animate-pulse rounded-full bg-tint-strong" />
+          </div>
+          <div className="grid gap-4 lg:grid-cols-[220px_330px_minmax(0,1fr)] xl:grid-cols-[230px_360px_minmax(0,1fr)]">
+            <div className="hidden h-80 animate-pulse rounded-[28px] bg-tint-strong lg:block" />
+            <div className="h-96 animate-pulse rounded-[28px] bg-tint-strong" />
+            <div className="hidden h-96 animate-pulse rounded-[28px] bg-tint-strong md:block" />
+          </div>
+        </div>
       </div>
     );
   }
@@ -394,15 +406,15 @@ const EmailPage = () => {
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
-          className="relative z-10 w-full max-w-md rounded-[32px] bg-panel p-7 text-center shadow-2xl sm:p-8"
+          className="relative z-10 w-full max-w-md rounded-[28px] bg-card p-6 text-center shadow-2xl sm:p-8"
         >
-          <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-[20px] bg-primary text-xl font-bold text-primary-content">
+          <div className="mx-auto mb-5 grid h-14 w-14 place-items-center rounded-[20px] bg-primary text-xl font-bold text-primary-content">
             {brand.charAt(0).toUpperCase() || 'M'}
           </div>
-          <p className="mb-2 inline-flex rounded-full bg-primary-soft px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-primary">
+          <p className="mb-2 inline-flex rounded-full bg-primary-soft px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-primary">
             Private mail
           </p>
-          <h1 className="text-2xl font-semibold tracking-tight text-base-content">
+          <h1 className="text-2xl font-bold text-base-content">
             Sign in to {brand} Mail
           </h1>
           <p className="mb-6 mt-2 text-sm leading-relaxed text-base-content/55">
@@ -464,15 +476,20 @@ const EmailPage = () => {
       .includes(needle);
   });
   const sender = detail ? parseAddress(detail.from) : null;
+  const accessLabel =
+    session.user?.role === 'owner'
+      ? 'the owner'
+      : session.user?.label || 'a trusted member';
 
   if (mailboxes.length === 0) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-base-100 px-4 py-10">
-        <div className="w-full max-w-md rounded-[32px] bg-panel p-7 text-center sm:p-8">
+      <div className="relative flex min-h-dvh items-center justify-center overflow-hidden px-4 py-10">
+        <SiteBackground />
+        <div className="relative z-10 w-full max-w-md rounded-[28px] bg-card p-6 text-center shadow-2xl sm:p-8">
           <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-[20px] bg-primary-soft text-primary">
             <FaEnvelope className="h-5 w-5" />
           </div>
-          <h1 className="text-xl font-semibold text-base-content">
+          <h1 className="text-xl font-bold text-base-content">
             No mailboxes yet
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-base-content/55">
@@ -482,7 +499,7 @@ const EmailPage = () => {
           <button
             type="button"
             onClick={() => void signOut()}
-            className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-field px-4 text-xs font-medium text-base-content/70 hover:text-base-content"
+            className="btn btn-outline btn-sm mt-5 h-10 gap-2 rounded-full px-4"
           >
             <FaSignOutAlt className="h-3 w-3" /> Sign out
           </button>
@@ -492,80 +509,120 @@ const EmailPage = () => {
   }
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-base-100 text-base-content">
-      <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line bg-panel px-3 sm:px-5">
-        <div className="flex items-center gap-2.5">
-          <span className="grid h-9 w-9 place-items-center rounded-[12px] bg-primary text-sm font-bold text-primary-content">
-            {brand.charAt(0).toUpperCase() || 'M'}
-          </span>
-          <div className="hidden sm:block">
-            <p className="text-sm font-semibold leading-tight">{brand}</p>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-base-content/40">
-              Mail
+    <div className="relative min-h-dvh text-base-content">
+      <SiteBackground />
+      <div className="relative z-10 mx-auto flex min-h-dvh max-w-6xl flex-col px-4 pb-24 pt-6 sm:px-6 lg:px-10 lg:pb-8 lg:pt-10">
+        <header className="mb-6 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <p className="mb-2 text-xs uppercase tracking-[0.2em] text-base-content/40">
+              Private mail
+            </p>
+            <h1 className="flex items-center gap-3 text-2xl font-bold text-base-content sm:text-3xl">
+              <span
+                aria-hidden="true"
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-[14px] bg-primary-soft text-primary"
+              >
+                <FaEnvelope className="h-4 w-4 sm:h-5 sm:w-5" />
+              </span>
+              <span className="truncate">{brand} Mail</span>
+            </h1>
+            <p className="mt-2 max-w-xl text-sm text-base-content/50">
+              Mail from @{session.domain}. Switch mailboxes, reply and send
+              branded email.
             </p>
           </div>
-        </div>
 
-        <label className="relative mx-auto hidden w-full max-w-xl md:block">
-          <FaSearch className="pointer-events-none absolute left-4 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-base-content/35" />
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={`Search ${currentMailbox?.name ?? 'mail'}`}
-            aria-label="Search messages"
-            className="h-10 w-full rounded-full border-0 bg-field pl-10 pr-4 text-sm text-base-content placeholder:text-base-content/35 focus:outline-none focus:ring-2 focus:ring-primary/60"
-          />
-        </label>
-
-        <div className="ml-auto flex items-center gap-1.5">
-          <div className="hidden items-center gap-2 rounded-full bg-field py-1 pl-1 pr-3 text-xs md:flex">
-            {session.user?.avatar ? (
-              <img
-                src={session.user.avatar}
-                alt=""
-                className="h-7 w-7 rounded-full"
-              />
-            ) : (
-              <span className="grid h-7 w-7 place-items-center rounded-full bg-primary-soft text-[10px] font-bold text-primary">
-                {initials(session.user?.username ?? '')}
+          <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2 rounded-full bg-card py-1 pl-1 pr-3 text-xs">
+              {session.user?.avatar ? (
+                <img
+                  src={session.user.avatar}
+                  alt=""
+                  className="h-8 w-8 rounded-full object-cover"
+                />
+              ) : (
+                <span className="grid h-8 w-8 place-items-center rounded-full bg-primary-soft text-[10px] font-bold text-primary">
+                  {initials(session.user?.username ?? '')}
+                </span>
+              )}
+              <span className="max-w-[7.5rem] truncate text-base-content/75">
+                {session.user?.username}
               </span>
-            )}
-            <span className="max-w-[8rem] truncate text-base-content/75">
-              {session.user?.username}
-            </span>
-            <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-semibold text-primary">
-              {session.user?.role === 'owner' ? 'Owner' : session.user?.label}
-            </span>
+              <span className="hidden rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-semibold text-primary sm:inline">
+                {session.user?.role === 'owner' ? 'Owner' : session.user?.label}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              aria-label="Sign out"
+              title="Sign out"
+              className="btn btn-outline btn-sm h-10 w-10 gap-2 rounded-full p-0 sm:w-auto sm:px-4"
+            >
+              <FaSignOutAlt className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Sign out</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => void signOut()}
-            aria-label="Sign out"
-            title="Sign out"
-            className="grid h-9 w-9 place-items-center rounded-full text-base-content/50 transition-colors hover:bg-field hover:text-base-content"
-          >
-            <FaSignOutAlt className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </header>
+        </header>
 
-      <div className="flex min-h-0 flex-1">
-        <aside className="hidden w-60 shrink-0 flex-col border-r border-line bg-panel/60 lg:flex">
-          <div className="p-3">
-            <motion.button
+        {/* Phone and tablet mailbox switcher, in place of the desktop sidebar. */}
+        <div className="mb-4 rounded-[24px] bg-card p-2.5 lg:hidden">
+          <div
+            className="flex items-center gap-1.5 overflow-x-auto px-0.5 pb-0.5"
+            role="group"
+            aria-label="Mailboxes"
+          >
+            {mailboxes.map((mailbox) => {
+              const active = mailbox.address === currentMailbox?.address;
+              const count = unread[mailbox.address.toLowerCase()] ?? 0;
+              return (
+                <button
+                  key={mailbox.id}
+                  type="button"
+                  onClick={() => selectMailbox(mailbox.address)}
+                  aria-pressed={active}
+                  title={mailbox.address}
+                  className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-full pl-1.5 pr-3 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-primary text-primary-content'
+                      : 'bg-field text-base-content/65 hover:bg-tint-strong hover:text-base-content'
+                  }`}
+                >
+                  <MailboxAvatar
+                    mailbox={mailbox}
+                    className="h-7 w-7 rounded-full text-[10px]"
+                  />
+                  <span className="max-w-[9rem] truncate">{mailbox.name}</span>
+                  {count > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                        active
+                          ? 'bg-primary-content text-primary'
+                          : 'bg-primary text-primary-content'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="grid items-start gap-4 md:grid-cols-[340px_minmax(0,1fr)] lg:min-h-[calc(100dvh-200px)] lg:grid-cols-[220px_330px_minmax(0,1fr)] lg:items-stretch xl:grid-cols-[230px_360px_minmax(0,1fr)]">
+          <aside className="hidden lg:flex lg:flex-col lg:rounded-[28px] lg:bg-card lg:p-4">
+            <PrimaryButton
               type="button"
               onClick={openCompose}
-              whileTap={{ scale: 0.96 }}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-primary-content transition-transform hover:scale-[1.02]"
+              className="mb-4 w-full"
             >
-              <FaPen className="h-3 w-3" /> Compose
-            </motion.button>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-            <p className="px-3 pb-1.5 pt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-base-content/35">
+              <FaPen className="h-3.5 w-3.5" /> Compose
+            </PrimaryButton>
+            <p className="px-2 pb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-base-content/40">
               Mailboxes
             </p>
-            <div className="space-y-0.5">
+            <div className="space-y-1">
               {mailboxes.map((mailbox) => {
                 const active = mailbox.address === currentMailbox?.address;
                 const count = unread[mailbox.address.toLowerCase()] ?? 0;
@@ -575,8 +632,8 @@ const EmailPage = () => {
                     type="button"
                     onClick={() => selectMailbox(mailbox.address)}
                     aria-current={active ? 'true' : undefined}
-                    className={`flex w-full items-center gap-2.5 rounded-[16px] px-2.5 py-2 text-left transition-colors ${
-                      active ? 'bg-tint-strong' : 'hover:bg-tint'
+                    className={`flex w-full items-center gap-2.5 rounded-[18px] px-2.5 py-2.5 text-left transition-colors ${
+                      active ? 'bg-primary-soft' : 'hover:bg-tint'
                     }`}
                   >
                     <MailboxAvatar mailbox={mailbox} />
@@ -597,66 +654,27 @@ const EmailPage = () => {
                 );
               })}
             </div>
-          </div>
-          <div className="border-t border-line px-4 py-3 text-[11px] leading-relaxed text-base-content/35">
-            Signed in as{' '}
-            <span className="text-base-content/60">
-              {session.user?.role === 'owner'
-                ? 'the owner'
-                : session.user?.label || 'a trusted member'}
-            </span>
-          </div>
-        </aside>
-
-        <main className="flex min-w-0 flex-1 flex-col md:flex-row">
-          {/* Phone and tablet toolbar: mailboxes and folders without the sidebar. */}
-          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-panel px-3 py-2 lg:hidden md:w-[360px] md:border-r md:border-b-0 md:flex-col md:items-stretch md:px-4 md:py-3">
-            <div className="flex w-full items-center gap-2">
-              <MailboxAvatar
-                mailbox={currentMailbox ?? mailboxes[0]!}
-                className="h-8 w-8 rounded-[11px] text-xs"
-              />
-              <select
-                value={currentMailbox?.address ?? ''}
-                onChange={(event) => selectMailbox(event.target.value)}
-                aria-label="Mailbox"
-                className="h-9 min-w-0 flex-1 appearance-none rounded-full border-0 bg-field px-3 text-sm font-medium text-base-content focus:outline-none focus:ring-2 focus:ring-primary/60"
-              >
-                {mailboxes.map((mailbox) => (
-                  <option key={mailbox.id} value={mailbox.address}>
-                    {mailbox.name} — {mailbox.address}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={openCompose}
-                aria-label="Compose"
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-primary-content"
-              >
-                <FaPen className="h-3 w-3" />
-              </button>
+            <div className="mt-auto border-t border-line px-2 pb-1 pt-4 text-[11px] leading-relaxed text-base-content/40">
+              Signed in as{' '}
+              <span className="text-base-content/65">{accessLabel}</span>
             </div>
-          </div>
+          </aside>
 
           <section
-            className={`min-h-0 w-full shrink-0 flex-col border-r border-line bg-panel/40 md:w-[360px] lg:w-[400px] ${
-              selected ? 'hidden lg:flex' : 'flex'
+            className={`flex min-w-0 flex-col rounded-[28px] bg-card ${
+              selected ? 'hidden md:flex' : 'flex'
             }`}
           >
-            <div className="border-b border-line px-4 pb-3 pt-4">
-              <div className="flex items-center gap-2">
-                <span
-                  aria-hidden="true"
-                  className="h-2.5 w-2.5 shrink-0 rounded-full"
-                  style={{
-                    backgroundColor: currentMailbox?.color ?? '#4f7cff',
-                  }}
+            <div className="border-b border-line px-4 pb-4 pt-4 sm:px-5 sm:pt-5">
+              <div className="flex items-center gap-2.5">
+                <MailboxAvatar
+                  mailbox={currentMailbox ?? mailboxes[0]!}
+                  className="h-10 w-10 rounded-[14px] text-xs"
                 />
-                <div className="min-w-0">
-                  <h1 className="truncate text-lg font-semibold leading-tight tracking-tight text-base-content">
+                <div className="min-w-0 flex-1">
+                  <h2 className="truncate text-base font-semibold leading-tight text-base-content">
                     {currentMailbox?.name}
-                  </h1>
+                  </h2>
                   <p className="truncate text-xs text-base-content/45">
                     {currentMailbox?.address}
                   </p>
@@ -667,7 +685,7 @@ const EmailPage = () => {
                   disabled={listLoading}
                   aria-label="Refresh mail"
                   title="Refresh mail"
-                  className="ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-full bg-field text-base-content/60 transition-colors hover:bg-tint-strong hover:text-base-content"
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-field text-base-content/60 transition-colors hover:bg-tint-strong hover:text-base-content"
                 >
                   <FaSyncAlt
                     className={`h-3.5 w-3.5 ${
@@ -683,7 +701,7 @@ const EmailPage = () => {
                     type="button"
                     onClick={() => selectFolder(entry.value)}
                     aria-pressed={folder === entry.value}
-                    className={`flex-1 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                    className={`h-9 flex-1 rounded-full px-3 text-xs font-semibold transition-colors ${
                       folder === entry.value
                         ? 'bg-primary text-primary-content'
                         : 'text-base-content/60 hover:text-base-content'
@@ -693,14 +711,14 @@ const EmailPage = () => {
                   </button>
                 ))}
               </div>
-              <label className="relative mt-3 block md:hidden">
-                <FaSearch className="pointer-events-none absolute left-3.5 top-1/2 h-3 w-3 -translate-y-1/2 text-base-content/35" />
+              <label className="relative mt-3 block">
+                <FaSearch className="pointer-events-none absolute left-4 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-base-content/35" />
                 <input
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Search mail"
                   aria-label="Search messages"
-                  className="h-9 w-full rounded-full border-0 bg-field pl-9 pr-3 text-xs text-base-content placeholder:text-base-content/35 focus:outline-none focus:ring-2 focus:ring-primary/60"
+                  className="h-11 w-full rounded-full border-0 bg-field pl-10 pr-4 text-base text-base-content placeholder:text-base-content/35 focus:outline-none focus:ring-2 focus:ring-primary/60 sm:text-sm"
                 />
               </label>
             </div>
@@ -716,18 +734,18 @@ const EmailPage = () => {
               </div>
             )}
 
-            <div className="min-h-0 flex-1 overflow-y-auto p-2">
+            <div className="p-2.5 sm:p-3">
               {listLoading && messages.length === 0 ? (
                 <div className="space-y-2 p-1">
                   {[0, 1, 2, 3].map((item) => (
                     <div
                       key={item}
-                      className="h-[76px] animate-pulse rounded-[18px] bg-tint-strong"
+                      className="h-[78px] animate-pulse rounded-[20px] bg-tint"
                     />
                   ))}
                 </div>
               ) : visible.length === 0 ? (
-                <div className="flex h-full min-h-48 flex-col items-center justify-center gap-2 px-6 text-center">
+                <div className="flex flex-col items-center justify-center gap-2 px-6 py-14 text-center">
                   <span className="grid h-12 w-12 place-items-center rounded-[18px] bg-field text-base-content/30">
                     {folder === 'sent' ? (
                       <FaPaperPlane className="h-4 w-4" />
@@ -751,7 +769,7 @@ const EmailPage = () => {
                   </p>
                 </div>
               ) : (
-                <div className="space-y-0.5">
+                <div className="space-y-1">
                   {visible.map((entry) => {
                     const person = parseAddress(entry.from);
                     const isUnread =
@@ -765,8 +783,8 @@ const EmailPage = () => {
                         type="button"
                         onClick={() => void openMessage(entry)}
                         whileTap={{ scale: 0.99 }}
-                        className={`w-full rounded-[18px] px-3.5 py-3 text-left transition-colors ${
-                          active ? 'bg-tint-strong' : 'hover:bg-tint'
+                        className={`w-full rounded-[20px] px-3.5 py-3 text-left transition-colors ${
+                          active ? 'bg-primary-soft' : 'hover:bg-tint'
                         }`}
                       >
                         <div className="flex items-center gap-2">
@@ -777,7 +795,7 @@ const EmailPage = () => {
                             />
                           )}
                           <span
-                            className={`min-w-0 flex-1 truncate text-[13px] ${
+                            className={`min-w-0 flex-1 truncate text-[13px] sm:text-sm ${
                               isUnread
                                 ? 'font-semibold text-base-content'
                                 : 'font-medium text-base-content/75'
@@ -790,12 +808,12 @@ const EmailPage = () => {
                           {entry.attachments.length > 0 && (
                             <FaPaperclip className="h-2.5 w-2.5 shrink-0 text-base-content/30" />
                           )}
-                          <span className="shrink-0 text-[11px] text-base-content/35">
+                          <span className="shrink-0 text-[11px] text-base-content/40">
                             {timeLabel(entry.createdAt)}
                           </span>
                         </div>
                         <p
-                          className={`mt-0.5 truncate text-[13px] ${
+                          className={`mt-0.5 truncate text-[13px] sm:text-sm ${
                             isUnread
                               ? 'font-semibold text-base-content'
                               : 'text-base-content/70'
@@ -803,7 +821,7 @@ const EmailPage = () => {
                         >
                           {entry.subject}
                         </p>
-                        <p className="mt-0.5 line-clamp-1 text-[12px] text-base-content/40">
+                        <p className="mt-1 line-clamp-1 text-xs text-base-content/40 sm:mt-0.5">
                           {entry.preview ||
                             (entry.direction === 'outbound'
                               ? `From ${currentMailbox?.address ?? ''}`
@@ -818,39 +836,39 @@ const EmailPage = () => {
           </section>
 
           <section
-            className={`min-h-0 min-w-0 flex-1 flex-col bg-panel/20 ${
-              selected ? 'flex' : 'hidden lg:flex'
+            className={`min-w-0 flex-col rounded-[28px] bg-card ${
+              selected ? 'flex' : 'hidden md:flex'
             }`}
           >
             {!selected ? (
-              <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-                <span className="grid h-14 w-14 place-items-center rounded-[20px] bg-field text-base-content/30">
-                  <FaEnvelope className="h-5 w-5" />
+              <div className="flex min-h-[420px] flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+                <span className="grid h-16 w-16 place-items-center rounded-[22px] bg-primary-soft text-primary">
+                  <FaEnvelope className="h-6 w-6" />
                 </span>
                 <div>
-                  <p className="text-sm font-medium text-base-content/70">
+                  <p className="text-sm font-semibold text-base-content/75">
                     Select a message to read
                   </p>
-                  <p className="mt-1 text-xs text-base-content/40">
+                  <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-base-content/45">
                     Your mail is private to you and the people you allowlist.
                   </p>
                 </div>
               </div>
             ) : detailLoading || !detail || !sender ? (
-              <div className="space-y-4 p-5">
-                <div className="h-7 w-2/3 animate-pulse rounded-full bg-tint-strong" />
+              <div className="space-y-4 p-4 sm:p-5">
+                <div className="h-7 w-2/3 animate-pulse rounded-full bg-tint" />
                 <div className="flex items-center gap-3">
-                  <div className="h-11 w-11 animate-pulse rounded-full bg-tint-strong" />
+                  <div className="h-11 w-11 animate-pulse rounded-full bg-tint" />
                   <div className="flex-1 space-y-2">
-                    <div className="h-3 w-1/3 animate-pulse rounded-full bg-tint-strong" />
-                    <div className="h-3 w-1/2 animate-pulse rounded-full bg-tint-strong" />
+                    <div className="h-3 w-1/3 animate-pulse rounded-full bg-tint" />
+                    <div className="h-3 w-1/2 animate-pulse rounded-full bg-tint" />
                   </div>
                 </div>
-                <div className="h-[420px] animate-pulse rounded-[20px] bg-tint-strong" />
+                <div className="h-[420px] animate-pulse rounded-[22px] bg-tint" />
               </div>
             ) : (
               <>
-                <div className="flex items-start gap-2 border-b border-line px-4 py-3.5 sm:px-5">
+                <div className="flex items-start gap-2 border-b border-line px-3 py-3.5 sm:px-5">
                   <button
                     type="button"
                     onClick={() => {
@@ -858,12 +876,12 @@ const EmailPage = () => {
                       setDetail(null);
                     }}
                     aria-label="Back to messages"
-                    className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-field text-base-content/60 transition-colors hover:text-base-content lg:hidden"
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-field text-base-content/60 transition-colors hover:bg-tint-strong hover:text-base-content lg:hidden"
                   >
                     <FaArrowLeft className="h-3.5 w-3.5" />
                   </button>
                   <div className="min-w-0 flex-1">
-                    <h2 className="text-base font-semibold leading-snug tracking-tight text-base-content">
+                    <h2 className="text-base font-semibold leading-snug text-base-content sm:text-lg">
                       {detail.subject}
                     </h2>
                     {detail.direction === 'outbound' && (
@@ -875,13 +893,13 @@ const EmailPage = () => {
                   <button
                     type="button"
                     onClick={reply}
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-field px-3.5 text-xs font-medium text-base-content/75 transition-colors hover:bg-tint-strong hover:text-base-content"
+                    className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-field px-4 text-xs font-semibold text-base-content/75 transition-colors hover:bg-tint-strong hover:text-base-content"
                   >
                     <FaReply className="h-3 w-3" /> Reply
                   </button>
                 </div>
 
-                <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+                <div className="px-4 py-4 sm:px-5 sm:py-5">
                   <div className="flex items-start gap-3">
                     <span
                       aria-hidden="true"
@@ -907,10 +925,16 @@ const EmailPage = () => {
                           ? ` · cc ${detail.cc.join(', ')}`
                           : ''}
                       </p>
+                      <time
+                        dateTime={detail.createdAt}
+                        className="mt-1 block text-[11px] text-base-content/40 sm:hidden"
+                      >
+                        {fullDate(detail.createdAt)}
+                      </time>
                     </div>
                     <time
                       dateTime={detail.createdAt}
-                      className="shrink-0 text-[11px] text-base-content/40"
+                      className="hidden shrink-0 text-[11px] text-base-content/40 sm:block"
                     >
                       {fullDate(detail.createdAt)}
                     </time>
@@ -924,7 +948,7 @@ const EmailPage = () => {
                           href={`/api/email/messages/${encodeURIComponent(
                             detail.id,
                           )}/attachments/${encodeURIComponent(attachment.id)}`}
-                          className="inline-flex max-w-full items-center gap-2 rounded-full bg-field px-3 py-1.5 text-xs text-base-content/70 transition-colors hover:bg-tint-strong hover:text-base-content"
+                          className="inline-flex max-w-full items-center gap-2 rounded-full bg-field px-3 py-2 text-xs text-base-content/70 transition-colors hover:bg-tint-strong hover:text-base-content"
                         >
                           <FaPaperclip className="h-3 w-3 shrink-0" />
                           <span className="truncate">
@@ -946,10 +970,10 @@ const EmailPage = () => {
                         title={`Message: ${detail.subject}`}
                         sandbox=""
                         srcDoc={detail.html}
-                        className="h-[min(64vh,640px)] min-h-[360px] w-full rounded-[20px] border border-line bg-white"
+                        className="h-[min(62dvh,600px)] min-h-[320px] w-full rounded-[20px] border border-line bg-white sm:min-h-[360px]"
                       />
                     ) : (
-                      <div className="whitespace-pre-wrap break-words rounded-[20px] bg-base-100 p-4 text-sm leading-relaxed text-base-content/80">
+                      <div className="whitespace-pre-wrap break-words rounded-[20px] bg-panel p-4 text-[15px] leading-relaxed text-base-content/80 sm:text-sm">
                         {detail.text || 'This message has no text content.'}
                       </div>
                     )}
@@ -958,8 +982,21 @@ const EmailPage = () => {
               </>
             )}
           </section>
-        </main>
+        </div>
       </div>
+
+      {/* The site's floating action button style, for Compose on phones. */}
+      <motion.button
+        type="button"
+        onClick={openCompose}
+        whileTap={{ scale: 0.96 }}
+        whileHover={{ y: -2 }}
+        className={`fixed bottom-5 right-5 z-40 h-12 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-content shadow-lg shadow-black/20 lg:hidden ${
+          selected ? 'hidden' : 'inline-flex'
+        }`}
+      >
+        <FaPen className="h-3.5 w-3.5" /> Compose
+      </motion.button>
 
       {compose && (
         <Compose
@@ -973,7 +1010,7 @@ const EmailPage = () => {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-5 left-1/2 z-[100] -translate-x-1/2 rounded-full bg-panel px-4 py-2.5 text-sm text-base-content shadow-2xl ring-1 ring-line"
+          className="fixed bottom-24 left-1/2 z-[100] max-w-[calc(100vw-2rem)] -translate-x-1/2 truncate rounded-full bg-card px-4 py-2.5 text-sm text-base-content shadow-2xl ring-1 ring-line lg:bottom-6"
         >
           {toast}
         </div>

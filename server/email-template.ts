@@ -322,9 +322,6 @@ export function renderMessageEmail(input: MessageEmailInput): RenderedEmail {
     <div style="font-size:15px;line-height:1.65;color:${p.onSurface};">${paragraphs(
       input.body,
     )}</div>
-    <p style="margin:26px 0 0;font-size:12px;line-height:1.6;color:${p.onSurfaceVariant};">Sent by ${escapeHtml(
-      input.mailboxName,
-    )} · ${escapeHtml(input.domain)}</p>
   `;
 
   return {
