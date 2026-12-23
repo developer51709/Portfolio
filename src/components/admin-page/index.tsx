@@ -13,6 +13,7 @@ import {
   FaChartLine,
   FaChevronLeft,
   FaChevronRight,
+  FaCodeBranch,
   FaDiscord,
   FaEnvelope,
   FaFileInvoiceDollar,
@@ -41,6 +42,7 @@ import SitePage from './site';
 import SocialsPage from './socials';
 import InvoicesPage from './invoices';
 import EmailAdminPage from './email';
+import GitAdminPage from './git';
 import ReviewsAdminPage from './reviews';
 import TwitchPage from './twitch';
 import PanelPage from './panel';
@@ -163,6 +165,15 @@ const PAGES: PageDefinition[] = [
       'Mailboxes on your domain, trusted access and the branded Resend emails.',
     icon: <FaEnvelope className="w-4 h-4" />,
     component: EmailAdminPage,
+  },
+  {
+    id: 'git',
+    group: 'Commissions',
+    label: 'Git repos',
+    blurb:
+      'Commission repos from your GitHub account and the clients allowed to use them.',
+    icon: <FaCodeBranch className="w-4 h-4" />,
+    component: GitAdminPage,
   },
 ];
 

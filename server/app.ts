@@ -15,6 +15,8 @@ import { Router } from './http/router.ts';
 import { createAdminRoutes } from './routes/admin.ts';
 import { createCards } from './routes/cards.ts';
 import { createEmailRoutes } from './routes/email.ts';
+import { createGitRoutes, type GitHttpMatch } from './routes/git.ts';
+import { GIT_OWNER_PATTERN, GIT_REPO_PATTERN } from './git.ts';
 import { createReadme } from './routes/readme.ts';
 import createInvoice from './routes/create-invoice.ts';
 import githubContributions from './routes/github-contributions.ts';
@@ -174,6 +176,35 @@ export function createApp(config: Config): App {
     ttlSeconds: 0,
   });
   api.get('/api/admin/email/preview', email.adminPreview, { ttlSeconds: 0 });
+  // Commission git: the client portal and admin repository grants. The git
+  // CLI talks to the smart HTTP endpoint below, not through this router.
+  const git = createGitRoutes(config, (context) => admin.ownerOf(context));
+  api.get('/api/git/session', git.session, { ttlSeconds: 0 });
+  api.get('/api/git/login', git.login, { ttlSeconds: 0 });
+  api.get('/api/git/callback', git.callback, { ttlSeconds: 0 });
+  api.post('/api/git/logout', git.logout, { ttlSeconds: 0 });
+  api.get('/api/git/repos', git.repos, { ttlSeconds: 0 });
+  api.get('/api/git/repos/:id/tree', git.tree, { ttlSeconds: 0 });
+  api.get('/api/git/repos/:id/file', git.file, { ttlSeconds: 0 });
+  api.get('/api/git/repos/:id/raw', git.raw, { ttlSeconds: 0 });
+  api.put('/api/git/repos/:id/file', git.saveFile, { ttlSeconds: 0 });
+  api.post('/api/git/token', git.createToken, { ttlSeconds: 0 });
+  api.delete('/api/git/token', git.revokeToken, { ttlSeconds: 0 });
+  api.get('/api/admin/git', git.adminState, { ttlSeconds: 0 });
+  api.get('/api/admin/git/repos', git.adminAvailableRepos, {
+    ttlSeconds: 0,
+  });
+  api.post('/api/admin/git/repos', git.adminAddRepo, { ttlSeconds: 0 });
+  api.delete('/api/admin/git/repos/:id', git.adminRemoveRepo, {
+    ttlSeconds: 0,
+  });
+  api.post('/api/admin/git/access', git.adminAddAccess, { ttlSeconds: 0 });
+  api.put('/api/admin/git/access/:id', git.adminUpdateAccess, {
+    ttlSeconds: 0,
+  });
+  api.delete('/api/admin/git/access/:id', git.adminRemoveAccess, {
+    ttlSeconds: 0,
+  });
   api.get('/api/admin/session', admin.session, { ttlSeconds: 0 });
   api.get('/api/admin/login', admin.login, { ttlSeconds: 0 });
   api.get('/api/admin/callback', admin.callback, { ttlSeconds: 0 });
@@ -315,6 +346,61 @@ export function createApp(config: Config): App {
       return true;
     }
     return (config.emailHosts ?? []).length > 0 && isEmailHost(host);
+  };
+
+  const isGitHost = (hostname: string): boolean => {
+    const host = hostname.toLowerCase();
+    if (host.startsWith('git.')) return true;
+    if (
+      config.gitOrigin &&
+      new URL(config.gitOrigin).hostname.toLowerCase() === host
+    ) {
+      return true;
+    }
+    return (config.gitHosts ?? []).some((pattern) => {
+      const escaped = pattern
+        .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/\*/g, '[^.]+');
+      return new RegExp(`^${escaped}$`, 'i').test(host);
+    });
+  };
+
+  /** `/<owner>/<repo>.git/...` on a git host, or `/git/...` elsewhere. */
+  const gitHttpMatch = (
+    pathname: string,
+    search: string,
+    onGitHost: boolean,
+  ): GitHttpMatch | null => {
+    let rest: string;
+    if (onGitHost) rest = pathname;
+    else if (pathname.startsWith('/git/')) rest = pathname.slice(4);
+    else return null;
+    const match =
+      /^\/([^/]+)\/([^/]+)\/(info\/refs|git-upload-pack|git-receive-pack)$/.exec(
+        rest,
+      );
+    if (!match) return null;
+    try {
+      const owner = decodeURIComponent(match[1] ?? '');
+      let name = decodeURIComponent(match[2] ?? '');
+      if (name.endsWith('.git')) name = name.slice(0, -4);
+      if (
+        !GIT_OWNER_PATTERN.test(owner) ||
+        !GIT_REPO_PATTERN.test(name) ||
+        name === '.' ||
+        name === '..'
+      ) {
+        return null;
+      }
+      return {
+        owner,
+        name,
+        action: match[3] as GitHttpMatch['action'],
+        search,
+      };
+    } catch {
+      return null;
+    }
   };
 
   /** Root of an invoice subdomain: no id to show, so say how the links work. */
@@ -499,6 +585,47 @@ export function createApp(config: Config): App {
         }
       }
 
+      // The commission git portal lives at the root of the git subdomain.
+      // `/git` on another host goes there, and `/git` on the git host itself
+      // redirects to the clean root URL.
+      if (
+        (method === 'GET' || method === 'HEAD') &&
+        url.pathname.replace(/\/+$/, '') === '/git'
+      ) {
+        const gitHost = config.gitOrigin
+          ? new URL(config.gitOrigin).hostname.toLowerCase()
+          : null;
+        if (config.gitOrigin && url.hostname.toLowerCase() !== gitHost) {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location: `${config.gitOrigin}/${url.search}`,
+              'cache-control': 'no-store',
+            },
+          });
+        }
+        if (isGitHost(url.hostname)) {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location: `/${url.search}`,
+              'cache-control': 'no-store',
+            },
+          });
+        }
+      }
+      if (
+        (method === 'GET' || method === 'HEAD') &&
+        isGitHost(url.hostname) &&
+        (url.pathname === '/' || url.pathname === '')
+      ) {
+        const shell = await staticFiles.shell();
+        if (shell) {
+          shell.headers.set('x-robots-tag', 'noindex, nofollow');
+          return withCors(request, shell);
+        }
+      }
+
       // Invoice subdomains get folder-style links: `/<inv_...>` is redirected
       // to the canonical `/invoice/<id>` route, and the bare root explains the
       // portal instead of showing the portfolio.
@@ -520,6 +647,18 @@ export function createApp(config: Config): App {
             },
           });
         }
+      }
+
+      // Git smart HTTP: the git CLI clones and pushes through the git
+      // subdomain (or `/git/...` on another host). Handle it before the API
+      // body reader so binary packs keep their bytes and their larger limit.
+      const gitMatch = gitHttpMatch(
+        url.pathname,
+        url.search,
+        isGitHost(url.hostname),
+      );
+      if (gitMatch) {
+        return withCors(request, await git.smartHttp(request, gitMatch));
       }
 
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
@@ -691,7 +830,10 @@ export function createApp(config: Config): App {
             url.pathname.startsWith('/invoice/') ||
             url.pathname === '/email' ||
             url.pathname.startsWith('/email/') ||
-            isEmailHost(url.hostname)
+            url.pathname === '/git' ||
+            url.pathname.startsWith('/git/') ||
+            isEmailHost(url.hostname) ||
+            isGitHost(url.hostname)
           ) {
             response.headers.set('x-robots-tag', 'noindex, nofollow');
           }

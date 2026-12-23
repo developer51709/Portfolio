@@ -98,6 +98,9 @@ nyxen status
 | `EMAIL_DOMAIN`                                           | Domain the mailboxes use, default `nyxen.dev`                |
 | `EMAIL_ORIGIN`                                           | Public base of the mail page, e.g. `https://email.nyxen.dev` |
 | `EMAIL_HOSTS`                                            | Hostnames that serve the mail subdomain                      |
+| `GIT_ORIGIN`                                             | Public base of the git portal, e.g. `https://git.nyxen.dev`  |
+| `GIT_HOSTS`                                              | Hostnames that serve the git subdomain                       |
+| `GIT_MAX_BODY_BYTES`                                     | Largest git push or fetch body relayed to GitHub             |
 
 Keep this file root-owned (`chmod 600 .env`); the service reads it via
 `EnvironmentFile`.
@@ -137,6 +140,8 @@ collapsible sidebar:
   OxaPay checkout and mark them paid or void.
 - **Email** — mailboxes on your domain, the trusted-access list, Resend
   connection status and a preview of the branded receipt email.
+- **Git repos** — commission repos from your GitHub account and the Discord
+  clients allowed to read or write each one.
 - **Site** — the GitHub username and the Discord id behind the presence card.
 
 A new page is one entry in the sidebar registry in
@@ -237,6 +242,55 @@ message bodies; received messages arrive as webhook metadata and their bodies
 are read from Resend when opened. Asking for a receipt on a paid invoice sends
 from the first mailbox named `billing`, `invoices`, `receipts` or `hello` (or
 the first mailbox when none of those exist).
+
+### Commission git
+
+The commission git portal lives at the root of its own subdomain
+(`https://git.nyxen.dev/`), or at `/git` on the main site when `GIT_ORIGIN`
+is not set. Repositories stay in your GitHub account and are read and written
+with the existing `GITHUB_TOKEN`; clients never receive that token or need a
+GitHub account.
+
+In `/admin#git`, add a repo from your GitHub account (or create a private repo)
+and grant a client's Discord ID either read-only or read-and-write access.
+Clients sign in with Discord on the git subdomain. They can browse folders,
+view files, and edit text files when their access includes write scope. Each
+client can also create a personal CLI token on the page. The token works as
+the git password for clone, fetch, commit and push:
+
+```bash
+git clone https://git.nyxen.dev/<owner>/<repo>.git
+# Username: your Discord ID (or any name)
+# Password: the CLI token from the git page
+```
+
+The server checks the client's live grant on every request, then relays Git
+smart HTTP to GitHub with `GITHUB_TOKEN`; it never sends that token to the
+client or the host. Removing a client ends web and CLI access at once. The
+client can revoke or rotate their own CLI token on the page.
+
+1. Give `GITHUB_TOKEN` read and write access to the commission repositories
+   (a fine-grained token with repository contents read/write, or a classic
+   token with `repo` scope for private repos).
+2. In Cloudflare Tunnel, add `git.nyxen.dev` → `http://localhost:8787`.
+3. Set these variables in `.env`, then restart:
+
+   ```bash
+   GIT_ORIGIN=https://git.nyxen.dev
+   GIT_HOSTS=git.nyxen.dev
+   ```
+
+4. Add `https://git.nyxen.dev/api/git/callback` (and
+   `http://127.0.0.1:8787/api/git/callback` for local use) to the Discord
+   application's OAuth2 redirects.
+5. Open `/admin#git` to add repos and client Discord IDs. Open
+   `https://git.nyxen.dev` to see what a client sees.
+
+Commission repos, grants and hashed CLI tokens live in `DATA_DIR/git.json`
+(mode 0600). Only the SHA-256 hash and a short hint of each CLI token are
+stored; delete a grant to revoke access to that repo. Removing a repo from the
+admin page does not delete it on GitHub. Git pushes are limited to
+`GIT_MAX_BODY_BYTES` (50 MB by default).
 
 ### Studio (content and live stream)
 

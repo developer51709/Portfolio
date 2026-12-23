@@ -26,6 +26,8 @@ export type PageRoute =
   | 'stream'
   /** The private mail app; also the root of an `email.` host. */
   | 'email'
+  /** The commission git portal; also the root of a `git.` host. */
+  | 'git'
   /** Hidden page: not in NAV_ITEMS, reached only by its URL. */
   | 'evolve';
 

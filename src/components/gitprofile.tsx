@@ -30,6 +30,7 @@ import GithubStatsCard from './github-stats-card';
 import TechStack from './tech-stack';
 import AboutCard from './about-card';
 import EmailPage from './email-page';
+import GitPage from './git-page';
 import InvoicePage from './invoice-page';
 import ListeningPage from './listening-page';
 import ReviewsPage from './reviews-page';
@@ -57,6 +58,7 @@ import ContentStudioPage from './content-studio';
  *   stream       -> The studio: content tools and the live control room, also served at the root of a `stream.` host
  *   overlay/<kind> -> OBS browser sources: alerts, goal, subathon, chat, scene, starting and break screens
  *   extension/panel -> The Twitch panel extension, loaded in Twitch's iframe
+ *   git          -> Commission git portal, also served at the root of a `git.` host
  *   evolve       -> Hidden design history page, not listed in the nav
  *   anything else -> The site's 404 error page
  */
@@ -72,6 +74,7 @@ const KNOWN_ROUTES: PageRoute[] = [
   'twitch',
   'stream',
   'email',
+  'git',
   'evolve',
 ];
 
@@ -85,19 +88,23 @@ const GitProfile = ({ config }: { config: Config }) => {
   const [githubProjects, setGithubProjects] = useState<GithubProject[]>([]);
   const [rawRoute, navigate] = usePathRoute();
   // A `twitch.` subdomain serves the donation page at its root, a `stream.`
-  // subdomain the studio, and an `email.` subdomain the mail app, so each needs
-  // no path. Everything else keeps its own route.
+  // subdomain the studio, an `email.` subdomain the mail app, and a `git.`
+  // subdomain the commission git portal, so each needs no path. Everything else
+  // keeps its own route.
   const host = typeof window === 'undefined' ? '' : window.location.hostname;
   const twitchHost = host.startsWith('twitch.');
   const streamHost = host.startsWith('stream.');
   const emailHost = host.startsWith('email.');
+  const gitHost = host.startsWith('git.');
   const rootRoute = streamHost
     ? 'stream'
     : twitchHost
       ? 'twitch'
       : emailHost
         ? 'email'
-        : '';
+        : gitHost
+          ? 'git'
+          : '';
   const route = rawRoute === '' && rootRoute ? rootRoute : rawRoute;
   const [sponsorOpenState, setSponsorOpenState] = useState<boolean>(false);
   const {
@@ -310,6 +317,8 @@ const GitProfile = ({ config }: { config: Config }) => {
   if (invoiceId) return <InvoicePage invoiceId={invoiceId} />;
   // The mail page is its own full-window app: no portfolio nav or footer.
   if (pageRoute === 'email') return <EmailPage />;
+  // The commission git portal is also a full-window app.
+  if (pageRoute === 'git') return <GitPage />;
   // The design history fills the window and keeps the site chrome out of it.
   if (pageRoute === 'evolve') return <EvolutionPage />;
 

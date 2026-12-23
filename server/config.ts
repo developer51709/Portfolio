@@ -36,6 +36,12 @@ export interface Config {
   emailOrigin: string | null;
   /** Hostnames that serve the mail subdomain; `*` matches one label. */
   emailHosts: string[];
+  /** Public base of the commission git portal, e.g. https://git.nyxen.dev. */
+  gitOrigin: string | null;
+  /** Hostnames that serve the git subdomain; `*` matches one label. */
+  gitHosts: string[];
+  /** Largest git push or fetch body relayed to GitHub, in bytes. */
+  maxGitBodyBytes: number;
   /** Public base of the site, e.g. https://nyxen.dev. */
   publicUrl: string | null;
 }
@@ -93,6 +99,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!emailHosts.length && emailOrigin) {
     emailHosts.push(hostnameOf(emailOrigin));
   }
+  const gitInput = env.GIT_ORIGIN?.trim() ?? '';
+  const gitOrigin = gitInput
+    ? gitInput.startsWith('http')
+      ? gitInput.replace(/\/+$/, '')
+      : `https://${gitInput.replace(/\/+$/, '')}`
+    : null;
+  const gitHosts = list(env.GIT_HOSTS).map(hostnameOf);
+  if (!gitHosts.length && gitOrigin) {
+    gitHosts.push(hostnameOf(gitOrigin));
+  }
   const publicInput = env.PUBLIC_URL?.trim() ?? '';
   const publicUrl = publicInput
     ? publicInput.startsWith('http')
@@ -118,6 +134,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     emailDomain,
     emailOrigin,
     emailHosts,
+    gitOrigin,
+    gitHosts,
+    maxGitBodyBytes: number(env.GIT_MAX_BODY_BYTES, 50_000_000),
     publicUrl,
   };
 }

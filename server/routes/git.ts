@@ -1,0 +1,672 @@
+/**
+ * The commission git portal and the Git smart HTTP endpoint.
+ *
+ * Clients sign in with Discord, see only the repositories granted to them,
+ * and read or edit files through the GitHub API with GITHUB_TOKEN. The same
+ * grants also control what the git CLI may clone or push over the git
+ * subdomain; CLI requests authenticate with a per-user token minted here, not
+ * with the owner's GitHub token.
+ */
+import path from 'node:path';
+import type { Config } from '../config.ts';
+import {
+  buildCookie,
+  discordAuthorizeUrl,
+  discordConfig,
+  exchangeDiscordCode,
+  fetchDiscordUser,
+  isSameOrigin,
+  isSecureRequest,
+  OAuthStates,
+  parseCookies,
+  requestOrigin,
+  Sessions,
+  type AdminUser,
+} from '../auth.ts';
+import {
+  accessForRepo,
+  addGitAccess,
+  addGitRepo,
+  discordForGitToken,
+  effectiveGitScope,
+  findGitRepo,
+  findGitRepoByName,
+  grantsForDiscord,
+  isGitOwner,
+  readGitData,
+  removeGitAccess,
+  removeGitRepo,
+  revokeGitToken,
+  saveGitToken,
+  tokenInfoFor,
+  updateGitAccess,
+  type GitData,
+  type GitRepo,
+  type GitScope,
+} from '../git.ts';
+import {
+  createRepo,
+  getGithubAccount,
+  getRepo,
+  githubConfigured,
+  listOwnedRepos,
+  listTree,
+  normalizeRef,
+  normalizeRepoPath,
+  proxyGithubGit,
+  readFile,
+  readRawFile,
+  writeFile,
+  type GithubRepoInfo,
+} from '../git-service.ts';
+import { rateLimiter } from '../http/rate-limit.ts';
+import {
+  HttpError,
+  json,
+  redirect,
+  type RouteContext,
+} from '../http/response.ts';
+
+const GIT_SESSION_COOKIE = 'nyxen_git';
+const GIT_STATE_COOKIE = 'git_oauth_state';
+const SESSION_SECONDS = 7 * 24 * 60 * 60;
+
+export interface GitUser extends AdminUser {
+  role: 'owner' | 'client';
+  label: string;
+}
+
+const noStore = (data: unknown, status = 200): Response =>
+  json(data, { status, headers: { 'cache-control': 'no-store' } });
+
+const plain = (
+  message: string,
+  status = 200,
+  headers: Record<string, string> = {},
+): Response =>
+  new Response(message, {
+    status,
+    headers: {
+      'content-type': 'text/plain; charset=utf-8',
+      'cache-control': 'no-store',
+      ...headers,
+    },
+  });
+
+const clearCookie = (context: RouteContext, name: string): string =>
+  buildCookie(name, '', {
+    maxAgeSeconds: 0,
+    secure: isSecureRequest(context),
+  });
+
+const hostPatternMatches = (patterns: string[], host: string): boolean =>
+  patterns.some((pattern) => {
+    const escaped = pattern
+      .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+      .replace(/\*/g, '[^.]+');
+    return new RegExp(`^${escaped}$`, 'i').test(host);
+  });
+
+export interface GitHttpMatch {
+  owner: string;
+  name: string;
+  action: 'info/refs' | 'git-upload-pack' | 'git-receive-pack';
+  search: string;
+}
+
+export interface GitRoutes {
+  session(context: RouteContext): Promise<Response>;
+  login(context: RouteContext): Promise<Response>;
+  callback(context: RouteContext): Promise<Response>;
+  logout(context: RouteContext): Promise<Response>;
+  repos(context: RouteContext): Promise<Response>;
+  tree(context: RouteContext): Promise<Response>;
+  file(context: RouteContext): Promise<Response>;
+  raw(context: RouteContext): Promise<Response>;
+  saveFile(context: RouteContext): Promise<Response>;
+  createToken(context: RouteContext): Promise<Response>;
+  revokeToken(context: RouteContext): Promise<Response>;
+  adminState(context: RouteContext): Promise<Response>;
+  adminAvailableRepos(context: RouteContext): Promise<Response>;
+  adminAddRepo(context: RouteContext): Promise<Response>;
+  adminRemoveRepo(context: RouteContext): Promise<Response>;
+  adminAddAccess(context: RouteContext): Promise<Response>;
+  adminUpdateAccess(context: RouteContext): Promise<Response>;
+  adminRemoveAccess(context: RouteContext): Promise<Response>;
+  smartHttp(request: Request, match: GitHttpMatch): Promise<Response>;
+}
+
+export function createGitRoutes(
+  config: Config,
+  ownerOf: (context: RouteContext) => AdminUser | null,
+): GitRoutes {
+  const sessions = new Sessions<AdminUser>(
+    path.join(config.dataDir, 'git-sessions.json'),
+  );
+  const states = new OAuthStates();
+  const loginLimited = rateLimiter(10, 60_000);
+  const tokenLimited = rateLimiter(10, 60_000);
+
+  const requireMutation = (context: RouteContext): void => {
+    if (!isSameOrigin(context)) {
+      throw new HttpError(403, 'Cross-origin request rejected');
+    }
+  };
+
+  const isGitHost = (host: string): boolean => {
+    const hostname = host.toLowerCase();
+    if (
+      config.gitOrigin &&
+      new URL(config.gitOrigin).hostname.toLowerCase() === hostname
+    ) {
+      return true;
+    }
+    return hostPatternMatches(config.gitHosts ?? [], hostname);
+  };
+
+  /** The git portal is at the subdomain root, or `/git` elsewhere. */
+  const gitHome = (context: RouteContext, search = ''): string => {
+    const host = new URL(requestOrigin(context)).hostname.toLowerCase();
+    const onGitHost =
+      isGitHost(host) ||
+      (config.gitOrigin
+        ? new URL(config.gitOrigin).hostname.toLowerCase() === host
+        : false);
+    return `${onGitHost ? '/' : '/git'}${search}`;
+  };
+
+  /** Base URL for clone links: the subdomain, or this host plus `/git`. */
+  const gitBase = (context: RouteContext): string => {
+    if (config.gitOrigin) return config.gitOrigin;
+    const origin = requestOrigin(context);
+    const host = new URL(origin).hostname.toLowerCase();
+    return isGitHost(host) || host.startsWith('git.')
+      ? origin
+      : `${origin}/git`;
+  };
+
+  const gitUser = async (context: RouteContext): Promise<GitUser | null> => {
+    const owner = ownerOf(context);
+    if (owner) {
+      return { ...owner, role: 'owner', label: 'Owner' };
+    }
+    const cookies = parseCookies(context.request.headers.get('cookie'));
+    const sessionId = cookies[GIT_SESSION_COOKIE];
+    const session = sessions.get(sessionId);
+    if (!session) return null;
+
+    if (isGitOwner(session.id)) {
+      return { ...session, role: 'owner', label: 'Owner' };
+    }
+    const data = await readGitData(config);
+    const grants = grantsForDiscord(data, session.id);
+    if (grants.length === 0) {
+      sessions.destroy(sessionId);
+      return null;
+    }
+    return {
+      ...session,
+      role: 'client',
+      label: grants.find((entry) => entry.label)?.label || 'Client',
+    };
+  };
+
+  const requireGitUser = async (context: RouteContext): Promise<GitUser> => {
+    const user = await gitUser(context);
+    if (!user) throw new HttpError(401, 'Sign in with Discord first');
+    return user;
+  };
+
+  const requireOwner = (context: RouteContext): AdminUser => {
+    const owner = ownerOf(context);
+    if (!owner) throw new HttpError(401, 'Sign in to the admin console first');
+    return owner;
+  };
+
+  const requireRepoAccess = async (
+    context: RouteContext,
+    user: GitUser,
+    minimum: GitScope = 'read',
+  ): Promise<{ data: GitData; repo: GitRepo; scope: GitScope }> => {
+    const data = await readGitData(config);
+    const repoId = (context.params.id ?? '').trim();
+    const repo = findGitRepo(data, repoId);
+    if (!repo) throw new HttpError(404, 'Repository not found');
+    const scope = effectiveGitScope(data, user.id, repo.id);
+    if (!scope) {
+      throw new HttpError(403, 'You do not have access to this repository');
+    }
+    if (minimum === 'write' && scope !== 'write') {
+      throw new HttpError(
+        403,
+        'You have read access only. Ask the owner for write access.',
+      );
+    }
+    return { data, repo, scope };
+  };
+
+  const cloneUrlFor = (context: RouteContext, repo: GitRepo): string =>
+    `${gitBase(context)}/${repo.owner}/${repo.name}.git`;
+
+  return {
+    async session(context) {
+      const user = await gitUser(context);
+      const data = user ? await readGitData(config) : null;
+      const token =
+        user && data
+          ? tokenInfoFor(data, user.id)
+          : { configured: false, hint: '', createdAt: '' };
+      return noStore({
+        authenticated: Boolean(user),
+        user,
+        configured: {
+          discord: Boolean(discordConfig(requestOrigin(context))),
+          github: githubConfigured(),
+        },
+        gitOrigin: gitBase(context),
+        token,
+      });
+    },
+
+    async login(context) {
+      if (loginLimited(context)) {
+        throw new HttpError(
+          429,
+          'Too many sign-in attempts, try again shortly',
+        );
+      }
+      const origin = requestOrigin(context);
+      const discord = discordConfig(origin, '/api/git/callback');
+      if (!discord) {
+        throw new HttpError(
+          503,
+          'DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET are not configured',
+        );
+      }
+      const state = states.create();
+      return redirect(discordAuthorizeUrl(discord, state, 'none'), [
+        buildCookie(GIT_STATE_COOKIE, state, {
+          maxAgeSeconds: 600,
+          secure: isSecureRequest(context),
+        }),
+      ]);
+    },
+
+    async callback(context) {
+      const origin = requestOrigin(context);
+      const discord = discordConfig(origin, '/api/git/callback');
+      if (!discord) throw new HttpError(503, 'Discord login is not configured');
+
+      const params = context.url.searchParams;
+      const cookies = parseCookies(context.request.headers.get('cookie'));
+      const state = params.get('state');
+      if (
+        !state ||
+        cookies[GIT_STATE_COOKIE] !== state ||
+        !states.consume(state)
+      ) {
+        throw new HttpError(400, 'This sign-in link is invalid or expired');
+      }
+      if (params.get('error')) {
+        return redirect(gitHome(context, '?error=denied'), [
+          clearCookie(context, GIT_STATE_COOKIE),
+        ]);
+      }
+      const code = params.get('code');
+      if (!code) throw new HttpError(400, 'Discord returned no code');
+
+      const token = await exchangeDiscordCode(discord, code);
+      if (!token) throw new HttpError(502, 'Discord sign-in failed');
+      const user = await fetchDiscordUser(token);
+      if (!user) throw new HttpError(502, 'Could not read the Discord profile');
+
+      const data = await readGitData(config);
+      const allowed =
+        isGitOwner(user.id) || grantsForDiscord(data, user.id).length > 0;
+      if (!allowed) {
+        console.warn(
+          `git login rejected for Discord id ${user.id} (no commission access)`,
+        );
+        return redirect(gitHome(context, '?error=not-allowed'), [
+          clearCookie(context, GIT_STATE_COOKIE),
+        ]);
+      }
+
+      const session = sessions.create({
+        id: user.id,
+        username: user.username,
+        avatar: user.avatar,
+      });
+      return redirect(gitHome(context), [
+        buildCookie(GIT_SESSION_COOKIE, session, {
+          maxAgeSeconds: SESSION_SECONDS,
+          secure: isSecureRequest(context),
+        }),
+        clearCookie(context, GIT_STATE_COOKIE),
+      ]);
+    },
+
+    async logout(context) {
+      requireMutation(context);
+      const cookies = parseCookies(context.request.headers.get('cookie'));
+      sessions.destroy(cookies[GIT_SESSION_COOKIE]);
+      const response = noStore({ ok: true });
+      response.headers.append(
+        'set-cookie',
+        clearCookie(context, GIT_SESSION_COOKIE),
+      );
+      return response;
+    },
+
+    async repos(context) {
+      const user = await requireGitUser(context);
+      const data = await readGitData(config);
+      const entries =
+        user.role === 'owner'
+          ? data.repos.map((repo) => ({ repo, scope: 'write' as GitScope }))
+          : data.access
+              .filter((entry) => entry.discordId === user.id)
+              .map((entry) => {
+                const repo = findGitRepo(data, entry.repoId);
+                return repo ? { repo, scope: entry.scope } : null;
+              })
+              .filter((entry): entry is { repo: GitRepo; scope: GitScope } =>
+                Boolean(entry),
+              );
+      return noStore({
+        repos: entries.map(({ repo, scope }) => ({
+          ...repo,
+          scope,
+          cloneUrl: cloneUrlFor(context, repo),
+        })),
+      });
+    },
+
+    async tree(context) {
+      const user = await requireGitUser(context);
+      const { repo } = await requireRepoAccess(context, user);
+      const path = normalizeRepoPath(context.url.searchParams.get('path'));
+      const ref = normalizeRef(
+        context.url.searchParams.get('ref'),
+        repo.defaultBranch,
+      );
+      const entries = await listTree(repo.owner, repo.name, path, ref);
+      return noStore({ repoId: repo.id, path, ref, entries });
+    },
+
+    async file(context) {
+      const user = await requireGitUser(context);
+      const { repo } = await requireRepoAccess(context, user);
+      const path = normalizeRepoPath(context.url.searchParams.get('path'));
+      if (!path) throw new HttpError(400, 'path is required');
+      const ref = normalizeRef(
+        context.url.searchParams.get('ref'),
+        repo.defaultBranch,
+      );
+      const file = await readFile(repo.owner, repo.name, path, ref);
+      return noStore({ repoId: repo.id, ref, ...file });
+    },
+
+    async raw(context) {
+      const user = await requireGitUser(context);
+      const { repo } = await requireRepoAccess(context, user);
+      const path = normalizeRepoPath(context.url.searchParams.get('path'));
+      if (!path) throw new HttpError(400, 'path is required');
+      const ref = normalizeRef(
+        context.url.searchParams.get('ref'),
+        repo.defaultBranch,
+      );
+      return readRawFile(repo.owner, repo.name, path, ref);
+    },
+
+    async saveFile(context) {
+      const user = await requireGitUser(context);
+      requireMutation(context);
+      const { repo, scope } = await requireRepoAccess(context, user, 'write');
+      if (scope !== 'write') {
+        throw new HttpError(403, 'You have read access only');
+      }
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const filePath = normalizeRepoPath(body.path);
+      if (!filePath) throw new HttpError(400, 'path is required');
+      if (typeof body.content !== 'string') {
+        throw new HttpError(400, 'content must be a string');
+      }
+      if (Buffer.byteLength(body.content, 'utf8') > 1_000_000) {
+        throw new HttpError(
+          413,
+          'GitHub only allows files up to 1 MB through the web editor. Use git for larger files.',
+        );
+      }
+      const message =
+        typeof body.message === 'string' && body.message.trim()
+          ? body.message.trim().slice(0, 200)
+          : `Update ${filePath}`;
+      const sha =
+        typeof body.sha === 'string' && body.sha.trim()
+          ? body.sha.trim()
+          : undefined;
+      const branch = normalizeRef(body.branch, repo.defaultBranch);
+      const result = await writeFile(repo.owner, repo.name, {
+        path: filePath,
+        content: body.content,
+        message,
+        sha,
+        branch,
+      });
+      return noStore({ ok: true, ...result });
+    },
+
+    async createToken(context) {
+      const user = await requireGitUser(context);
+      requireMutation(context);
+      if (tokenLimited(context)) {
+        throw new HttpError(429, 'Too many token requests, wait a minute');
+      }
+      const { token, info } = await saveGitToken(config, user.id);
+      return noStore({ token, hint: info.hint, username: user.id }, 201);
+    },
+
+    async revokeToken(context) {
+      const user = await requireGitUser(context);
+      requireMutation(context);
+      await revokeGitToken(config, user.id);
+      return noStore({ ok: true });
+    },
+
+    async adminState(context) {
+      requireOwner(context);
+      const data = await readGitData(config);
+      let account: { login: string; name: string; avatar: string } | null =
+        null;
+      let githubError = '';
+      if (githubConfigured()) {
+        try {
+          account = await getGithubAccount();
+        } catch (error) {
+          githubError =
+            error instanceof Error ? error.message : 'Could not reach GitHub';
+        }
+      }
+      const origin = requestOrigin(context);
+      const base = config.publicUrl ?? origin;
+      const gitUrl = config.gitOrigin ?? `${base}/git`;
+      return noStore({
+        configured: { github: githubConfigured() },
+        account,
+        error: githubError,
+        gitUrl,
+        repos: data.repos.map((repo) => ({
+          ...repo,
+          access: accessForRepo(data, repo.id),
+        })),
+      });
+    },
+
+    async adminAvailableRepos(context) {
+      requireOwner(context);
+      if (!githubConfigured()) {
+        throw new HttpError(503, 'GITHUB_TOKEN is not configured');
+      }
+      const account = await getGithubAccount();
+      const repos = await listOwnedRepos();
+      return noStore({ account, repos });
+    },
+
+    async adminAddRepo(context) {
+      requireOwner(context);
+      requireMutation(context);
+      if (!githubConfigured()) {
+        throw new HttpError(503, 'GITHUB_TOKEN is not configured');
+      }
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const account = await getGithubAccount();
+      let info: GithubRepoInfo;
+      if (body.create === true) {
+        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        const description =
+          typeof body.description === 'string'
+            ? body.description.trim().slice(0, 200)
+            : '';
+        info = await createRepo({
+          name,
+          private: body.private !== false,
+          description,
+        });
+      } else {
+        const fullName = typeof body.repo === 'string' ? body.repo.trim() : '';
+        const parts = fullName.split('/');
+        if (parts.length !== 2) {
+          throw new HttpError(400, 'Use the form owner/repo');
+        }
+        const owner = (parts[0] ?? '').trim();
+        const name = (parts[1] ?? '').trim();
+        info = await getRepo(owner, name);
+        if (info.owner.toLowerCase() !== account.login.toLowerCase()) {
+          throw new HttpError(
+            400,
+            `Only repositories in the ${account.login} account can be commission repos`,
+          );
+        }
+      }
+      const repo = await addGitRepo(config, {
+        owner: info.owner,
+        name: info.name,
+        defaultBranch: info.defaultBranch,
+        description: info.description,
+        private: info.private,
+      });
+      return noStore({ repo: { ...repo, access: [] } }, 201);
+    },
+
+    async adminRemoveRepo(context) {
+      requireOwner(context);
+      requireMutation(context);
+      await removeGitRepo(config, (context.params.id ?? '').trim());
+      return noStore({ ok: true });
+    },
+
+    async adminAddAccess(context) {
+      requireOwner(context);
+      requireMutation(context);
+      const access = await addGitAccess(
+        config,
+        (context.body ?? {}) as Record<string, unknown>,
+      );
+      return noStore({ access }, 201);
+    },
+
+    async adminUpdateAccess(context) {
+      requireOwner(context);
+      requireMutation(context);
+      const access = await updateGitAccess(
+        config,
+        (context.params.id ?? '').trim(),
+        (context.body ?? {}) as Record<string, unknown>,
+      );
+      return noStore({ access });
+    },
+
+    async adminRemoveAccess(context) {
+      requireOwner(context);
+      requireMutation(context);
+      await removeGitAccess(config, (context.params.id ?? '').trim());
+      return noStore({ ok: true });
+    },
+
+    async smartHttp(request, match) {
+      const method = request.method.toUpperCase();
+      if (match.action === 'info/refs') {
+        if (method !== 'GET' && method !== 'HEAD') {
+          return plain('Method not allowed', 405, { allow: 'GET, HEAD' });
+        }
+      } else if (method !== 'POST') {
+        return plain('Method not allowed', 405, { allow: 'POST' });
+      }
+
+      const auth = request.headers.get('authorization') ?? '';
+      const basic = /^Basic\s+(.+)$/i.exec(auth);
+      if (!basic) {
+        return plain('Authentication required', 401, {
+          'www-authenticate': 'Basic realm="Nyxen Git", charset="UTF-8"',
+        });
+      }
+      let password = '';
+      try {
+        const decoded = Buffer.from(basic[1] ?? '', 'base64').toString('utf8');
+        const separator = decoded.indexOf(':');
+        if (separator >= 0) password = decoded.slice(separator + 1);
+      } catch {
+        password = '';
+      }
+      const data = await readGitData(config);
+      const discordId = discordForGitToken(data, password);
+      if (!discordId) {
+        return plain('Invalid git access token', 401, {
+          'www-authenticate': 'Basic realm="Nyxen Git", charset="UTF-8"',
+        });
+      }
+
+      const repo = findGitRepoByName(data, match.owner, match.name);
+      if (!repo) return plain('Repository not found', 404);
+      const scope = effectiveGitScope(data, discordId, repo.id);
+      if (!scope) {
+        return plain('You do not have access to this repository', 403);
+      }
+
+      let needed: GitScope = 'read';
+      if (match.action === 'git-receive-pack') {
+        needed = 'write';
+      } else if (match.action === 'info/refs') {
+        const service = new URLSearchParams(match.search).get('service');
+        if (service === 'git-receive-pack') {
+          needed = 'write';
+        } else if (service !== 'git-upload-pack') {
+          return plain('Unsupported git service', 403);
+        }
+      }
+      if (needed === 'write' && scope !== 'write') {
+        return plain(
+          'Write access is required to push to this repository',
+          403,
+        );
+      }
+
+      try {
+        return await proxyGithubGit(
+          config,
+          repo.owner,
+          repo.name,
+          match.action,
+          match.search,
+          request,
+        );
+      } catch (error) {
+        if (error instanceof HttpError) {
+          return plain(error.message, error.status);
+        }
+        return plain('Could not reach GitHub git', 502);
+      }
+    },
+  };
+}
