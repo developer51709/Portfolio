@@ -3,8 +3,9 @@
  * uploads, command results and a small queue endpoint used by `nyx update`.
  *
  * Hosts authenticate with a per-host bearer token minted by `setup`. The poll
- * response has two shapes: JSON for tools and the admin console, and a
- * line-based shell format for the bash CLI, so the client needs no JSON parser.
+ * response is a line-based shell format for the bash CLI by default, so older
+ * installed agents work without an extra header. JSON is available when the
+ * request asks for it with `Accept: application/json` or `X-Nyx-Format: json`.
  */
 import nyxScriptRaw from '../../cli/nyx.sh';
 import installScriptRaw from '../../cli/install.sh';
@@ -36,8 +37,13 @@ const shQuote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
 const b64 = (value: string): string =>
   Buffer.from(value, 'utf8').toString('base64');
 
-const wantsText = (context: RouteContext): boolean =>
-  context.request.headers.get('x-nyx-format') === 'text';
+const wantsText = (context: RouteContext): boolean => {
+  const format = context.request.headers.get('x-nyx-format')?.toLowerCase();
+  if (format === 'text') return true;
+  if (format === 'json') return false;
+  const accept = context.request.headers.get('accept')?.toLowerCase() ?? '';
+  return !accept.includes('application/json');
+};
 
 const plainResponse = (body: string, status = 200): Response =>
   new Response(body, {
