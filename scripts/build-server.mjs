@@ -27,6 +27,8 @@ const options = {
   target: 'node20',
   sourcemap: false,
   logLevel: 'info',
+  // The nyx CLI bash scripts are bundled as strings and served from /cli.
+  loader: { '.sh': 'text' },
   // The MongoDB driver is CommonJS and requires Node built-ins behind the
   // scenes; give the bundle a real require so those calls work in ESM output.
   banner: {

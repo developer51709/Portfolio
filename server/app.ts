@@ -15,7 +15,11 @@ import { Router } from './http/router.ts';
 import { createAdminRoutes } from './routes/admin.ts';
 import { createCards } from './routes/cards.ts';
 import { createEmailRoutes } from './routes/email.ts';
+import { createCliRoutes } from './routes/cli.ts';
+import { createCommissionAdminRoutes } from './routes/commissions.ts';
 import { createGitRoutes, type GitHttpMatch } from './routes/git.ts';
+import { createMcpAdminRoutes } from './routes/mcp.ts';
+import { createMcpHandler, mcpInfoPage } from './mcp.ts';
 import { GIT_OWNER_PATTERN, GIT_REPO_PATTERN } from './git.ts';
 import { createReadme } from './routes/readme.ts';
 import createInvoice from './routes/create-invoice.ts';
@@ -187,6 +191,16 @@ export function createApp(config: Config): App {
   api.get('/api/git/repos/:id/tree', git.tree, { ttlSeconds: 0 });
   api.get('/api/git/repos/:id/file', git.file, { ttlSeconds: 0 });
   api.get('/api/git/repos/:id/raw', git.raw, { ttlSeconds: 0 });
+  api.get('/api/git/repos/:id/releases', git.releases, { ttlSeconds: 0 });
+  api.get('/api/git/repos/:id/readme', git.readme, { ttlSeconds: 0 });
+  api.get('/api/git/repos/:id/hosting', git.hosting, { ttlSeconds: 0 });
+  api.post('/api/git/repos/:id/domain', git.setupDomain, { ttlSeconds: 0 });
+  api.delete('/api/git/repos/:id/domain/:domainId', git.removeDomain, {
+    ttlSeconds: 0,
+  });
+  api.post('/api/git/repos/:id/commands', git.queueHostCommand, {
+    ttlSeconds: 0,
+  });
   api.put('/api/git/repos/:id/file', git.saveFile, { ttlSeconds: 0 });
   api.post('/api/git/repos/:id/create', git.createEntry, { ttlSeconds: 0 });
   api.post('/api/git/repos/:id/rename', git.renameEntry, { ttlSeconds: 0 });
@@ -209,6 +223,65 @@ export function createApp(config: Config): App {
   api.delete('/api/admin/git/access/:id', git.adminRemoveAccess, {
     ttlSeconds: 0,
   });
+  // The nyx CLI: commission key setup, host polling, log uploads and results.
+  const cli = createCliRoutes(config);
+  api.post('/api/cli/setup', cli.setup, { ttlSeconds: 0 });
+  api.get('/api/cli/state', cli.state, { ttlSeconds: 0 });
+  api.post('/api/cli/result', cli.result, { ttlSeconds: 0 });
+  api.post('/api/cli/logs', cli.logs, { ttlSeconds: 0 });
+  api.post('/api/cli/queue', cli.queue, { ttlSeconds: 0 });
+  // Commission hosting admin: runtime settings, env vars, keys, domains,
+  // hosts, logs and remote commands.
+  const commissionsAdmin = createCommissionAdminRoutes(config, (context) =>
+    admin.ownerOf(context),
+  );
+  api.get('/api/admin/commissions', commissionsAdmin.state, {
+    ttlSeconds: 0,
+  });
+  api.put('/api/admin/commissions/:repoId', commissionsAdmin.updateConfig, {
+    ttlSeconds: 0,
+  });
+  api.post('/api/admin/commissions/:repoId/env', commissionsAdmin.addEnv, {
+    ttlSeconds: 0,
+  });
+  api.delete(
+    '/api/admin/commissions/:repoId/env/:envId',
+    commissionsAdmin.removeEnv,
+    { ttlSeconds: 0 },
+  );
+  api.post('/api/admin/commissions/:repoId/key', commissionsAdmin.rotateKey, {
+    ttlSeconds: 0,
+  });
+  api.delete('/api/admin/commissions/:repoId/key', commissionsAdmin.revokeKey, {
+    ttlSeconds: 0,
+  });
+  api.post(
+    '/api/admin/commissions/:repoId/domain',
+    commissionsAdmin.setupDomain,
+    { ttlSeconds: 0 },
+  );
+  api.delete(
+    '/api/admin/commissions/:repoId/domain/:domainId',
+    commissionsAdmin.removeDomain,
+    { ttlSeconds: 0 },
+  );
+  api.post(
+    '/api/admin/commissions/:repoId/commands',
+    commissionsAdmin.queueCommand,
+    { ttlSeconds: 0 },
+  );
+  api.get(
+    '/api/admin/commissions/:repoId/hosts/:hostId/logs',
+    commissionsAdmin.hostLogs,
+    { ttlSeconds: 0 },
+  );
+  // MCP server token management.
+  const mcpAdmin = createMcpAdminRoutes(config, (context) =>
+    admin.ownerOf(context),
+  );
+  api.get('/api/admin/mcp', mcpAdmin.state, { ttlSeconds: 0 });
+  api.post('/api/admin/mcp/token', mcpAdmin.rotate, { ttlSeconds: 0 });
+  api.delete('/api/admin/mcp/token', mcpAdmin.revoke, { ttlSeconds: 0 });
   api.get('/api/admin/session', admin.session, { ttlSeconds: 0 });
   api.get('/api/admin/login', admin.login, { ttlSeconds: 0 });
   api.get('/api/admin/callback', admin.callback, { ttlSeconds: 0 });
@@ -369,6 +442,25 @@ export function createApp(config: Config): App {
     });
   };
 
+  const isMcpHost = (hostname: string): boolean => {
+    const host = hostname.toLowerCase();
+    if (host.startsWith('mcp.')) return true;
+    if (
+      config.mcpOrigin &&
+      new URL(config.mcpOrigin).hostname.toLowerCase() === host
+    ) {
+      return true;
+    }
+    return (config.mcpHosts ?? []).some((pattern) => {
+      const escaped = pattern
+        .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/\*/g, '[^.]+');
+      return new RegExp(`^${escaped}$`, 'i').test(host);
+    });
+  };
+
+  const mcpHandler = createMcpHandler(config);
+
   /** `/<owner>/<repo>.git/...` on a git host, or `/git/...` elsewhere. */
   const gitHttpMatch = (
     pathname: string,
@@ -508,9 +600,10 @@ export function createApp(config: Config): App {
             headers: {
               'access-control-allow-methods':
                 'GET, HEAD, OPTIONS, POST, PUT, DELETE',
-              // Authorization carries the extension's Twitch token.
+              // Authorization carries the extension's Twitch token and the
+              // MCP bearer token; MCP clients may also send session headers.
               'access-control-allow-headers':
-                'Accept, Content-Type, Authorization',
+                'Accept, Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version',
               'access-control-max-age': '86400',
             },
           }),
@@ -587,6 +680,46 @@ export function createApp(config: Config): App {
           shell.headers.set('x-robots-tag', 'noindex, nofollow');
           return withCors(request, shell);
         }
+      }
+
+      // The MCP server: Streamable HTTP JSON-RPC at /mcp on any host, and at
+      // the root of the mcp subdomain. A browser on the root sees a short page.
+      if (
+        url.pathname === '/mcp' ||
+        (isMcpHost(url.hostname) &&
+          (url.pathname === '/' || url.pathname === ''))
+      ) {
+        const mcpRoot =
+          isMcpHost(url.hostname) &&
+          (url.pathname === '/' || url.pathname === '');
+        if (mcpRoot && (method === 'GET' || method === 'HEAD')) {
+          return withCors(
+            request,
+            new Response(method === 'HEAD' ? null : mcpInfoPage(config), {
+              headers: {
+                'content-type': 'text/html; charset=utf-8',
+                'cache-control': 'no-store',
+                'x-robots-tag': 'noindex, nofollow',
+              },
+            }),
+          );
+        }
+        return mcpHandler(request);
+      }
+
+      // The nyx CLI scripts: installed with curl, fetched from the site root.
+      if (
+        (method === 'GET' || method === 'HEAD') &&
+        (url.pathname === '/cli/nyx' || url.pathname === '/cli/install')
+      ) {
+        const handler = url.pathname === '/cli/nyx' ? cli.nyx : cli.install;
+        const scriptContext: RouteContext = {
+          request,
+          url,
+          params: {},
+          body: undefined,
+        };
+        return withCors(request, await handler(scriptContext));
       }
 
       // The commission git portal lives at the root of the git subdomain.

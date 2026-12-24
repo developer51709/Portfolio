@@ -122,3 +122,103 @@ export interface GitAvailableReposResponse {
   };
   repos: GitAvailableRepo[];
 }
+
+export interface GitRelease {
+  id: string;
+  tag: string;
+  name: string;
+  body: string;
+  draft: boolean;
+  prerelease: boolean;
+  publishedAt: string;
+  htmlUrl: string;
+  author: string;
+}
+
+export interface GitReleasesResponse {
+  repoId: string;
+  releases: GitRelease[];
+}
+
+export interface GitReadmeResponse {
+  repoId: string;
+  path: string;
+  content: string;
+}
+
+export interface CommissionEnvView {
+  id: string;
+  key: string;
+  secret: boolean;
+  updatedAt: string;
+  /** Present for the owner and in admin views only. */
+  value?: string;
+}
+
+export interface CommissionDomainView {
+  id: string;
+  domain: string;
+  subdomain: string;
+  hostname: string;
+  status: 'pending-ns' | 'active';
+  nameservers: string[];
+  createdAt: string;
+  error: string;
+}
+
+export interface CommissionHostView {
+  id: string;
+  repoId: string;
+  name: string;
+  hostname: string;
+  platform: string;
+  online: boolean;
+  port: number;
+  appStatus: string;
+  tunnelStatus: string;
+  version: string;
+  createdAt: string;
+  lastSeen: string;
+}
+
+export interface CommissionCommandView {
+  id: string;
+  repoId: string;
+  hostId: string;
+  type: string;
+  args: string[];
+  summary: string;
+  status: 'pending' | 'sent' | 'done' | 'failed';
+  output: string;
+  createdAt: string;
+  sentAt: string;
+  completedAt: string;
+}
+
+export interface GitHostingResponse {
+  repoId: string;
+  scope: GitScope;
+  canManage: boolean;
+  owner: boolean;
+  cloudflare: { configured: boolean };
+  runtime: {
+    runCommand: string;
+    installCommand: string;
+    port: number;
+    autoStart: boolean;
+  };
+  env: CommissionEnvView[];
+  key: GitTokenInfo;
+  tunnel: { configured: boolean; hostnames: string[] };
+  domains: CommissionDomainView[];
+  hosts: CommissionHostView[];
+  commands: CommissionCommandView[];
+  cli: { install: string; nyx: string };
+}
+
+export interface GitDomainSetupResponse {
+  pending: boolean;
+  domain: CommissionDomainView;
+  nameservers: string[];
+  message: string;
+}

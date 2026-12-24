@@ -13,6 +13,7 @@ import {
   FaChartLine,
   FaChevronLeft,
   FaChevronRight,
+  FaCloud,
   FaCodeBranch,
   FaDiscord,
   FaEnvelope,
@@ -20,6 +21,7 @@ import {
   FaGithub,
   FaGlobe,
   FaPalette,
+  FaPlug,
   FaSearch,
   FaShareAlt,
   FaSignOutAlt,
@@ -43,6 +45,8 @@ import SocialsPage from './socials';
 import InvoicesPage from './invoices';
 import EmailAdminPage from './email';
 import GitAdminPage from './git';
+import CommissionsAdminPage from './commissions';
+import McpAdminPage from './mcp';
 import ReviewsAdminPage from './reviews';
 import TwitchPage from './twitch';
 import PanelPage from './panel';
@@ -174,6 +178,24 @@ const PAGES: PageDefinition[] = [
       'Commission repos from your GitHub account and the clients allowed to use them.',
     icon: <FaCodeBranch className="w-4 h-4" />,
     component: GitAdminPage,
+  },
+  {
+    id: 'commissions',
+    group: 'Commissions',
+    label: 'Commissions',
+    blurb:
+      'Runtime settings, environment variables, setup keys, custom domains and hosts.',
+    icon: <FaCloud className="w-4 h-4" />,
+    component: CommissionsAdminPage,
+  },
+  {
+    id: 'mcp',
+    group: 'Commissions',
+    label: 'MCP server',
+    blurb:
+      'The bearer token and endpoint for connecting AI agents through MCP.',
+    icon: <FaPlug className="w-4 h-4" />,
+    component: McpAdminPage,
   },
 ];
 

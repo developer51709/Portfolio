@@ -8,6 +8,23 @@
  * with the owner's GitHub token.
  */
 import type { Config } from '../config.ts';
+import { cloudflareConfigured } from '../cloudflare.ts';
+import {
+  commissionConfigFor,
+  hostView,
+  keyInfo,
+  queueCommand,
+  readCommissionData,
+  repoForCommissionKey,
+  type CommandType,
+} from '../commissions.ts';
+import {
+  domainView,
+  refreshDomains,
+  removeDomain,
+  setupDomain,
+  tunnelView,
+} from '../hosting.ts';
 import {
   buildCookie,
   discordAuthorizeUrl,
@@ -54,6 +71,7 @@ import {
   getRepo,
   githubConfigured,
   listOwnedRepos,
+  listReleases,
   listTree,
   normalizeRef,
   normalizeRepoPath,
@@ -128,6 +146,12 @@ export interface GitRoutes {
   tree(context: RouteContext): Promise<Response>;
   file(context: RouteContext): Promise<Response>;
   raw(context: RouteContext): Promise<Response>;
+  releases(context: RouteContext): Promise<Response>;
+  readme(context: RouteContext): Promise<Response>;
+  hosting(context: RouteContext): Promise<Response>;
+  setupDomain(context: RouteContext): Promise<Response>;
+  removeDomain(context: RouteContext): Promise<Response>;
+  queueHostCommand(context: RouteContext): Promise<Response>;
   saveFile(context: RouteContext): Promise<Response>;
   createEntry(context: RouteContext): Promise<Response>;
   renameEntry(context: RouteContext): Promise<Response>;
@@ -439,6 +463,184 @@ export function createGitRoutes(
         repo.defaultBranch,
       );
       return readRawFile(repo.owner, repo.name, path, ref);
+    },
+
+    async releases(context) {
+      const user = await gitUser(context);
+      const { repo } = await requireRepoAccess(context, user);
+      const releases = await listReleases(repo.owner, repo.name);
+      return noStore({ repoId: repo.id, releases });
+    },
+
+    async readme(context) {
+      const user = await gitUser(context);
+      const { repo } = await requireRepoAccess(context, user);
+      try {
+        const entries = await listTree(
+          repo.owner,
+          repo.name,
+          '',
+          repo.defaultBranch,
+        );
+        const entry = entries.find(
+          (item) =>
+            item.type === 'file' &&
+            /^readme(?:\.(?:md|markdown|mdown|mkd|mdwn|mdx|txt))?$/i.test(
+              item.name,
+            ),
+        );
+        if (!entry) return noStore({ repoId: repo.id, path: '', content: '' });
+        const file = await readFile(
+          repo.owner,
+          repo.name,
+          entry.path,
+          repo.defaultBranch,
+        );
+        return noStore({
+          repoId: repo.id,
+          path: file.path,
+          content: file.content ?? '',
+        });
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 404) {
+          return noStore({ repoId: repo.id, path: '', content: '' });
+        }
+        throw error;
+      }
+    },
+
+    async hosting(context) {
+      const user = await gitUser(context);
+      if (!user) throw new HttpError(401, 'Sign in with Discord first');
+      const { repo, scope } = await requireRepoAccess(context, user, 'read');
+      if (cloudflareConfigured()) {
+        try {
+          await refreshDomains(config, repo.id);
+        } catch {
+          // Listing the repo still works when Cloudflare is slow.
+        }
+      }
+      const cfg = await commissionConfigFor(config, repo.id);
+      const data = await readCommissionData(config);
+      const owner = user.role === 'owner';
+      const base = config.publicUrl ?? requestOrigin(context);
+      return noStore({
+        repoId: repo.id,
+        scope,
+        canManage: scope === 'write',
+        owner,
+        cloudflare: { configured: cloudflareConfigured() },
+        runtime: {
+          runCommand: cfg.runCommand,
+          installCommand: cfg.installCommand,
+          port: cfg.port,
+          autoStart: cfg.autoStart,
+        },
+        env: cfg.env.map((entry) => ({
+          id: entry.id,
+          key: entry.key,
+          secret: entry.secret,
+          updatedAt: entry.updatedAt,
+          ...(owner ? { value: entry.value } : {}),
+        })),
+        key: keyInfo(cfg),
+        tunnel: tunnelView(cfg),
+        domains: cfg.domains.map(domainView),
+        hosts: data.hosts
+          .filter((host) => host.repoId === repo.id)
+          .map(hostView),
+        commands:
+          scope === 'write'
+            ? data.commands
+                .filter((command) => command.repoId === repo.id)
+                .slice(0, 12)
+            : [],
+        cli: {
+          install: `${base}/cli/install`,
+          nyx: `${base}/cli/nyx`,
+        },
+      });
+    },
+
+    async setupDomain(context) {
+      const user = await requireGitUser(context);
+      requireMutation(context);
+      const { repo } = await requireRepoAccess(context, user, 'write');
+      const result = await setupDomain(
+        config,
+        repo,
+        (context.body ?? {}) as Record<string, unknown>,
+      );
+      return noStore({
+        pending: result.pending,
+        domain: domainView(result.domain),
+        nameservers: result.nameservers,
+        message: result.message,
+      });
+    },
+
+    async removeDomain(context) {
+      const user = await requireGitUser(context);
+      requireMutation(context);
+      const { repo } = await requireRepoAccess(context, user, 'write');
+      const cfg = await removeDomain(
+        config,
+        repo.id,
+        (context.params.domainId ?? '').trim(),
+      );
+      return noStore({ ok: true, domains: cfg.domains.map(domainView) });
+    },
+
+    async queueHostCommand(context) {
+      const user = await requireGitUser(context);
+      requireMutation(context);
+      const { repo } = await requireRepoAccess(context, user, 'write');
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const type = String(body.type ?? '') as CommandType;
+      const allowed: CommandType[] = [
+        'update',
+        'restart',
+        'start',
+        'stop',
+        'run',
+      ];
+      if (!allowed.includes(type)) {
+        throw new HttpError(
+          400,
+          'type must be update, restart, start, stop or run',
+        );
+      }
+      let args: string[] = [];
+      let summary = `Client ${type}`;
+      if (type === 'run') {
+        const command =
+          typeof body.command === 'string' ? body.command.trim() : '';
+        if (!command) throw new HttpError(400, 'command is required for run');
+        args = [command];
+        summary = `Run: ${command.slice(0, 80)}`;
+      }
+      const hostId =
+        typeof body.hostId === 'string' && body.hostId.trim()
+          ? body.hostId.trim()
+          : undefined;
+      const commands = await queueCommand(config, repo.id, {
+        hostId,
+        type,
+        args,
+        summary,
+      });
+      return noStore(
+        {
+          ok: true,
+          commands: commands.map((command) => ({
+            id: command.id,
+            hostId: command.hostId,
+            type: command.type,
+            status: command.status,
+          })),
+        },
+        201,
+      );
     },
 
     async saveFile(context) {
@@ -756,7 +958,13 @@ export function createGitRoutes(
       }
 
       const discordId = basic ? discordForGitToken(data, password) : null;
-      if (!discordId) {
+      // Commission keys work as the git password too, with full repo access,
+      // so the nyx CLI can clone and update without a Discord login.
+      const commissionRepoId =
+        basic && !discordId
+          ? await repoForCommissionKey(config, password)
+          : null;
+      if (!discordId && !commissionRepoId) {
         return plain(
           basic ? 'Invalid git access token' : 'Authentication required',
           401,
@@ -764,7 +972,12 @@ export function createGitRoutes(
         );
       }
       if (!repo) return plain('Repository not found', 404);
-      const scope = effectiveGitScope(data, discordId, repo.id);
+      const scope =
+        commissionRepoId === repo.id
+          ? 'write'
+          : discordId
+            ? effectiveGitScope(data, discordId, repo.id)
+            : null;
       if (!scope) {
         return plain('You do not have access to this repository', 403);
       }

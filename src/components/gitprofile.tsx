@@ -317,8 +317,26 @@ const GitProfile = ({ config }: { config: Config }) => {
   if (invoiceId) return <InvoicePage invoiceId={invoiceId} />;
   // The mail page is its own full-window app: no portfolio nav or footer.
   if (pageRoute === 'email') return <EmailPage />;
-  // The commission git portal is also a full-window app.
-  if (pageRoute === 'git') return <GitPage />;
+  // The commission git portal is also a full-window app. On the git subdomain
+  // the whole path is the portal route (`/owner/repo/releases`); on other
+  // hosts it lives under `/git/...`.
+  const gitPortalRoute = gitHost
+    ? rawRoute
+    : rawRoute === 'git'
+      ? ''
+      : rawRoute.startsWith('git/')
+        ? rawRoute.slice('git/'.length)
+        : null;
+  if (gitPortalRoute !== null) {
+    return (
+      <GitPage
+        route={gitPortalRoute}
+        onNavigate={(next) =>
+          navigate(gitHost ? next : next ? `git/${next}` : 'git')
+        }
+      />
+    );
+  }
   // The design history fills the window and keeps the site chrome out of it.
   if (pageRoute === 'evolve') return <EvolutionPage />;
 

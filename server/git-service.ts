@@ -179,6 +179,104 @@ export async function getRepo(
   return repoInfo(payload, owner);
 }
 
+export interface GithubRelease {
+  id: string;
+  tag: string;
+  name: string;
+  body: string;
+  draft: boolean;
+  prerelease: boolean;
+  publishedAt: string;
+  htmlUrl: string;
+  author: string;
+}
+
+interface ReleasePayload {
+  id?: number;
+  tag_name?: string;
+  name?: string | null;
+  body?: string | null;
+  draft?: boolean;
+  prerelease?: boolean;
+  published_at?: string | null;
+  created_at?: string | null;
+  html_url?: string;
+  author?: { login?: string };
+}
+
+function releaseInfo(payload: ReleasePayload): GithubRelease {
+  return {
+    id: String(payload.id ?? payload.tag_name ?? ''),
+    tag: payload.tag_name ?? '',
+    name: payload.name ?? payload.tag_name ?? '',
+    body: payload.body ?? '',
+    draft: Boolean(payload.draft),
+    prerelease: Boolean(payload.prerelease),
+    publishedAt: payload.published_at ?? payload.created_at ?? '',
+    htmlUrl: payload.html_url ?? '',
+    author: payload.author?.login ?? '',
+  };
+}
+
+export async function listReleases(
+  owner: string,
+  name: string,
+): Promise<GithubRelease[]> {
+  const payload = await githubJson<ReleasePayload[]>(
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/releases?per_page=30`,
+    {},
+    `${owner}/${name} releases`,
+  );
+  return Array.isArray(payload) ? payload.map(releaseInfo) : [];
+}
+
+export async function createRelease(
+  owner: string,
+  name: string,
+  input: {
+    tag: string;
+    title?: string;
+    body?: string;
+    draft?: boolean;
+    prerelease?: boolean;
+    target?: string;
+  },
+): Promise<GithubRelease> {
+  const tag = input.tag.trim();
+  if (!tag || tag.length > 100) {
+    throw new HttpError(400, 'tag is required (at most 100 characters)');
+  }
+  const payload = await githubJson<ReleasePayload>(
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/releases`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        tag_name: tag,
+        name: (input.title ?? tag).slice(0, 120),
+        body: (input.body ?? '').slice(0, 20_000),
+        draft: Boolean(input.draft),
+        prerelease: Boolean(input.prerelease),
+        ...(input.target ? { target_commitish: input.target } : {}),
+      }),
+    },
+    `${owner}/${name} release`,
+  );
+  return releaseInfo(payload);
+}
+
+export async function deleteGithubRepo(
+  owner: string,
+  name: string,
+): Promise<void> {
+  const response = await githubFetch(
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`,
+    { method: 'DELETE' },
+  );
+  if (!response.ok && response.status !== 404) {
+    throw new HttpError(502, githubReason(response.status, `${owner}/${name}`));
+  }
+}
+
 export async function createRepo(input: {
   name: string;
   private: boolean;

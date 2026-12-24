@@ -46,6 +46,10 @@ export interface Config {
   gitHosts: string[];
   /** Largest git push or fetch body relayed to GitHub, in bytes. */
   maxGitBodyBytes: number;
+  /** Public base of the MCP server, e.g. https://mcp.nyxen.dev. */
+  mcpOrigin: string | null;
+  /** Hostnames that serve the MCP server; `*` matches one label. */
+  mcpHosts: string[];
   /** Public base of the site, e.g. https://nyxen.dev. */
   publicUrl: string | null;
 }
@@ -113,6 +117,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!gitHosts.length && gitOrigin) {
     gitHosts.push(hostnameOf(gitOrigin));
   }
+  const mcpInput = env.MCP_ORIGIN?.trim() ?? '';
+  const mcpOrigin = mcpInput
+    ? mcpInput.startsWith('http')
+      ? mcpInput.replace(/\/+$/, '')
+      : `https://${mcpInput.replace(/\/+$/, '')}`
+    : null;
+  const mcpHosts = list(env.MCP_HOSTS).map(hostnameOf);
+  if (!mcpHosts.length && mcpOrigin) {
+    mcpHosts.push(hostnameOf(mcpOrigin));
+  }
   const publicInput = env.PUBLIC_URL?.trim() ?? '';
   const publicUrl = publicInput
     ? publicInput.startsWith('http')
@@ -143,6 +157,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     gitOrigin,
     gitHosts,
     maxGitBodyBytes: number(env.GIT_MAX_BODY_BYTES, 50_000_000),
+    mcpOrigin,
+    mcpHosts,
     publicUrl,
   };
 }
