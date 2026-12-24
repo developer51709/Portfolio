@@ -105,7 +105,7 @@ EOF
 
 api() {
   method="$1"; path="$2"; shift 2
-  curl -fsS -m 25 -X "$method" -H "Authorization: Bearer $NYX_TOKEN" "$@" "$NYX_SERVER$path"
+  curl -fsS -m 25 -X "$method" -H "Authorization: Bearer $NYX_TOKEN" -H 'X-Nyx-Format: text' "$@" "$NYX_SERVER$path"
 }
 
 app_running() { [ -f "$NYX_APP_PID" ] && kill -0 "$(cat "$NYX_APP_PID" 2>/dev/null)" 2>/dev/null; }
