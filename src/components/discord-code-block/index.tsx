@@ -23,9 +23,12 @@ type TokenKind =
   | 'function'
   | 'property'
   | 'tag'
-  | 'operator';
+  | 'operator'
+  | 'type'
+  | 'selector'
+  | 'punctuation';
 
-type Language = {
+export type Language = {
   id: string;
   label: string;
   keywords?: string[];
@@ -35,6 +38,15 @@ type Language = {
   strings?: boolean;
   properties?: boolean;
   functions?: boolean;
+  types?: string[];
+  classTypes?: boolean;
+  members?: boolean;
+  decorators?: boolean;
+  tripleStrings?: boolean;
+  atRules?: boolean;
+  selectors?: boolean;
+  hexColors?: boolean;
+  operators?: boolean;
   html?: boolean;
   diff?: boolean;
 };
@@ -257,6 +269,9 @@ const JavaScript: Language = {
   comment: '//[^\\n]*|/\\*[\\s\\S]*?\\*/',
   strings: true,
   functions: true,
+  members: true,
+  classTypes: true,
+  operators: true,
 };
 register(JavaScript, ['js', 'javascript', 'jsx', 'mjs', 'cjs']);
 register(
@@ -279,6 +294,18 @@ register(
       'is',
       'module',
       'require',
+    ],
+    types: [
+      'any',
+      'boolean',
+      'bigint',
+      'number',
+      'object',
+      'string',
+      'symbol',
+      'unknown',
+      'never',
+      'undefined',
     ],
   },
   ['ts', 'typescript', 'tsx'],
@@ -313,9 +340,30 @@ const Python: Language = {
     'self',
     'cls',
   ],
+  types: [
+    'int',
+    'float',
+    'str',
+    'bool',
+    'list',
+    'dict',
+    'set',
+    'tuple',
+    'bytes',
+    'bytearray',
+    'complex',
+    'frozenset',
+    'object',
+    'range',
+  ],
   comment: '#[^\\n]*',
   strings: true,
   functions: true,
+  members: true,
+  decorators: true,
+  tripleStrings: true,
+  classTypes: true,
+  operators: true,
 };
 register(Python, ['py', 'python', 'python3']);
 
@@ -349,8 +397,10 @@ const JSONLanguage: Language = {
   id: 'json',
   label: 'JSON',
   constants: ['true', 'false', 'null'],
+  comment: '//[^\\n]*|/\\*[\\s\\S]*?\\*/',
   strings: true,
   properties: true,
+  operators: true,
 };
 register(JSONLanguage, ['json', 'jsonc', 'json5']);
 
@@ -373,6 +423,10 @@ const CSSLanguage: Language = {
   comment: '/\\*[\\s\\S]*?\\*/',
   strings: true,
   properties: true,
+  atRules: true,
+  selectors: true,
+  hexColors: true,
+  operators: true,
 };
 register(CSSLanguage, ['css', 'scss', 'sass', 'less']);
 
@@ -416,7 +470,7 @@ register(HTTP, ['http', 'https']);
 const Plain: Language = { id: 'text', label: 'Plain text' };
 register(Plain, ['txt', 'text', 'plain', 'plaintext', '']);
 
-function languageFor(raw: string): Language {
+export function languageFor(raw: string): Language {
   const name = raw
     .trim()
     .toLowerCase()

@@ -24,7 +24,7 @@ import type {
   GitTreeResponse,
 } from '../../interfaces/git';
 import { ApiError, PrimaryButton, api, message } from '../admin-page/ui';
-import { highlightCode } from '../discord-code-block/index';
+import { highlightLines } from './code-highlight';
 import SiteBackground from '../site-background';
 import {
   copyWithNotice,
@@ -1440,16 +1440,28 @@ const GitPage = () => {
                           </div>
                         ) : (
                           <pre
-                            className="git-code mt-4 max-h-[min(68dvh,640px)] overflow-auto rounded-[20px] bg-panel p-4 text-xs leading-relaxed text-base-content/85"
+                            className="git-code mt-4 max-h-[min(68dvh,640px)] overflow-auto rounded-[20px] bg-panel text-xs text-base-content/90"
                             data-language={
                               languageForPath(file.path) || 'plain text'
                             }
                           >
                             <code>
-                              {highlightCode(
+                              {highlightLines(
                                 file.content ?? '',
                                 languageForPath(file.path),
-                              )}
+                              ).map((tokens, index) => (
+                                <span key={index} className="git-code-line">
+                                  <span
+                                    className="git-code-lineno"
+                                    aria-hidden="true"
+                                  >
+                                    {index + 1}
+                                  </span>
+                                  <span className="git-code-linecontent">
+                                    {tokens.length > 0 ? tokens : '\u200b'}
+                                  </span>
+                                </span>
+                              ))}
                             </code>
                           </pre>
                         )}

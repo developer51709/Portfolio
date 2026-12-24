@@ -1158,15 +1158,94 @@ svg {
   color: inherit;
 }
 
-/* The git file viewer reuses the Discord token layout with a few stronger
-   colours for keys, attributes and operators, so CSS, HTML and JSON read
-   clearly on the panel. */
-.git-code .discord-code-property {
-  color: var(--color-warning);
+/* The git file viewer uses a VS Code-style palette grown from the site seed.
+   appearance.ts writes the --syntax-* variables for light and dark modes and
+   checks each colour for contrast against the code panel. */
+.git-code {
+  box-sizing: border-box;
+  padding: 0.75rem 0;
+  font-family:
+    ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas,
+    'Liberation Mono', monospace;
+  font-variant-ligatures: none;
+  line-height: 1.6;
+  tab-size: 4;
 }
 
-.git-code .discord-code-operator {
+.git-code code {
+  display: block;
+  min-width: max-content;
+}
+
+.git-code-line {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+}
+
+.git-code-lineno {
+  position: sticky;
+  left: 0;
+  flex: none;
+  width: 3.25rem;
+  padding: 0 0.75rem 0 0.5rem;
   color: var(--color-muted);
+  background: var(--color-panel);
+  opacity: 0.55;
+  text-align: right;
+  user-select: none;
+}
+
+.git-code-linecontent {
+  flex: none;
+  padding: 0 1.25rem 0 0.25rem;
+  white-space: pre;
+}
+
+.git-code .discord-code-comment {
+  color: var(--syntax-comment, #8aa878);
+}
+
+.git-code .discord-code-keyword {
+  color: var(--syntax-keyword, #b5c4ff);
+}
+
+.git-code .discord-code-control {
+  color: var(--syntax-control, #d6b4ff);
+}
+
+.git-code .discord-code-string {
+  color: var(--syntax-string, #f0b98d);
+}
+
+.git-code .discord-code-number {
+  color: var(--syntax-number, #b8e0a0);
+}
+
+.git-code .discord-code-constant {
+  color: var(--syntax-constant, #c7b8ff);
+}
+
+.git-code .discord-code-function,
+.git-code .discord-code-selector {
+  color: var(--syntax-function, #f2d27a);
+}
+
+.git-code .discord-code-type {
+  color: var(--syntax-type, #8fd9d0);
+}
+
+.git-code .discord-code-tag {
+  color: var(--syntax-tag, #9fc4ff);
+}
+
+.git-code .discord-code-property {
+  color: var(--syntax-property, #a8d4ff);
+}
+
+.git-code .discord-code-operator,
+.git-code .discord-code-punctuation {
+  color: var(--syntax-operator, #9aa0ad);
 }
 
 .discord-code-token.is-added {
