@@ -536,6 +536,7 @@ export function createGitRoutes(
           port: cfg.port,
           autoStart: cfg.autoStart,
         },
+        service: cfg.service,
         env: cfg.env.map((entry) => ({
           id: entry.id,
           key: entry.key,

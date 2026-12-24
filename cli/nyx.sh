@@ -9,8 +9,15 @@ NYX_SERVER="${NYX_SERVER:-__NYX_SERVER__}"
 NYX_SERVER="${NYX_SERVER%/}"
 NYX_HOME="${NYX_HOME:-$HOME/.nyx}"
 CONFIG_FILE="$NYX_HOME/config"
-VERSION="1.0.0"
+VERSION="1.1.0"
 POLL_SECONDS="${NYX_POLL_SECONDS:-4}"
+
+# Service hosting (systemd) defaults; refreshed from the server state poll.
+HOSTING_MODE="${HOSTING_MODE:-auto}"
+SETUP_SCRIPT="${SETUP_SCRIPT:-}"
+SERVICE_CLI="${SERVICE_CLI:-}"
+SERVICE_UNIT="${SERVICE_UNIT:-}"
+ENV_FILE="${ENV_FILE:-.env}"
 
 die() { printf 'nyx: %s\n' "$*" >&2; exit 1; }
 note() { printf 'nyx: %s\n' "$*"; }
@@ -37,6 +44,12 @@ Usage:
 Files live in ~/.nyx (config, agent log) and ~/nyx/<repo> (the app checkout).
 The agent polls the site every few seconds, so updates, restarts, file changes,
 environment changes and tunnel setup sent from the site happen on their own.
+
+Service hosting:
+  In auto or systemd mode, setup runs the project hosting setup script
+  (service/setup.sh) when it exists, then manages the worker through the
+  project custom CLI (<cli> service start|stop|restart|status) or systemctl.
+  Use `nyx setup <key> --no-start` to install without starting the worker.
 EOF
 }
 
@@ -57,6 +70,37 @@ load_config() {
   NYX_AGENT_PID="$NYX_HOME/agent.pid"
   NYX_STOP_FILE="$NYX_HOME/manual-stop"
   NYX_LOGLINES="$NYX_HOME/loglines"
+  HOSTING_MODE="${HOSTING_MODE:-auto}"
+  SETUP_SCRIPT="${SETUP_SCRIPT:-}"
+  SERVICE_CLI="${SERVICE_CLI:-}"
+  SERVICE_UNIT="${SERVICE_UNIT:-}"
+  ENV_FILE="${ENV_FILE:-.env}"
+}
+
+decode_service_vars() {
+  HOSTING_MODE="${HOSTING_MODE:-auto}"
+  SETUP_SCRIPT="$(b64d "${SETUP_B64:-}" 2>/dev/null || true)"
+  SERVICE_CLI="$(b64d "${SERVICE_CLI_B64:-}" 2>/dev/null || true)"
+  SERVICE_UNIT="$(b64d "${SERVICE_UNIT_B64:-}" 2>/dev/null || true)"
+  ef="$(b64d "${ENV_FILE_B64:-}" 2>/dev/null || true)"
+  ENV_FILE="${ef:-.env}"
+}
+
+# Refresh the runtime and service settings without claiming queued commands.
+fetch_remote_config() {
+  reply="$(api GET '/api/cli/state?port=0&app=unknown&tunnel=unknown&consume=0&version='"$VERSION" 2>/dev/null || true)"
+  [ -n "$reply" ] || return 1
+  while IFS= read -r line; do
+    case "$line" in
+      RUN_B64=*|INSTALL_B64=*|PORT=*|TUNNEL_B64=*|HOSTNAMES_B64=*|BRANCH=*|HOSTING_MODE=*|SETUP_B64=*|SERVICE_CLI_B64=*|SERVICE_UNIT_B64=*|ENV_FILE_B64=*)
+        eval "$line"
+        ;;
+    esac
+  done <<EOF
+$reply
+EOF
+  decode_service_vars
+  return 0
 }
 
 api() {
@@ -67,6 +111,234 @@ api() {
 app_running() { [ -f "$NYX_APP_PID" ] && kill -0 "$(cat "$NYX_APP_PID" 2>/dev/null)" 2>/dev/null; }
 tunnel_running() { [ -f "$NYX_TUNNEL_PID" ] && kill -0 "$(cat "$NYX_TUNNEL_PID" 2>/dev/null)" 2>/dev/null; }
 agent_running() { [ -f "$NYX_AGENT_PID" ] && kill -0 "$(cat "$NYX_AGENT_PID" 2>/dev/null)" 2>/dev/null; }
+
+repo_rel_path() {
+  case "$1" in
+    ''|/*|*..*|*\\*) return 1 ;;
+  esac
+  return 0
+}
+
+detect_env_file_from_cli() {
+  for dir in "$NYX_REPO_DIR/service/cli/bin" "$NYX_REPO_DIR/hosting/cli/bin"; do
+    [ -d "$dir" ] || continue
+    for file in "$dir"/*; do
+      [ -f "$file" ] || continue
+      candidate="$(sed -n 's/.*ENV_FILE="\$[A-Z0-9_]*_WORKDIR\/\([^"]*\)".*/\1/p' "$file" | head -n 1)"
+      if [ -n "$candidate" ] && repo_rel_path "$candidate"; then
+        printf '%s' "$candidate"
+        return 0
+      fi
+    done
+  done
+  return 1
+}
+
+env_file_path() {
+  ef="${ENV_FILE:-.env}"
+  if [ "$ef" = ".env" ] && is_service_mode; then
+    detected="$(detect_env_file_from_cli 2>/dev/null || true)"
+    [ -n "$detected" ] && ef="$detected"
+  fi
+  printf '%s/%s' "$NYX_REPO_DIR" "$ef"
+}
+
+hosting_setup_script() {
+  if [ -n "${SETUP_SCRIPT:-}" ] && repo_rel_path "$SETUP_SCRIPT" && [ -f "$NYX_REPO_DIR/$SETUP_SCRIPT" ]; then
+    printf '%s' "$NYX_REPO_DIR/$SETUP_SCRIPT"
+    return 0
+  fi
+  for candidate in service/setup.sh hosting/setup.sh deploy/setup.sh deployment/setup.sh scripts/hosting-setup.sh scripts/setup.sh; do
+    if [ -f "$NYX_REPO_DIR/$candidate" ]; then
+      printf '%s' "$NYX_REPO_DIR/$candidate"
+      return 0
+    fi
+  done
+  for candidate in "$NYX_REPO_DIR"/service/*/setup.sh "$NYX_REPO_DIR"/hosting/*/setup.sh; do
+    if [ -f "$candidate" ]; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# The project custom CLI (e.g. niko, nyxen) installed by the hosting setup
+# script. An empty config looks at service/cli/bin in the checkout.
+service_cli_path() {
+  cli="${SERVICE_CLI:-}"
+  if [ -z "$cli" ]; then
+    repo_name="${NYX_REPO#*/}"
+    repo_lower="$(printf '%s' "${repo_name##*/}" | tr 'A-Z' 'a-z')"
+    for dir in "$NYX_REPO_DIR/service/cli/bin" "$NYX_REPO_DIR/hosting/cli/bin"; do
+      [ -d "$dir" ] || continue
+      for file in "$dir"/*; do
+        [ -f "$file" ] || continue
+        name="${file##*/}"
+        lower="$(printf '%s' "$name" | tr 'A-Z' 'a-z')"
+        if [ "$lower" = "$repo_lower" ]; then cli="$name"; break; fi
+        [ -n "$cli" ] || cli="$name"
+      done
+      [ -n "$cli" ] && break
+    done
+  fi
+  [ -n "$cli" ] || return 1
+  case "$cli" in
+    */*)
+      candidate="$NYX_REPO_DIR/${cli#./}"
+      if [ -x "$candidate" ]; then printf '%s' "$candidate"; return 0; fi
+      return 1
+      ;;
+  esac
+  if command -v "$cli" >/dev/null 2>&1; then command -v "$cli"; return 0; fi
+  for dir in "${NYX_BIN_DIR:-$HOME/.local/bin}" "$HOME/.local/bin" "/usr/local/bin" "/usr/bin"; do
+    if [ -x "$dir/$cli" ]; then printf '%s' "$dir/$cli"; return 0; fi
+  done
+  return 1
+}
+
+service_unit_name() {
+  unit="${SERVICE_UNIT:-}"
+  if [ -z "$unit" ]; then
+    cli=""
+    cli_path="$(service_cli_path 2>/dev/null || true)"
+    [ -n "$cli_path" ] && cli="${cli_path##*/}"
+    [ -n "$cli" ] || cli="${SERVICE_CLI##*/}"
+    for candidate in "$NYX_REPO_DIR"/service/*.service "$NYX_REPO_DIR"/hosting/*.service; do
+      [ -f "$candidate" ] || continue
+      name="${candidate##*/}"
+      if [ -n "$cli" ] && [ "$name" = "$cli.service" ]; then unit="$name"; break; fi
+      [ -n "$unit" ] || unit="$name"
+    done
+    if [ -z "$unit" ] && [ -n "$cli" ]; then unit="$cli.service"; fi
+  fi
+  printf '%s' "$unit"
+}
+
+# auto uses the service design when the checkout has a hosting setup script,
+# custom CLI or unit; command forces the legacy nohup runner; systemd forces it.
+is_service_mode() {
+  case "${HOSTING_MODE:-auto}" in
+    command) return 1 ;;
+    systemd) return 0 ;;
+  esac
+  if hosting_setup_script >/dev/null 2>&1; then return 0; fi
+  [ -n "${SERVICE_CLI:-}" ] && return 0
+  [ -n "${SERVICE_UNIT:-}" ] && return 0
+  return 1
+}
+
+systemd_unit_file_name() {
+  case "$1" in
+    *.service) printf '%s' "$1" ;;
+    *) printf '%s.service' "$1" ;;
+  esac
+}
+
+systemd_scope() {
+  unit_file="$(systemd_unit_file_name "$1")"
+  if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$unit_file" ]; then
+    printf 'user'; return 0
+  fi
+  if [ -f "/etc/systemd/system/$unit_file" ] || [ -f "/lib/systemd/system/$unit_file" ] || [ -f "/usr/lib/systemd/system/$unit_file" ]; then
+    printf 'system'; return 0
+  fi
+  if [ "$(id -u)" -eq 0 ] || command -v sudo >/dev/null 2>&1; then printf 'system'; else printf 'user'; fi
+}
+
+systemd_run() {
+  scope="$1"; shift
+  if [ "$scope" = "user" ]; then systemctl --user "$@"; return $?; fi
+  if [ "$(id -u)" -eq 0 ]; then systemctl "$@"; return $?; fi
+  systemctl "$@" 2>/dev/null && return 0
+  if command -v sudo >/dev/null 2>&1; then sudo -n systemctl "$@"; return $?; fi
+  return 1
+}
+
+service_active() {
+  if cli="$(service_cli_path 2>/dev/null)"; then
+    "$cli" service status >/dev/null 2>&1
+    return $?
+  fi
+  unit="$(service_unit_name)"
+  [ -n "$unit" ] || return 1
+  command -v systemctl >/dev/null 2>&1 || return 1
+  scope="$(systemd_scope "$unit")"
+  systemd_run "$scope" is-active --quiet "$unit" >/dev/null 2>&1
+}
+
+# Run start, stop or restart through the custom CLI, or systemctl with the unit.
+service_do() {
+  action="$1"
+  if cli="$(service_cli_path 2>/dev/null)"; then
+    "$cli" service "$action"
+    return $?
+  fi
+  unit="$(service_unit_name)"
+  [ -n "$unit" ] || { note "no service CLI or systemd unit is configured"; return 1; }
+  command -v systemctl >/dev/null 2>&1 || { note "systemctl is not installed"; return 1; }
+  scope="$(systemd_scope "$unit")"
+  systemd_run "$scope" "$action" "$unit"
+}
+
+service_log_lines() {
+  n="${1:-80}"
+  unit="$(service_unit_name)"
+  [ -n "$unit" ] || return 1
+  command -v journalctl >/dev/null 2>&1 || return 1
+  scope="$(systemd_scope "$unit")"
+  if [ "$scope" = "user" ]; then
+    journalctl --user -u "$unit" -n "$n" --no-pager 2>/dev/null || return 1
+  else
+    journalctl -u "$unit" -n "$n" --no-pager 2>/dev/null || sudo -n journalctl -u "$unit" -n "$n" --no-pager 2>/dev/null || return 1
+  fi
+}
+
+worker_running() {
+  if is_service_mode; then service_active; else app_running; fi
+}
+
+# Run the project's hosting setup script when it has one. Scripts that support
+# --no-start get it, so nyx starts the service after env and config are ready.
+run_hosting_setup_script() {
+  script="$(hosting_setup_script 2>/dev/null || true)"
+  [ -n "$script" ] && [ -f "$script" ] || return 0
+  setup_arg=""
+  if grep -q -- '--no-start' "$script" 2>/dev/null; then setup_arg="--no-start"; fi
+  note "running hosting setup script: ${script#$NYX_REPO_DIR/}"
+  # shellcheck disable=SC2086
+  out="$(cd "$NYX_REPO_DIR" && bash "$script" $setup_arg 2>&1)"
+  status=$?
+  [ -n "$out" ] && printf '%s\n' "$out"
+  if [ "$status" -ne 0 ]; then
+    note "hosting setup script failed (exit $status)"
+  else
+    note "hosting setup script finished"
+  fi
+  return $status
+}
+
+start_worker() {
+  if is_service_mode; then service_do start; return $?; fi
+  start_app
+}
+
+stop_worker() {
+  if is_service_mode; then service_do stop; return $?; fi
+  stop_app
+}
+
+restart_worker() {
+  if is_service_mode; then
+    service_do restart && return 0
+    service_do stop || true
+    sleep 1
+    service_do start
+    return $?
+  fi
+  stop_app
+  start_app
+}
 
 stop_pidfile() {
   pidfile="$1"
@@ -160,12 +432,13 @@ ensure_tunnel() {
 }
 
 write_env_file() {
-  env_file="$NYX_REPO_DIR/.env"
+  env_file="$(env_file_path)"
   env_content=""
   if [ -f "$NYX_HOME/state.env" ]; then
     env_content="$(cat "$NYX_HOME/state.env")"
   fi
   if [ "$env_content" != "$(cat "$env_file" 2>/dev/null || true)" ]; then
+    mkdir -p "$(dirname "$env_file")" 2>/dev/null || true
     printf '%s' "$env_content" > "$env_file"
     return 0
   fi
@@ -215,6 +488,12 @@ cmd_setup() {
     || die "setup failed. Check the commission key and that $NYX_SERVER is reachable."
   eval "$reply"
   [ -n "${TOKEN:-}" ] || die "the server did not return a host token"
+  HOSTING_MODE="${HOSTING_MODE:-auto}"
+  SETUP_SCRIPT="$(b64d "${SETUP_B64:-}" 2>/dev/null || true)"
+  SERVICE_CLI="$(b64d "${SERVICE_CLI_B64:-}" 2>/dev/null || true)"
+  SERVICE_UNIT="$(b64d "${SERVICE_UNIT_B64:-}" 2>/dev/null || true)"
+  ENV_FILE="$(b64d "${ENV_FILE_B64:-}" 2>/dev/null || true)"
+  [ -n "$ENV_FILE" ] || ENV_FILE=".env"
   NYX_TOKEN="$TOKEN"
   NYX_HOST_ID="$HOST_ID"
   NYX_REPO="$REPO_FULL"
@@ -241,6 +520,15 @@ cmd_setup() {
   if [ -n "$install_cmd" ]; then
     note "running install command: $install_cmd"
     ( cd "$NYX_REPO_DIR" && timeout 600 sh -c "$install_cmd" ) || note "install command failed; you can run it yourself later"
+  fi
+  # Systemd service projects ship a hosting setup script; run it automatically
+  # so the unit and custom CLI are installed before the worker starts.
+  if [ "${HOSTING_MODE:-auto}" != "command" ]; then
+    if setup_script="$(hosting_setup_script 2>/dev/null || true)" && [ -n "$setup_script" ]; then
+      run_hosting_setup_script || note "hosting setup script did not finish; you can run it yourself later"
+    else
+      note "no hosting setup script found; using the configured service CLI or unit"
+    fi
   fi
   if [ "$start_after" = "1" ]; then
     cmd_up
@@ -271,16 +559,17 @@ cmd_env() {
         printf "%s=%s\n" "$k" "$(sq "$v")" >> "$NYX_HOME/state.env"
         count=$((count + 1))
         ;;
-      RUN_B64=*|INSTALL_B64=*|PORT=*|TUNNEL_B64=*|HOSTNAMES_B64=*|BRANCH=*)
+      RUN_B64=*|INSTALL_B64=*|PORT=*|TUNNEL_B64=*|HOSTNAMES_B64=*|BRANCH=*|HOSTING_MODE=*|SETUP_B64=*|SERVICE_CLI_B64=*|SERVICE_UNIT_B64=*|ENV_FILE_B64=*)
         eval "$line"
         ;;
     esac
   done <<EOF
 $reply
 EOF
+  decode_service_vars
   write_env_file || true
   HOSTNAMES="$(b64d "${HOSTNAMES_B64:-}" 2>/dev/null || true)"
-  note "$count environment variable(s) written to $NYX_REPO_DIR/.env"
+  note "$count environment variable(s) written to $(env_file_path)"
   # Commands that arrived in this poll are left for the agent; mark them sent already.
 }
 
@@ -309,8 +598,9 @@ cmd_up() {
 
 cmd_down() {
   load_config
+  fetch_remote_config || true
   stop_pidfile "$NYX_AGENT_PID"
-  stop_app
+  stop_worker >/dev/null 2>&1 || true
   stop_pidfile "$NYX_TUNNEL_PID"
   rm -f "$NYX_TUNNEL_TOKEN_FILE"
   note "stopped"
@@ -334,7 +624,13 @@ cmd_restart() {
 
 cmd_status() {
   load_config
-  app="stopped"; app_running && app="running"
+  fetch_remote_config || true
+  app="stopped"
+  if is_service_mode; then
+    service_active && app="running (service)"
+  else
+    app_running && app="running"
+  fi
   tun="stopped"; tunnel_running && tun="running"
   ag="stopped"; agent_running && ag="running"
   note "server: $NYX_SERVER"
@@ -343,14 +639,41 @@ cmd_status() {
   note "app:    $app"
   note "agent:  $ag"
   note "tunnel: $tun"
-  if [ -f "$NYX_REPO_DIR/.env" ]; then
-    note "env:    $(grep -c '^[A-Za-z_][A-Za-z0-9_]*=' "$NYX_REPO_DIR/.env" 2>/dev/null || echo 0) variable(s) in .env"
+  mode="$HOSTING_MODE"
+  if is_service_mode; then
+    mode="$mode (effective: service)"
+  else
+    mode="$mode (effective: command)"
+  fi
+  note "mode:   $mode"
+  if script="$(hosting_setup_script 2>/dev/null || true)" && [ -n "$script" ]; then
+    note "setup:  ${script#$NYX_REPO_DIR/}"
+  else
+    note "setup:  none"
+  fi
+  if cli="$(service_cli_path 2>/dev/null || true)" && [ -n "$cli" ]; then
+    note "cli:    $cli"
+  elif [ -n "$SERVICE_CLI" ]; then
+    note "cli:    $SERVICE_CLI (not installed yet)"
+  fi
+  unit="$(service_unit_name)"
+  [ -n "$unit" ] && note "unit:   $unit"
+  env_path="$(env_file_path)"
+  if [ -f "$env_path" ]; then
+    note "env:    $(grep -c '^[A-Za-z_][A-Za-z0-9_]*=' "$env_path" 2>/dev/null || echo 0) variable(s) in ${env_path#$NYX_REPO_DIR/}"
   fi
 }
 
 cmd_logs() {
   load_config
+  fetch_remote_config || true
   n="${1:-60}"
+  if is_service_mode; then
+    if svc_logs="$(service_log_lines "$n" 2>/dev/null)" && [ -n "$svc_logs" ]; then
+      printf '%s\n' "$svc_logs"
+      return 0
+    fi
+  fi
   if [ -f "$NYX_APP_LOG" ]; then tail -n "$n" "$NYX_APP_LOG"; else note "no app log yet ($NYX_APP_LOG)"; fi
 }
 
@@ -362,21 +685,36 @@ safe_rel_path() {
 }
 
 run_remote_command() {
-  cmd_type="$1"; a1="$2"; a2="$3"
+  cmd_type="${1:-}"; a1="${2:-}"; a2="${3:-}"
   case "$cmd_type" in
     restart)
       rm -f "$NYX_STOP_FILE"
-      stop_app
-      start_app
-      printf 'app restarted' ;;
+      if is_service_mode; then
+        svc_out="$(restart_worker 2>&1)" || { printf '%s' "${svc_out:-service restart failed}"; return 1; }
+        printf '%s' "${svc_out:-service restarted}"
+      else
+        stop_app
+        start_app
+        printf 'app restarted'
+      fi ;;
     start)
       rm -f "$NYX_STOP_FILE"
-      start_app
-      printf 'app started' ;;
+      if is_service_mode; then
+        svc_out="$(start_worker 2>&1)" || { printf '%s' "${svc_out:-service start failed}"; return 1; }
+        printf '%s' "${svc_out:-service started}"
+      else
+        start_app
+        printf 'app started'
+      fi ;;
     stop)
       touch "$NYX_STOP_FILE"
-      stop_app
-      printf 'app stopped' ;;
+      if is_service_mode; then
+        svc_out="$(stop_worker 2>&1)" || { printf '%s' "${svc_out:-service stop failed}"; return 1; }
+        printf '%s' "${svc_out:-service stopped}"
+      else
+        stop_app
+        printf 'app stopped'
+      fi ;;
     update)
       err="$(git -C "$NYX_REPO_DIR" fetch origin "$NYX_BRANCH" 2>&1 && git -C "$NYX_REPO_DIR" reset --hard "origin/$NYX_BRANCH" 2>&1)" || {
         printf '%s' "$err" | tail -c 4000
@@ -389,10 +727,58 @@ run_remote_command() {
           return 1
         fi
       fi
+      # Re-run the hosting setup script so the unit and custom CLI match the
+      # new checkout; --no-start keeps the restart under nyx control below.
+      if [ "${HOSTING_MODE:-auto}" != "command" ]; then
+        setup_script="$(hosting_setup_script 2>/dev/null || true)"
+        if [ -n "$setup_script" ] && [ -f "$setup_script" ]; then
+          if setup_out="$(run_hosting_setup_script 2>&1)"; then
+            out="$out
+$setup_out"
+          else
+            # The old CLI or unit may still work when the refresh cannot write
+            # system files (for example a non-root agent without sudo).
+            out="$out
+hosting setup script failed:
+$(printf '%s' "$setup_out" | tail -c 2500)"
+          fi
+        fi
+      fi
       rm -f "$NYX_STOP_FILE"
-      stop_app
-      start_app
-      printf '%s\napp updated and restarted' "$(printf '%s' "$out" | tail -c 3500)" ;;
+      if is_service_mode; then
+        if ! svc_out="$(restart_worker 2>&1)"; then
+          printf '%s\nservice restart failed:\n%s' "$(printf '%s' "$out" | tail -c 3500)" "$(printf '%s' "$svc_out" | tail -c 1500)"
+          return 1
+        fi
+        out="$out
+${svc_out:-service restarted}"
+      else
+        stop_app
+        start_app
+        out="$out
+app updated and restarted"
+      fi
+      printf '%s' "$(printf '%s' "$out" | tail -c 5000)" ;;
+    setup_service)
+      setup_script="$(hosting_setup_script 2>/dev/null || true)"
+      if [ -z "$setup_script" ] || [ ! -f "$setup_script" ]; then
+        printf 'no hosting setup script found in the repository'
+        return 1
+      fi
+      if ! setup_out="$(run_hosting_setup_script 2>&1)"; then
+        printf '%s' "$(printf '%s' "$setup_out" | tail -c 6000)"
+        return 1
+      fi
+      if is_service_mode; then
+        rm -f "$NYX_STOP_FILE"
+        if ! svc_out="$(restart_worker 2>&1)"; then
+          printf '%s\nservice restart failed:\n%s' "$(printf '%s' "$setup_out" | tail -c 4000)" "$(printf '%s' "$svc_out" | tail -c 1500)"
+          return 1
+        fi
+        printf '%s\n%s\nservice ready' "$(printf '%s' "$setup_out" | tail -c 4000)" "$(printf '%s' "$svc_out" | tail -c 1500)"
+      else
+        printf '%s' "$(printf '%s' "$setup_out" | tail -c 6000)"
+      fi ;;
     run)
       out="$(cd "$NYX_REPO_DIR" && timeout 120 sh -c "$a1" 2>&1)"
       status=$?
@@ -409,7 +795,10 @@ run_remote_command() {
       if [ ! -f "$NYX_REPO_DIR/$a1" ]; then printf 'file not found: %s' "$a1"; return 1; fi
       head -c 12000 "$NYX_REPO_DIR/$a1" ;;
     logs)
-      if [ -f "$NYX_APP_LOG" ]; then tail -n 120 "$NYX_APP_LOG"; else printf 'no app log yet'; fi ;;
+      if is_service_mode; then
+        svc_logs="$(service_log_lines 120 2>/dev/null || true)"
+        if [ -n "$svc_logs" ]; then printf '%s' "$svc_logs"; else printf 'no service log yet'; fi
+      elif [ -f "$NYX_APP_LOG" ]; then tail -n 120 "$NYX_APP_LOG"; else printf 'no app log yet'; fi ;;
     tunnel)
       stop_pidfile "$NYX_TUNNEL_PID"
       rm -f "$NYX_TUNNEL_TOKEN_FILE"
@@ -417,9 +806,14 @@ run_remote_command() {
     env)
       write_env_file || true
       rm -f "$NYX_STOP_FILE"
-      stop_app
-      start_app
-      printf 'environment updated and app restarted' ;;
+      if is_service_mode; then
+        svc_out="$(restart_worker 2>&1)" || { printf '%s' "${svc_out:-service restart failed}"; return 1; }
+        printf '%s' "${svc_out:-environment updated and service restarted}"
+      else
+        stop_app
+        start_app
+        printf 'environment updated and app restarted'
+      fi ;;
     *)
       printf 'unknown command: %s' "$cmd_type"; return 1 ;;
   esac
@@ -433,7 +827,12 @@ cmd_agent() {
   RUN=""; INSTALL=""; TUNNEL=""; HOSTNAMES=""; PORT=""; BRANCH="$NYX_BRANCH"
   note "agent started for $NYX_REPO (host $NYX_HOST_ID)"
   while true; do
-    app_state="stopped"; app_running && app_state="running"
+    app_state="stopped"
+    if is_service_mode; then
+      service_active && app_state="running"
+    else
+      app_running && app_state="running"
+    fi
     tun_state="off"; tunnel_running && tun_state="connected"
     reply="$(api GET "/api/cli/state?port=${PORT:-0}&app=$app_state&tunnel=$tun_state&version=$VERSION" 2>/dev/null)" || {
       sleep "$POLL_SECONDS"
@@ -471,13 +870,21 @@ EOF
     HOSTNAMES="$(b64d "${HOSTNAMES_B64:-}" 2>/dev/null || true)"
     PORT="${PORT:-0}"
     BRANCH="${BRANCH:-$NYX_BRANCH}"
+    decode_service_vars
 
     # Environment file: update it when the site's values changed.
     if ! cmp -s "$NYX_HOME/state.env.tmp" "$NYX_HOME/state.env" 2>/dev/null; then
       mv "$NYX_HOME/state.env.tmp" "$NYX_HOME/state.env"
       if write_env_file; then
-        note "environment variables changed; restarting app"
-        if [ ! -f "$NYX_STOP_FILE" ]; then stop_app; start_app; fi
+        note "environment variables changed; restarting the worker"
+        if [ ! -f "$NYX_STOP_FILE" ]; then
+          if is_service_mode; then
+            restart_worker >/dev/null 2>&1 || note "service restart failed; check 'nyx logs'"
+          else
+            stop_app
+            start_app
+          fi
+        fi
       fi
     else
       rm -f "$NYX_HOME/state.env.tmp"
@@ -486,9 +893,21 @@ EOF
     # Tunnel follows the site's desired state on its own.
     ensure_tunnel
 
-    # Supervise the app unless a `stop` command asked us to leave it down.
-    if [ -n "$RUN" ] && [ ! -f "$NYX_STOP_FILE" ] && ! app_running; then
-      start_app
+    # Supervise the worker unless a `stop` command asked us to leave it down.
+    if [ ! -f "$NYX_STOP_FILE" ]; then
+      if is_service_mode; then
+        if ! service_active; then
+          now="$(date +%s)"
+          last="$(cat "$NYX_HOME/service-start" 2>/dev/null || echo 0)"
+          case "$last" in ''|*[!0-9]*) last=0 ;; esac
+          if [ $((now - last)) -ge 30 ]; then
+            printf '%s' "$now" > "$NYX_HOME/service-start"
+            start_worker >/dev/null 2>&1 || note "service start failed; check 'nyx logs'"
+          fi
+        fi
+      elif [ -n "$RUN" ] && ! app_running; then
+        start_app
+      fi
     fi
 
     # Run queued remote commands.
@@ -516,8 +935,17 @@ EOF
       done
     fi
 
-    # Upload new app log lines so the site and MCP can read them.
-    if [ -f "$NYX_APP_LOG" ]; then
+    # Upload new worker log lines so the site and MCP can read them.
+    if is_service_mode; then
+      log_snapshot="$(service_log_lines 80 2>/dev/null || true)"
+      if [ -n "$log_snapshot" ]; then
+        log_hash="$(printf '%s' "$log_snapshot" | cksum | cut -d' ' -f1-2 | tr ' ' '-')"
+        if [ "$log_hash" != "$(cat "$NYX_HOME/loghash" 2>/dev/null || true)" ]; then
+          printf '%s\n' "$log_snapshot" | api POST '/api/cli/logs' -H 'content-type: text/plain' --data-binary @- >/dev/null 2>&1 || true
+          printf '%s' "$log_hash" > "$NYX_HOME/loghash"
+        fi
+      fi
+    elif [ -f "$NYX_APP_LOG" ]; then
       lines="$(wc -l < "$NYX_APP_LOG" | tr -d ' ')"
       if [ "$lines" != "$(cat "$NYX_LOGLINES" 2>/dev/null || echo 0)" ]; then
         tail -n 80 "$NYX_APP_LOG" | api POST '/api/cli/logs' -H 'content-type: text/plain' --data-binary @- >/dev/null 2>&1 || true

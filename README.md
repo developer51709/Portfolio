@@ -39,8 +39,9 @@ curl -fsSL https://<site>/cli/install | sh
 nyx setup <commission-key>
 ```
 
-The installer downloads `nyx` from `<site>/cli/nyx` into `~/.local/bin` (set `NYX_BIN_DIR` to change it).
-`nyx setup` registers the machine as a host, clones the repository into `~/nyx/<repo>`, writes the environment file, runs the install command and starts the app and agent.
+The installer downloads `nyx` from `<site>/cli/nyx` into `/usr/local/bin` when it is writable, otherwise `~/.local/bin` (set `NYX_BIN_DIR` to change it).
+It adds that folder to your PATH in your shell profile when it is not there already.
+`nyx setup` registers the machine as a host, clones the repository into `~/nyx/<repo>`, writes the environment file, runs the install command, runs the project hosting setup script when it has one, and starts the worker and agent.
 
 Commands:
 
@@ -57,6 +58,30 @@ Commands:
 
 The commission key works as the git password too, so the CLI can clone and pull private repositories without a Discord login.
 Rotate the key in the admin console under **Commissions** if it leaks.
+
+### Systemd service hosting
+
+Most commissions use a repository-owned systemd service design, like Niko (`niko`) and this site (`nyxen`).
+A project has these files:
+
+- `service/setup.sh`: an installer that writes the systemd unit and installs the project's custom CLI. It is safe to run again.
+- `service/cli/bin/<name>`: the custom CLI. It supports `<name> service start|stop|restart|status|logs`.
+- `service/<name>.service`: the systemd unit.
+
+The commission config has these service fields:
+
+| Field | Purpose |
+| --- | --- |
+| `mode` | `auto` (default), `systemd` or `command`. `auto` uses the service when `cli` or `unit` is set, or when a hosting setup script such as `service/setup.sh` exists in the checkout. |
+| `setupScript` | Relative hosting setup script. Default `service/setup.sh`. |
+| `cli` | Custom service CLI command, for example `niko` or `nyxen`. |
+| `unit` | Systemd unit used when no CLI is set, for example `niko.service`. |
+| `envFile` | Relative env file the worker reads. Config default is `.env`. In service mode, when this is `.env`, nyx uses the custom CLI template's `ENV_FILE=` path if it has one (Niko uses `src/.env`). |
+
+In `auto` or `systemd` mode, `nyx setup` runs the hosting setup script automatically when it exists.
+It passes `--no-start` when the script supports it, then starts the worker through the custom CLI or `systemctl`.
+Env changes and restarts go through the same CLI, and worker logs come from journald.
+The MCP tools `commission_detect_service` and `commission_configure_service` find and save these values for a repository.
 
 ## Cloudflare domains and tunnels
 
@@ -90,7 +115,7 @@ Tools cover:
 
 - Docs: list and read the `nyx-cli`, `commissions`, `domains`, `mcp` and `git` guides.
 - Git: list, create, update and remove repositories; read, write and delete files; list and create releases.
-- Commissions: runtime settings, environment variables, key rotation, domains, connected hosts, logs and remote commands such as update, restart, `write_file`, `read_file` and `run`.
+- Commissions: runtime settings, systemd service setup (`commission_configure_service`, `commission_detect_service`), environment variables, key rotation, domains, connected hosts, logs and remote commands such as update, restart, `setup_service`, `write_file`, `read_file` and `run`.
 - Payments: create, list, update and delete invoices.
 
 The MCP endpoint uses `MCP_ORIGIN` (for example `https://mcp.nyxen.dev`) and `MCP_HOSTS`.

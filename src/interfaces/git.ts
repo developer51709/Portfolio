@@ -195,6 +195,16 @@ export interface CommissionCommandView {
   completedAt: string;
 }
 
+export type CommissionHostingMode = 'auto' | 'command' | 'systemd';
+
+export interface CommissionServiceView {
+  mode: CommissionHostingMode;
+  setupScript: string;
+  cli: string;
+  unit: string;
+  envFile: string;
+}
+
 export interface GitHostingResponse {
   repoId: string;
   scope: GitScope;
@@ -207,6 +217,7 @@ export interface GitHostingResponse {
     port: number;
     autoStart: boolean;
   };
+  service: CommissionServiceView;
   env: CommissionEnvView[];
   key: GitTokenInfo;
   tunnel: { configured: boolean; hostnames: string[] };

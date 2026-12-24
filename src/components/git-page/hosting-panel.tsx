@@ -197,7 +197,8 @@ const HostingPanel = ({
     );
   }
 
-  const { canManage, cloudflare, runtime, env, hosts, domains, cli } = hosting;
+  const { canManage, cloudflare, runtime, service, env, hosts, domains, cli } =
+    hosting;
   const pendingDomains = domains.filter(
     (entry) => entry.status === 'pending-ns',
   );
@@ -273,6 +274,35 @@ const HostingPanel = ({
             <code>{runtime.installCommand || 'none'}</code> · port{' '}
             <code>{runtime.port}</code>
           </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-base-content/40">
+            Hosting: <code>{service.mode}</code>
+            {service.mode !== 'command' && (
+              <>
+                {' '}
+                · setup <code>{service.setupScript || 'auto'}</code>
+                {service.cli ? (
+                  <>
+                    {' '}
+                    · CLI <code>{service.cli}</code>
+                  </>
+                ) : null}
+                {service.unit ? (
+                  <>
+                    {' '}
+                    · unit <code>{service.unit}</code>
+                  </>
+                ) : null}{' '}
+                · env <code>{service.envFile || '.env'}</code>
+              </>
+            )}
+          </p>
+          {service.mode !== 'command' && (
+            <p className="mt-1 text-[11px] leading-relaxed text-base-content/40">
+              <code>nyx setup</code> runs the project hosting setup script when
+              it exists, then starts and restarts the worker through its custom
+              CLI or systemd.
+            </p>
+          )}
         </section>
 
         <section className="rounded-[28px] bg-card p-5">

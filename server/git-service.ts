@@ -602,6 +602,18 @@ async function branchHead(
   return { commitSha, treeSha };
 }
 
+/** Every file and submodule path on a branch; used to detect service files. */
+export async function listRepoPaths(
+  owner: string,
+  name: string,
+  branch: string,
+): Promise<string[]> {
+  const { entries } = await listBranchFiles(owner, name, branch);
+  return entries
+    .filter((entry) => entry.type === 'blob')
+    .map((entry) => entry.path);
+}
+
 /** Every file and submodule on a branch, with the tree they belong to. */
 async function listBranchFiles(
   owner: string,

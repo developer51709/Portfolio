@@ -17,7 +17,9 @@ import type {
   CommissionCommandView,
   CommissionDomainView,
   CommissionEnvView,
+  CommissionHostingMode,
   CommissionHostView,
+  CommissionServiceView,
   GitDomainSetupResponse,
   GitRepo,
   GitTokenInfo,
@@ -33,6 +35,7 @@ interface AdminCommissionRepo {
     port: number;
     autoStart: boolean;
   };
+  service: CommissionServiceView;
   env: CommissionEnvView[];
   key: GitTokenInfo;
   tunnel: { configured: boolean; hostnames: string[] };
@@ -73,6 +76,12 @@ const CommissionsAdminPage = ({ onExpired, notify }: AdminPageProps) => {
   const [runCommand, setRunCommand] = useState('');
   const [installCommand, setInstallCommand] = useState('');
   const [port, setPort] = useState('3000');
+  const [hostingMode, setHostingMode] = useState<CommissionHostingMode>('auto');
+  const [serviceSetupScript, setServiceSetupScript] =
+    useState('service/setup.sh');
+  const [serviceCli, setServiceCli] = useState('');
+  const [serviceUnit, setServiceUnit] = useState('');
+  const [envFile, setEnvFile] = useState('.env');
 
   const [envKey, setEnvKey] = useState('');
   const [envValue, setEnvValue] = useState('');
@@ -141,6 +150,11 @@ const CommissionsAdminPage = ({ onExpired, notify }: AdminPageProps) => {
     setRunCommand(selected.runtime.runCommand);
     setInstallCommand(selected.runtime.installCommand);
     setPort(String(selected.runtime.port));
+    setHostingMode(selected.service.mode);
+    setServiceSetupScript(selected.service.setupScript);
+    setServiceCli(selected.service.cli);
+    setServiceUnit(selected.service.unit);
+    setEnvFile(selected.service.envFile);
     setDomainResult(null);
     setNewKey(null);
     setLogHost(null);
@@ -184,6 +198,11 @@ const CommissionsAdminPage = ({ onExpired, notify }: AdminPageProps) => {
             runCommand,
             installCommand,
             port: Number(port),
+            hostingMode,
+            serviceSetupScript,
+            serviceCli,
+            serviceUnit,
+            envFile,
           }),
         },
       );
@@ -531,6 +550,72 @@ const CommissionsAdminPage = ({ onExpired, notify }: AdminPageProps) => {
                       className="h-11 w-full rounded-[14px] border-0 bg-field px-3.5 text-sm text-base-content placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
                     />
                   </label>
+                  <label className="grid gap-1.5">
+                    <span className="px-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
+                      Hosting mode
+                    </span>
+                    <select
+                      value={hostingMode}
+                      onChange={(event) =>
+                        setHostingMode(
+                          event.target.value as CommissionHostingMode,
+                        )
+                      }
+                      className="h-11 w-full rounded-[14px] border-0 bg-field px-3.5 text-sm text-base-content focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
+                    >
+                      <option value="auto">
+                        Auto (use service when the repo has one)
+                      </option>
+                      <option value="systemd">Systemd service</option>
+                      <option value="command">Command (nohup process)</option>
+                    </select>
+                  </label>
+                  <label className="grid gap-1.5">
+                    <span className="px-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
+                      Hosting setup script
+                    </span>
+                    <input
+                      value={serviceSetupScript}
+                      onChange={(event) =>
+                        setServiceSetupScript(event.target.value)
+                      }
+                      placeholder="service/setup.sh"
+                      className="h-11 w-full rounded-[14px] border-0 bg-field px-3.5 font-mono text-xs text-base-content placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
+                    />
+                  </label>
+                  <label className="grid gap-1.5">
+                    <span className="px-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
+                      Custom service CLI
+                    </span>
+                    <input
+                      value={serviceCli}
+                      onChange={(event) => setServiceCli(event.target.value)}
+                      placeholder="niko"
+                      className="h-11 w-full rounded-[14px] border-0 bg-field px-3.5 font-mono text-xs text-base-content placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
+                    />
+                  </label>
+                  <label className="grid gap-1.5">
+                    <span className="px-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
+                      Systemd unit
+                    </span>
+                    <input
+                      value={serviceUnit}
+                      onChange={(event) => setServiceUnit(event.target.value)}
+                      placeholder="niko.service"
+                      className="h-11 w-full rounded-[14px] border-0 bg-field px-3.5 font-mono text-xs text-base-content placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
+                    />
+                  </label>
+                  <label className="grid gap-1.5">
+                    <span className="px-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
+                      Worker env file
+                    </span>
+                    <input
+                      value={envFile}
+                      onChange={(event) => setEnvFile(event.target.value)}
+                      placeholder=".env"
+                      className="h-11 w-full rounded-[14px] border-0 bg-field px-3.5 font-mono text-xs text-base-content placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
+                    />
+                  </label>
                   <div className="flex items-end gap-2">
                     <PrimaryButton
                       type="submit"
@@ -540,6 +625,14 @@ const CommissionsAdminPage = ({ onExpired, notify }: AdminPageProps) => {
                       <FaSave className="h-3 w-3" /> Save runtime
                     </PrimaryButton>
                   </div>
+                  <p className="text-[11px] leading-relaxed text-base-content/45 sm:col-span-2">
+                    In auto or systemd mode, <code>nyx setup</code> runs the
+                    hosting setup script when it exists, writes env to the
+                    worker env file, then starts and restarts the worker through{' '}
+                    <code>&lt;cli&gt; service start|stop|restart|status</code>{' '}
+                    or systemctl. MCP can configure and detect these values with{' '}
+                    <code>commission_configure_service</code>.
+                  </p>
                 </form>
               </Section>
 

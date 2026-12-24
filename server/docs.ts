@@ -23,8 +23,10 @@ through MCP.
 
     curl -fsSL https://<site>/cli/install | sh
 
-This downloads \`/cli/nyx\` to \`~/.local/bin/nyx\` (override the folder with
-\`NYX_BIN_DIR\`). Add it to your PATH if the installer says so.
+This downloads \`/cli/nyx\` to \`/usr/local/bin/nyx\` when that folder is
+writable, otherwise \`~/.local/bin/nyx\` (override the folder with
+\`NYX_BIN_DIR\`). The installer adds the folder to PATH in your shell profile
+when it is missing. Open a new shell after installation.
 
 ## Set up a commission
 
@@ -37,18 +39,36 @@ machine:
     nyx setup <commission-key> --no-start
 
 \`setup\` registers the machine as a host, clones the repository into
-\`~/nyx/<repo>\` with the key as the git password, writes \`.env\` from the
-repository's environment variables, runs the install command, and starts the
-app plus the background agent. The checkout directory can be changed with
-\`NYX_DIR=/path nyx setup ...\`.
+\`~/nyx/<repo>\` with the key as the git password, writes the worker env file
+(config default \`.env\`; in service mode, when that is \`.env\`, nyx uses the
+custom CLI template's \`ENV_FILE=\` path, such as \`src/.env\`) from the
+repository's environment variables, runs the install command, runs the project
+hosting setup script automatically when it exists, and starts the worker plus
+the background agent. The checkout directory can be changed with \`NYX_DIR=/path nyx setup ...\`.
+
+## Systemd service projects
+
+Most commissions use the repository's own service design. In auto or systemd
+mode (see the \`systemd-service\` guide):
+
+- If the checkout has \`service/setup.sh\` (or the configured hosting setup
+  script), \`nyx setup\` runs it automatically. When the script supports
+  \`--no-start\`, nyx passes it so the service starts after env and config are
+  ready. The update and \`setup_service\` commands run it again.
+- The worker is managed through the project custom CLI installed by the setup
+  script (for example \`niko service start|stop|restart|status\` or \`nyxen
+  service ...\`). If no custom CLI is configured, nyx uses \`systemctl\` with the
+  configured unit.
+- Worker logs come from journald through the unit.
+- Env changes restart the service instead of a nohup process.
 
 ## Commands
 
-    nyx up        Start the app and the remote-control agent (keeps running after logout)
-    nyx down      Stop the agent, app and tunnel
-    nyx status    Show local service state and paths
-    nyx logs [n]  Show the last n lines of the app log
-    nyx env       Refresh .env from the site right now
+    nyx up        Start the app/service and the remote-control agent (keeps running after logout)
+    nyx down      Stop the agent, worker and tunnel
+    nyx status    Show local state, hosting mode, setup script, CLI, unit and paths
+    nyx logs [n]  Show the last n lines of the worker log (journald in service mode)
+    nyx env       Refresh the worker env file from the site right now
     nyx update    Queue a git update + install + restart
     nyx restart   Queue an app restart
     nyx version   Print the CLI version
@@ -60,7 +80,7 @@ app plus the background agent. The checkout directory can be changed with
 - \`~/.nyx/agent.log\` — agent log.
 - \`~/.nyx/cloudflared.log\` — tunnel log.
 - \`~/nyx/<repo>\` — the checkout.
-- \`~/nyx/<repo>/.env\` — environment variables written by the agent.
+- Worker env file — default \`~/nyx/<repo>/.env\` (\`service.envFile\`). In service mode, when \`service.envFile\` is \`.env\`, nyx uses the custom CLI template's \`ENV_FILE=\` path, such as \`src/.env\`. Environment variables are written here by the agent.
 - \`~/nyx/<repo>/.nyx/app.log\` — app output, uploaded to the site for host logs.
 
 ## Remote control
@@ -73,11 +93,11 @@ that token, routing the domain to the configured port on the host. If
 \`cloudflared\` is missing, the agent downloads the binary into \`~/.nyx\`.
 
 Queued commands the agent can run: \`update\`, \`restart\`, \`start\`, \`stop\`,
-\`run\`, \`write_file\`, \`read_file\`, \`logs\`, \`tunnel\`, \`env\`.
-
-\`update\` fetches the default branch, resets to it, runs the install command
-again, and restarts the app. \`write_file\` writes inside the checkout only and
-refuses paths with \`..\` or a leading \`/\`.
+\`run\`, \`write_file\`, \`read_file\`, \`logs\`, \`tunnel\`, \`env\`,
+\`setup_service\`. In service mode \`update\` also re-runs the hosting setup
+script and restarts the service; \`setup_service\` runs the hosting setup script
+and restarts the service on demand. \`write_file\` writes inside the checkout
+only and refuses paths with \`..\` or a leading \`/\`.
 
 ## Authentication
 
@@ -90,8 +110,9 @@ refuses paths with \`..\` or a leading \`/\`.
 ## Environment variables
 
 Set them in the admin console under Commissions → Environment, or through MCP
-(\`commission_set_env\`). The agent rewrites \`.env\` on the next poll and
-restarts the app. Values are stored on the server; the browser only shows a
+(\`commission_set_env\`). The agent rewrites the worker env file on the next
+poll and restarts the app or service. Values are stored on the server; the
+browser only shows a
 value when the owner reveals/edits it.
 
 ## Troubleshooting
@@ -131,13 +152,20 @@ Per repository, in admin → Commissions:
   \`npm install\`).
 - \`port\` — local port the app listens on and the tunnel targets (default 3000).
 - \`autoStart\` — start the app after setup.
+- Hosting service settings (\`service\`): \`mode\` (\`auto\` by default, or
+  \`command\` / \`systemd\`), \`setupScript\` (default \`service/setup.sh\`), \`cli\`
+  (custom service CLI such as \`niko\` or \`nyxen\`), \`unit\` (systemd unit such
+  as \`niko.service\`) and \`envFile\` (worker env file, default \`.env\`; in
+  service mode with \`.env\`, nyx uses the CLI template's \`ENV_FILE=\` path
+  such as \`src/.env\`). See the \`systemd-service\` guide.
 
 ## Environment variables
 
 Keys are letters, numbers and underscores (must not start with a digit).
 Values can be up to 8000 characters and may contain newlines. The CLI agent
-receives them with its host token, writes a shell-safe \`.env\`, and restarts
-the app when they change. Marking a variable secret only hides it in list
+receives them with its host token, writes a shell-safe env file (the worker env
+file, \`.env\` by default), and restarts the app or service when they change.
+Marking a variable secret only hides it in list
 views; it is still delivered to the host.
 
 ## Commission keys
@@ -152,6 +180,86 @@ Every \`nyx setup\` creates a host record: name, hostname, platform, token hint,
 port, app status, tunnel status, last seen, and the last 400 log lines. A host
 is online when it polled in the last 45 seconds. Commands queued from the site
 or MCP are delivered on the host's next poll and their output is saved.
+`;
+
+const SERVICE_HOSTING = `# Systemd service hosting
+
+Most commissions use a repository-owned systemd service design, like Niko
+(\`niko\`) and this site (\`nyxen\`). The repository contains:
+
+- \`service/setup.sh\` — a safe-to-re-run installer that writes the systemd
+  unit and installs the custom CLI. It often accepts \`--no-start\`.
+- \`service/cli/bin/<name>\` — the custom CLI template, rendered and installed
+  by the setup script. It supports \`<name> service start|stop|restart|status|logs\`.
+- \`service/<name>.service\` — the systemd unit template.
+
+The commission config stores this as:
+
+- \`service.mode\` — \`auto\` (default), \`systemd\` or \`command\`. This is the
+  stored commission default; \`commission_configure_service\` defaults its
+  \`hostingMode\` argument to \`systemd\`.
+  - \`auto\`: use service mode when the checkout has a hosting setup script
+    such as \`service/setup.sh\`, or when \`service.cli\` or \`service.unit\` is
+    set; otherwise use the nohup command runner.
+  - \`systemd\`: force service mode.
+  - \`command\`: force the legacy nohup \`runCommand\` runner.
+- \`service.setupScript\` — relative hosting setup script (default
+  \`service/setup.sh\`; empty searches \`service/setup.sh\`, \`hosting/setup.sh\`,
+  \`deploy/setup.sh\` and similar paths).
+- \`service.cli\` — custom CLI command, e.g. \`niko\` or \`nyxen\`.
+- \`service.unit\` — systemd unit used when no CLI is set, e.g. \`niko.service\`.
+- \`service.envFile\` — repo-relative env file the worker reads. The config
+  default is \`.env\`. In service mode, when this is \`.env\`, nyx uses the
+  custom CLI template's \`ENV_FILE=\` path if present (Niko uses \`src/.env\`).
+  \`commission_detect_service\` reads that line too.
+
+## What nyx setup does
+
+1. Clones the repo and writes the environment file to the active worker env
+   file (\`service.envFile\`, or the CLI template's \`ENV_FILE=\` path when
+   \`service.envFile\` is \`.env\` in service mode).
+2. Runs \`installCommand\`.
+3. In auto or systemd mode, runs the hosting setup script automatically when
+   it exists. It passes \`--no-start\` when the script supports it so the worker
+   starts only after env and config are ready.
+4. Starts the remote-control agent. The agent manages the worker through the
+   custom CLI (\`<cli> service start|stop|restart|status\`) or \`systemctl\` with
+   the configured unit. Logs are read from journald and uploaded to the site.
+
+On update (\`nyx update\`, \`host_push_update\` or host command \`update\`) the
+agent fetches the default branch, runs \`installCommand\`, re-runs the hosting
+setup script when present, and restarts the service. Host command
+\`setup_service\` runs the setup script and restarts the service on demand.
+
+## Configure through MCP
+
+1. \`commission_detect_service\` with \`repoId\` inspects the repository and
+   returns the setup script, CLI, unit and env file it found.
+2. \`commission_configure_service\` with \`repoId\` (and optional
+   \`hostingMode\`, \`serviceSetupScript\`, \`serviceCli\`, \`serviceUnit\`,
+   \`envFile\`, \`port\`, \`installCommand\`, \`runCommand\`) saves the service
+   config. It defaults its \`hostingMode\` argument to \`systemd\` (the stored
+   commission default is \`auto\`) and fills missing fields from detection. Set
+   \`detect=false\` to use only the values you pass.
+3. \`commission_rotate_key\`, then run \`nyx setup <key>\` on the client host.
+4. \`host_list\` / \`host_logs\` / \`host_push_update\` / \`host_command\` manage
+   the running host. Use \`host_command\` with \`type=setup_service\` after
+   changing the service setup script.
+
+\`commission_update\` also accepts the same flat service fields
+(\`hostingMode\`, \`serviceSetupScript\`, \`serviceCli\`, \`serviceUnit\`,
+\`envFile\`). Switching \`hostingMode\` to \`systemd\` through it auto-detects the
+CLI and unit when they are not passed.
+
+## Notes
+
+- \`nyx setup --no-start\` runs the setup script with \`--no-start\` when possible
+  and leaves the service stopped.
+- System-level units may need sudo for start/stop/restart. Both project CLIs and
+  the setup script handle their own sudo prompt; the background agent uses
+  non-interactive \`sudo -n\` so it never hangs waiting for a password.
+- The tunnel still runs as the nyx-managed \`cloudflared\` process and routes to
+  the configured port, independent of the worker service.
 `;
 
 const DOMAINS = `# Custom domains and Cloudflare tunnels
@@ -240,6 +348,8 @@ Integrations with the bearer token from admin → MCP server.
   \`commission_rotate_key\`.
 - Hosts and CLI: \`host_list\`, \`host_logs\`, \`host_command\`,
   \`host_command_status\`, \`host_push_update\`.
+- Service hosting: \`commission_configure_service\`,
+  \`commission_detect_service\`.
 - Hosting: \`cloudflare_status\`, \`domain_setup\`, \`domain_status\`,
   \`domain_remove\`.
 - Invoices: \`invoice_list\`, \`invoice_create\`, \`invoice_update\`,
@@ -250,6 +360,8 @@ Integrations with the bearer token from admin → MCP server.
 1. \`docs_list\` then \`docs_read\` the relevant guide (commissions, domains, CLI).
 2. \`git_list_repos\` or \`git_create_repo\` to find or create a commission repo.
 3. \`commission_update\` and \`commission_set_env\` to configure the runtime.
+   For systemd service projects, call \`commission_configure_service\` so the
+   hosting setup script and custom CLI are detected and wired up.
 4. \`commission_rotate_key\` and give the key to the client for \`nyx setup\`.
 5. \`host_list\`, \`host_logs\`, \`host_push_update\` to manage running hosts.
 6. \`domain_setup\` to connect a client's domain through Cloudflare.
@@ -259,9 +371,9 @@ Integrations with the bearer token from admin → MCP server.
 
 \`host_command\` accepts \`type\` one of \`update\`, \`restart\`, \`start\`, \`stop\`,
 \`run\` (with \`command\`), \`write_file\` (with \`path\` and \`content\`),
-\`read_file\` (with \`path\`), \`logs\`, \`tunnel\`, \`env\`. Leave \`hostId\` empty
-to target every host of the repository. The command's output is saved and can
-be read with \`host_command_status\`.
+\`read_file\` (with \`path\`), \`logs\`, \`tunnel\`, \`env\`, \`setup_service\`.
+Leave \`hostId\` empty to target every host of the repository. The command's
+output is saved and can be read with \`host_command_status\`.
 `;
 
 const GIT_DOC = `# Git subdomain
@@ -320,6 +432,13 @@ const DOCS: DocEntry[] = [
     title: 'Commission repositories',
     description: 'Repo settings, env vars, commission keys and hosts.',
     content: COMMISSIONS,
+  },
+  {
+    slug: 'systemd-service',
+    title: 'Systemd service hosting',
+    description:
+      'Hosting setup script, custom service CLI, systemd units and MCP configuration.',
+    content: SERVICE_HOSTING,
   },
   {
     slug: 'domains',

@@ -115,6 +115,13 @@ export function createCommissionAdminRoutes(
                   port: 3000,
                   autoStart: true,
                 },
+            service: cfg?.service ?? {
+              mode: 'auto',
+              setupScript: 'service/setup.sh',
+              cli: '',
+              unit: '',
+              envFile: '.env',
+            },
             env: cfg?.env ?? [],
             key: cfg
               ? keyInfo(cfg)
@@ -160,6 +167,7 @@ export function createCommissionAdminRoutes(
           port: cfg.port,
           autoStart: cfg.autoStart,
         },
+        service: cfg.service,
       });
     },
 

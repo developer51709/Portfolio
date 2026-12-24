@@ -53,12 +53,34 @@ export interface CommissionDomain {
   error: string;
 }
 
+export const HOSTING_MODES = ['auto', 'command', 'systemd'] as const;
+export type CommissionHostingMode = (typeof HOSTING_MODES)[number];
+
+/**
+ * How a host runs the project. `command` is the legacy nohup process.
+ * `systemd` runs the repository's hosting setup script and controls the
+ * worker through its custom CLI or systemd. `auto` picks `systemd` when the
+ * checkout has a hosting setup script, custom CLI or unit.
+ */
+export interface CommissionServiceConfig {
+  mode: CommissionHostingMode;
+  /** Repository-relative hosting setup script; empty searches known paths. */
+  setupScript: string;
+  /** Custom CLI installed by the setup script, e.g. `niko` or `nyxen`. */
+  cli: string;
+  /** Systemd unit used when no custom CLI is set, e.g. `niko.service`. */
+  unit: string;
+  /** Repository-relative environment file the app reads, e.g. `.env`. */
+  envFile: string;
+}
+
 export interface CommissionConfig {
   repoId: string;
   runCommand: string;
   installCommand: string;
   port: number;
   autoStart: boolean;
+  service: CommissionServiceConfig;
   env: CommissionEnvVar[];
   key: CommissionKey | null;
   tunnel: CommissionTunnel | null;
@@ -94,6 +116,7 @@ export const COMMAND_TYPES = [
   'logs',
   'tunnel',
   'env',
+  'setup_service',
 ] as const;
 
 export type CommandType = (typeof COMMAND_TYPES)[number];
@@ -149,6 +172,38 @@ function storeFor(config: Config): JsonStore<CommissionData> {
   return store;
 }
 
+export function emptyServiceConfig(): CommissionServiceConfig {
+  return {
+    mode: 'auto',
+    setupScript: 'service/setup.sh',
+    cli: '',
+    unit: '',
+    envFile: '.env',
+  };
+}
+
+function normalizeServiceConfig(raw: unknown): CommissionServiceConfig {
+  const base = emptyServiceConfig();
+  if (!raw || typeof raw !== 'object') return base;
+  const value = raw as Partial<CommissionServiceConfig>;
+  const mode = HOSTING_MODES.includes(value.mode as CommissionHostingMode)
+    ? (value.mode as CommissionHostingMode)
+    : base.mode;
+  return {
+    mode,
+    setupScript:
+      typeof value.setupScript === 'string'
+        ? value.setupScript.trim()
+        : base.setupScript,
+    cli: typeof value.cli === 'string' ? value.cli.trim() : base.cli,
+    unit: typeof value.unit === 'string' ? value.unit.trim() : base.unit,
+    envFile:
+      typeof value.envFile === 'string' && value.envFile.trim()
+        ? value.envFile.trim()
+        : base.envFile,
+  };
+}
+
 function emptyConfig(repoId: string): CommissionConfig {
   return {
     repoId,
@@ -156,6 +211,7 @@ function emptyConfig(repoId: string): CommissionConfig {
     installCommand: 'npm install',
     port: 3000,
     autoStart: true,
+    service: emptyServiceConfig(),
     env: [],
     key: null,
     tunnel: null,
@@ -180,6 +236,7 @@ function normalizeConfig(raw: Partial<CommissionConfig>): CommissionConfig {
         ? raw.port
         : base.port,
     autoStart: raw.autoStart !== false,
+    service: normalizeServiceConfig(raw.service),
     env: Array.isArray(raw.env) ? raw.env : [],
     key: raw.key ?? null,
     tunnel: raw.tunnel ?? null,
@@ -306,8 +363,91 @@ export async function updateCommissionConfig(
     }
     if (patch.autoStart !== undefined)
       next.autoStart = patch.autoStart !== false;
+    const service = { ...current.service };
+    const modeValue = patch.hostingMode ?? patch.serviceMode ?? patch.mode;
+    if (modeValue !== undefined) {
+      const mode = String(modeValue).trim().toLowerCase();
+      if (!HOSTING_MODES.includes(mode as CommissionHostingMode)) {
+        throw new HttpError(
+          400,
+          'hostingMode must be auto, command or systemd',
+        );
+      }
+      service.mode = mode as CommissionHostingMode;
+    }
+    const scriptValue =
+      patch.serviceSetupScript ?? patch.setupScript ?? patch.hostingSetupScript;
+    if (scriptValue !== undefined) {
+      service.setupScript = validateRelativePathValue(
+        scriptValue,
+        'serviceSetupScript',
+      );
+    }
+    const cliValue = patch.serviceCli ?? patch.cli ?? patch.serviceCliCommand;
+    if (cliValue !== undefined) {
+      service.cli = validateServiceCliValue(cliValue);
+    }
+    const unitValue = patch.serviceUnit ?? patch.unit ?? patch.systemdUnit;
+    if (unitValue !== undefined) {
+      service.unit = validateServiceUnitValue(unitValue);
+    }
+    const envFileValue = patch.envFile ?? patch.serviceEnvFile;
+    if (envFileValue !== undefined) {
+      const value = validateRelativePathValue(envFileValue, 'envFile');
+      service.envFile = value || '.env';
+    }
+    next.service = service;
     return next;
   });
+}
+
+function validateRelativePathValue(value: unknown, field: string): string {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+  const normalized = raw.replace(/^\.\//, '').replace(/^\/+|\/+$/g, '');
+  if (normalized.length > 300) {
+    throw new HttpError(400, `${field} is longer than 300 characters`);
+  }
+  if (
+    raw.startsWith('/') ||
+    raw.startsWith('\\') ||
+    /[\0\\]/.test(normalized) ||
+    normalized.split('/').some((part) => !part || part === '.' || part === '..')
+  ) {
+    throw new HttpError(
+      400,
+      `${field} must be a relative path inside the repository`,
+    );
+  }
+  return normalized;
+}
+
+function validateServiceCliValue(value: unknown): string {
+  const cli = String(value ?? '').trim();
+  if (!cli) return '';
+  if (
+    cli.length > 120 ||
+    !/^[A-Za-z0-9_][A-Za-z0-9_./-]*$/.test(cli) ||
+    cli.includes('..')
+  ) {
+    throw new HttpError(
+      400,
+      'serviceCli must be a command name like niko, or a relative path inside the repository',
+    );
+  }
+  return cli;
+}
+
+function validateServiceUnitValue(value: unknown): string {
+  const unit = String(value ?? '').trim();
+  if (!unit) return '';
+  if (unit.length > 120 || !/^[A-Za-z0-9][A-Za-z0-9@_.:-]*$/.test(unit)) {
+    throw new HttpError(
+      400,
+      'serviceUnit must be a systemd unit name like niko.service',
+    );
+  }
+  return unit;
 }
 
 const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;

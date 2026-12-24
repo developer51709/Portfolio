@@ -151,6 +151,7 @@ export function createCliRoutes(config: Config): CliRoutes {
         port: cfg.port,
         autoStart: cfg.autoStart,
       },
+      service: cfg.service,
       env,
       tunnel: {
         token: cfg.tunnel?.token ?? '',
@@ -206,6 +207,11 @@ export function createCliRoutes(config: Config): CliRoutes {
           `RUN_B64=${shQuote(b64(cfg.runCommand))}`,
           `INSTALL_B64=${shQuote(b64(cfg.installCommand))}`,
           `PORT=${shQuote(String(cfg.port))}`,
+          `HOSTING_MODE=${shQuote(cfg.service.mode)}`,
+          `SETUP_B64=${shQuote(b64(cfg.service.setupScript))}`,
+          `SERVICE_CLI_B64=${shQuote(b64(cfg.service.cli))}`,
+          `SERVICE_UNIT_B64=${shQuote(b64(cfg.service.unit))}`,
+          `ENV_FILE_B64=${shQuote(b64(cfg.service.envFile))}`,
           ...env.map(
             (entry) =>
               `ENV_ENTRY=${shQuote(`${b64(entry.key)}|${b64(entry.value)}`)}`,
@@ -228,6 +234,7 @@ export function createCliRoutes(config: Config): CliRoutes {
             installCommand: cfg.installCommand,
             port: cfg.port,
           },
+          service: cfg.service,
           env,
           cloneUrl: url,
         },
@@ -248,6 +255,11 @@ export function createCliRoutes(config: Config): CliRoutes {
           `RUN_B64=${shQuote(b64(payload.config.runCommand))}`,
           `INSTALL_B64=${shQuote(b64(payload.config.installCommand))}`,
           `PORT=${shQuote(String(payload.host.port || payload.config.port))}`,
+          `HOSTING_MODE=${shQuote(payload.service.mode)}`,
+          `SETUP_B64=${shQuote(b64(payload.service.setupScript))}`,
+          `SERVICE_CLI_B64=${shQuote(b64(payload.service.cli))}`,
+          `SERVICE_UNIT_B64=${shQuote(b64(payload.service.unit))}`,
+          `ENV_FILE_B64=${shQuote(b64(payload.service.envFile))}`,
           `TUNNEL_B64=${shQuote(b64(payload.tunnel.token))}`,
           `HOSTNAMES_B64=${shQuote(b64(payload.tunnel.hostnames.join(', ')))}`,
           ...payload.env.map(

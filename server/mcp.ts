@@ -9,11 +9,12 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import type { Config } from './config.ts';
-import { cloudflareStatus } from './cloudflare.ts';
+import { cloudflareConfigured, cloudflareStatus } from './cloudflare.ts';
 import {
   commissionConfigFor,
   commandForRepo,
   COMMAND_TYPES,
+  HOSTING_MODES,
   hostView,
   keyInfo,
   queueCommand,
@@ -24,6 +25,10 @@ import {
   updateCommissionConfig,
   type CommandType,
 } from './commissions.ts';
+import {
+  detectProjectService,
+  type DetectedProjectService,
+} from './project-service.ts';
 import { listDocs, readDoc } from './docs.ts';
 import {
   addGitRepo,
@@ -254,7 +259,7 @@ function buildTools(config: Config): ToolDefinition[] {
     {
       name: 'docs_list',
       description:
-        'List the built-in documentation guides (nyx CLI, commissions, domains, MCP, git). Read one with docs_read before using other tools.',
+        'List the built-in documentation guides (nyx CLI, commissions, systemd service hosting, domains, MCP, git). Read one with docs_read before using other tools.',
       inputSchema: EMPTY_SCHEMA,
       handler: async () => ({ docs: listDocs() }),
     },
@@ -293,6 +298,7 @@ function buildTools(config: Config): ToolDefinition[] {
                     autoStart: cfg.autoStart,
                   }
                 : null,
+              service: cfg?.service ?? null,
               envKeys: cfg?.env.map((entry) => entry.key) ?? [],
               keyConfigured: Boolean(cfg?.key),
               hosts: hosts.length,
@@ -348,7 +354,7 @@ function buildTools(config: Config): ToolDefinition[] {
           repo,
           cloneUrl: cloneUrlFor(config, repo),
           nextSteps: [
-            'Call commission_update to set runCommand, installCommand and port.',
+            'Call commission_configure_service to use the repo systemd service setup script and custom CLI, or commission_update for plain command hosting.',
             'Call commission_set_env for each environment variable.',
             'Call commission_rotate_key and give the key to the client for `nyx setup`.',
           ],
@@ -641,6 +647,7 @@ function buildTools(config: Config): ToolDefinition[] {
             port: cfg.port,
             autoStart: cfg.autoStart,
           },
+          service: cfg.service,
           env: cfg.env.map((entry) => ({
             id: entry.id,
             key: entry.key,
@@ -663,7 +670,7 @@ function buildTools(config: Config): ToolDefinition[] {
     {
       name: 'commission_update',
       description:
-        'Update runtime settings for a commission repository: runCommand, installCommand, port and autoStart. A port change updates active tunnel ingress.',
+        'Update runtime settings for a commission repository: runCommand, installCommand, port, autoStart, and service hosting (hostingMode auto/command/systemd, serviceSetupScript, serviceCli, serviceUnit, envFile). A port change updates active tunnel ingress. For systemd service projects use commission_configure_service to detect the setup script and custom CLI.',
       inputSchema: schema(
         {
           repoId: REPO_ID,
@@ -671,6 +678,32 @@ function buildTools(config: Config): ToolDefinition[] {
           installCommand: { type: 'string' },
           port: { type: 'number' },
           autoStart: { type: 'boolean' },
+          hostingMode: {
+            type: 'string',
+            enum: [...HOSTING_MODES],
+            description:
+              'auto uses service mode when the checkout has a hosting setup script, or when serviceCli or serviceUnit is set; systemd forces it; command uses the plain process runner. Omitted keeps the current mode (new commissions default to auto).',
+          },
+          serviceSetupScript: {
+            type: 'string',
+            description:
+              'Repository-relative hosting setup script, e.g. service/setup.sh.',
+          },
+          serviceCli: {
+            type: 'string',
+            description:
+              'Custom service CLI command, e.g. niko or nyxen (supports `<cli> service start|stop|restart|status`).',
+          },
+          serviceUnit: {
+            type: 'string',
+            description:
+              'Systemd unit used when no custom CLI is set, e.g. niko.service.',
+          },
+          envFile: {
+            type: 'string',
+            description:
+              'Repository-relative worker env file (config default .env; e.g. src/.env). In service mode with .env, the custom CLI template ENV_FILE= path is used when present.',
+          },
         },
         ['repoId'],
       ),
@@ -682,6 +715,34 @@ function buildTools(config: Config): ToolDefinition[] {
           patch.installCommand = args.installCommand;
         if (args.port !== undefined) patch.port = args.port;
         if (args.autoStart !== undefined) patch.autoStart = args.autoStart;
+        for (const key of [
+          'hostingMode',
+          'serviceSetupScript',
+          'serviceCli',
+          'serviceUnit',
+          'envFile',
+        ]) {
+          if (args[key] !== undefined) patch[key] = args[key];
+        }
+        // Switching to systemd without naming the CLI or unit: inspect the
+        // repository so a plain commission_update still does the useful thing.
+        if (
+          patch.hostingMode === 'systemd' &&
+          args.serviceCli === undefined &&
+          args.serviceUnit === undefined &&
+          githubConfigured()
+        ) {
+          try {
+            const detected = await detectProjectService(repo);
+            if (detected.setupScript && args.serviceSetupScript === undefined)
+              patch.serviceSetupScript = detected.setupScript;
+            if (detected.cli) patch.serviceCli = detected.cli;
+            if (detected.unit) patch.serviceUnit = detected.unit;
+            if (args.envFile === undefined) patch.envFile = detected.envFile;
+          } catch {
+            // Detection is a convenience; the explicit patch still applies.
+          }
+        }
         const cfg = await updateCommissionConfig(config, repo.id, patch);
         if (patch.port !== undefined && process.env.CLOUDFLARE_API_TOKEN) {
           try {
@@ -699,6 +760,187 @@ function buildTools(config: Config): ToolDefinition[] {
             port: cfg.port,
             autoStart: cfg.autoStart,
           },
+          service: cfg.service,
+        };
+      },
+    },
+    {
+      name: 'commission_detect_service',
+      description:
+        'Inspect a commission repository for its systemd service design without changing settings: hosting setup script (service/setup.sh), custom service CLI (service/cli/bin/<name>), unit (service/<name>.service) and the env file the CLI reads (e.g. .env or src/.env). Returns the detected values and the current service config.',
+      inputSchema: schema({ repoId: REPO_ID }, ['repoId']),
+      handler: async (args) => {
+        const repo = await resolveRepo(config, str(args, 'repoId'));
+        const cfg = await commissionConfigFor(config, repo.id);
+        if (!githubConfigured()) {
+          throw new HttpError(
+            503,
+            'GITHUB_TOKEN is not configured, so the repository files cannot be inspected. Pass serviceSetupScript, serviceCli and serviceUnit to commission_configure_service instead.',
+          );
+        }
+        let detected: DetectedProjectService;
+        try {
+          detected = await detectProjectService(repo);
+        } catch (error) {
+          if (error instanceof HttpError) throw error;
+          throw new HttpError(
+            502,
+            `Could not inspect ${repo.owner}/${repo.name}: ${(error as Error).message}`,
+          );
+        }
+        return {
+          repoId: repo.id,
+          current: cfg.service,
+          detected,
+          hasSetupScript: Boolean(detected.setupScript),
+          hasCustomCli: Boolean(detected.cli),
+          hasUnit: Boolean(detected.unit),
+          note: detected.setupScript
+            ? `nyx setup runs ${detected.setupScript} automatically in systemd or auto mode.`
+            : 'No hosting setup script was found. Configure serviceSetupScript or use command hosting.',
+        };
+      },
+    },
+    {
+      name: 'commission_configure_service',
+      description:
+        'Configure a commission repository to use its systemd service design. Defaults its hostingMode argument to systemd (the stored commission default is auto) and inspects the repo for the hosting setup script (service/setup.sh), custom CLI (service/cli/bin/niko -> niko) and unit (service/niko.service). During nyx setup the setup script runs automatically, then the worker is managed with `<cli> service start|stop|restart|status` or systemctl when only a unit is set.',
+      inputSchema: schema(
+        {
+          repoId: REPO_ID,
+          hostingMode: {
+            type: 'string',
+            enum: [...HOSTING_MODES],
+            description:
+              'Default systemd. auto picks service mode when the checkout has a hosting setup script, or when serviceCli or serviceUnit is set; command forces the process runner.',
+          },
+          serviceSetupScript: {
+            type: 'string',
+            description:
+              'Repository-relative hosting setup script; auto-detected when omitted.',
+          },
+          serviceCli: {
+            type: 'string',
+            description:
+              'Custom CLI command installed by the setup script, e.g. niko or nyxen; auto-detected when omitted.',
+          },
+          serviceUnit: {
+            type: 'string',
+            description:
+              'Systemd unit used when no custom CLI is set; auto-detected when omitted.',
+          },
+          envFile: {
+            type: 'string',
+            description:
+              'Repository-relative env file the worker reads; auto-detected when omitted (config default .env; in service mode with .env, the CLI template ENV_FILE= path is used when present).',
+          },
+          port: { type: 'number' },
+          runCommand: { type: 'string' },
+          installCommand: { type: 'string' },
+          detect: {
+            type: 'boolean',
+            description:
+              'Inspect the repository for missing fields (default true).',
+          },
+        },
+        ['repoId'],
+      ),
+      handler: async (args) => {
+        const repo = await resolveRepo(config, str(args, 'repoId'));
+        const existing = await commissionConfigFor(config, repo.id);
+        const mode = String(args.hostingMode ?? 'systemd')
+          .trim()
+          .toLowerCase();
+        if (!HOSTING_MODES.includes(mode as (typeof HOSTING_MODES)[number])) {
+          throw new HttpError(
+            400,
+            'hostingMode must be auto, command or systemd',
+          );
+        }
+        const shouldDetect = boolArg(args, 'detect', true);
+        const needsDetection =
+          args.serviceSetupScript === undefined ||
+          args.serviceCli === undefined ||
+          args.serviceUnit === undefined ||
+          args.envFile === undefined;
+        let detected: DetectedProjectService | null = null;
+        let detectionError = '';
+        if (shouldDetect && needsDetection) {
+          if (!githubConfigured()) {
+            detectionError =
+              'GITHUB_TOKEN is not configured, so the repository was not inspected.';
+          } else {
+            try {
+              detected = await detectProjectService(repo);
+            } catch (error) {
+              detectionError = (error as Error).message;
+            }
+          }
+        }
+        const serviceSetupScript =
+          args.serviceSetupScript !== undefined
+            ? args.serviceSetupScript
+            : detected?.setupScript || existing.service.setupScript;
+        const serviceCli =
+          args.serviceCli !== undefined
+            ? args.serviceCli
+            : detected?.cli || existing.service.cli;
+        const serviceUnit =
+          args.serviceUnit !== undefined
+            ? args.serviceUnit
+            : detected?.unit || existing.service.unit;
+        const envFile =
+          args.envFile !== undefined
+            ? args.envFile
+            : detected?.envFile || existing.service.envFile;
+        if (
+          mode === 'systemd' &&
+          !String(serviceCli).trim() &&
+          !String(serviceUnit).trim()
+        ) {
+          throw new HttpError(
+            400,
+            'No custom service CLI or systemd unit was detected. Pass serviceCli (e.g. niko) or serviceUnit (e.g. niko.service), or add service/cli/bin/<name> or service/<name>.service to the repository.',
+          );
+        }
+        const patch: Record<string, unknown> = {
+          hostingMode: mode,
+          serviceSetupScript,
+          serviceCli,
+          serviceUnit,
+          envFile,
+        };
+        if (args.port !== undefined) patch.port = args.port;
+        if (args.runCommand !== undefined) patch.runCommand = args.runCommand;
+        if (args.installCommand !== undefined)
+          patch.installCommand = args.installCommand;
+        const cfg = await updateCommissionConfig(config, repo.id, patch);
+        if (args.port !== undefined && cloudflareConfigured()) {
+          try {
+            const { syncTunnelIngress } = await import('./hosting.ts');
+            await syncTunnelIngress(config, repo.id);
+          } catch {
+            // The settings are saved; ingress sync can be retried by domain_status.
+          }
+        }
+        return {
+          ok: true,
+          repoId: repo.id,
+          runtime: {
+            runCommand: cfg.runCommand,
+            installCommand: cfg.installCommand,
+            port: cfg.port,
+            autoStart: cfg.autoStart,
+          },
+          service: cfg.service,
+          detected,
+          detectionError: detectionError || undefined,
+          setupScriptPresent: Boolean(detected?.setupScript),
+          nextSteps: [
+            'Call commission_rotate_key (or use the existing key) and run `nyx setup <key>` on the client machine.',
+            'nyx setup writes the env file, runs the hosting setup script automatically when it exists, then starts the worker through the custom CLI.',
+            'Use host_push_update or host_command setup_service to re-run the setup script and restart the service after changes.',
+          ],
         };
       },
     },
@@ -822,7 +1064,7 @@ function buildTools(config: Config): ToolDefinition[] {
     {
       name: 'host_command',
       description:
-        'Queue a command for one host (hostId) or all hosts of the repo: update, restart, start, stop, run (command), write_file (path, content), read_file (path), logs, tunnel, env. Output is saved for host_command_status.',
+        'Queue a command for one host (hostId) or all hosts of the repo: update, restart, start, stop, run (command), write_file (path, content), read_file (path), logs, tunnel, env, setup_service (run the project hosting setup script again). In systemd service mode start/stop/restart/logs/update use the custom service CLI or systemctl. Output is saved for host_command_status.',
       inputSchema: schema(
         {
           repoId: REPO_ID,
@@ -908,7 +1150,7 @@ function buildTools(config: Config): ToolDefinition[] {
     {
       name: 'host_push_update',
       description:
-        'Push the latest repository update to running hosts: git fetch/reset to the default branch, run the install command, and restart the app.',
+        'Push the latest repository update to running hosts: git fetch/reset to the default branch, run the install command, re-run the project hosting setup script when present, and restart the app or systemd service.',
       inputSchema: schema(
         {
           repoId: REPO_ID,
@@ -1198,6 +1440,7 @@ function buildTools(config: Config): ToolDefinition[] {
             port: cfg.port,
             autoStart: cfg.autoStart,
           },
+          service: cfg.service,
         };
       },
     },
@@ -1215,7 +1458,7 @@ const SERVER_INFO = {
 };
 
 const INSTRUCTIONS =
-  'Use docs_list and docs_read first for full documentation. Tools manage commission repositories, environment variables, hosts (logs and remote commands), custom domains with Cloudflare tunnels, and invoices.';
+  'Use docs_list and docs_read first for full documentation. Tools manage commission repositories, systemd service hosting with custom project CLIs, environment variables, hosts (logs and remote commands), custom domains with Cloudflare tunnels, and invoices.';
 
 interface RpcError {
   code: number;
