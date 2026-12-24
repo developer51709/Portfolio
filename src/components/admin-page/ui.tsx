@@ -160,15 +160,18 @@ export const PrimaryButton = ({
   disabled,
   onClick,
   className = '',
+  'data-discord-login': discordLogin,
 }: {
   children: ReactNode;
   type?: 'button' | 'submit';
   disabled?: boolean;
   onClick?: () => void;
   className?: string;
+  'data-discord-login'?: string;
 }) => (
   <motion.button
     type={type}
+    data-discord-login={discordLogin}
     disabled={disabled}
     onClick={onClick}
     whileTap={disabled ? undefined : { scale: 0.95, borderRadius: 16 }}

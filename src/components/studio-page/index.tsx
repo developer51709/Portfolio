@@ -1583,6 +1583,7 @@ const StudioPage = () => {
 
           <a
             href="/api/stream/login"
+            data-discord-login="/api/stream/login"
             className="mt-5 inline-flex h-11 items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-primary-content"
           >
             Sign in with Discord

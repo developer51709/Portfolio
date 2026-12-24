@@ -16,6 +16,7 @@ import {
   FaCheck,
   FaCode,
   FaCopy,
+  FaDiscord,
   FaDownload,
   FaEnvelope,
   FaEnvelopeOpen,
@@ -74,6 +75,7 @@ const ICONS: Record<string, ComponentType<{ className?: string }>> = {
   clipboard: FaCopy,
   code: FaCode,
   copy: FaCopy,
+  discord: FaDiscord,
   download: FaDownload,
   edit: FaPen,
   external: FaExternalLinkAlt,
@@ -96,6 +98,13 @@ const ICONS: Record<string, ComponentType<{ className?: string }>> = {
 };
 
 type MenuItem = ContextMenuExtra;
+
+/** The sign-in link for a Discord client with its own login session. */
+function discordLoginPath(path: string, client: 'canary' | 'ptb'): string {
+  const url = new URL(path, window.location.origin);
+  url.searchParams.set('client', client);
+  return `${url.pathname}${url.search}${url.hash}`;
+}
 
 /** Where the menu belongs, in page coordinates, so it scrolls with the page. */
 type OpenMenu = {
@@ -213,7 +222,31 @@ export function ContextMenuHost() {
       const link = element?.closest<HTMLAnchorElement>('a[href]');
       const image = element?.closest<HTMLImageElement>('img[src]');
       const selection = selectionAt(element);
-      const items: MenuItem[] = contextMenuExtras(element);
+      const signInPath =
+        element?.closest<HTMLElement>('[data-discord-login]')?.dataset
+          .discordLogin;
+      const items: MenuItem[] = [];
+      if (signInPath) {
+        items.push(
+          {
+            key: 'discord-login-canary',
+            label: 'Sign in with Discord Canary',
+            icon: 'discord',
+            action: () => {
+              window.location.href = discordLoginPath(signInPath, 'canary');
+            },
+          },
+          {
+            key: 'discord-login-ptb',
+            label: 'Sign in with Discord PTB',
+            icon: 'discord',
+            action: () => {
+              window.location.href = discordLoginPath(signInPath, 'ptb');
+            },
+          },
+        );
+      }
+      items.push(...contextMenuExtras(element));
 
       if (selection) {
         items.push({

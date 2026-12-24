@@ -261,6 +261,7 @@ const ReviewDialog = ({
                 </p>
                 <a
                   href="/api/reviews/login"
+                  data-discord-login="/api/reviews/login"
                   className="btn btn-primary w-full mt-5 h-11 rounded-full gap-2"
                 >
                   <FaDiscord className="w-4 h-4" /> Sign in with Discord

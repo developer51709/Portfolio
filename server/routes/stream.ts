@@ -27,6 +27,7 @@ import {
   isSecureRequest,
   OAuthStates,
   parseCookies,
+  parseDiscordLoginClient,
   requestOrigin,
   type AdminUser,
 } from '../auth.ts';
@@ -223,7 +224,14 @@ export function createStreamRoutes(
       }
 
       const state = states.create();
-      return redirect(discordAuthorizeUrl(discord, state, 'none'), [
+      return redirect(
+        discordAuthorizeUrl(
+          discord,
+          state,
+          'none',
+          parseDiscordLoginClient(context.url.searchParams.get('client')),
+        ),
+        [
         buildCookie(STREAM_STATE_COOKIE, state, {
           maxAgeSeconds: 600,
           secure: isSecureRequest(context),

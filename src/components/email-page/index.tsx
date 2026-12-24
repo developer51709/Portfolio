@@ -755,6 +755,7 @@ const EmailPage = () => {
           ) : (
             <PrimaryButton
               className="w-full"
+              data-discord-login="/api/email/login"
               onClick={() => {
                 window.location.href = '/api/email/login';
               }}

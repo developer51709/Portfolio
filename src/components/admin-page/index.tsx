@@ -345,6 +345,7 @@ const SignIn = ({ session }: { session: AdminSession | null }) => {
           </div>
         ) : (
           <PrimaryButton
+            data-discord-login="/api/admin/login"
             onClick={() => (window.location.href = '/api/admin/login')}
           >
             <FaDiscord className="w-4 h-4" /> Sign in with Discord

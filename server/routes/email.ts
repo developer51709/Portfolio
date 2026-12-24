@@ -17,6 +17,7 @@ import {
   isSecureRequest,
   OAuthStates,
   parseCookies,
+  parseDiscordLoginClient,
   requestOrigin,
   Sessions,
   type AdminUser,
@@ -211,7 +212,14 @@ export function createEmailRoutes(
         throw new HttpError(503, 'ADMIN_DISCORD_ID is not configured');
       }
       const state = states.create();
-      return redirect(discordAuthorizeUrl(discord, state, 'none'), [
+      return redirect(
+        discordAuthorizeUrl(
+          discord,
+          state,
+          'none',
+          parseDiscordLoginClient(context.url.searchParams.get('client')),
+        ),
+        [
         buildCookie(EMAIL_STATE_COOKIE, state, {
           maxAgeSeconds: 600,
           secure: isSecureRequest(context),

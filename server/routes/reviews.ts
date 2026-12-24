@@ -20,6 +20,7 @@ import {
   isSecureRequest,
   OAuthStates,
   parseCookies,
+  parseDiscordLoginClient,
   requestOrigin,
   Sessions,
 } from '../auth.ts';
@@ -105,7 +106,14 @@ export function createReviewRoutes(dataDir: string): ReviewRoutes {
       }
 
       const state = states.create();
-      return redirect(discordAuthorizeUrl(discord, state), [
+      return redirect(
+        discordAuthorizeUrl(
+          discord,
+          state,
+          undefined,
+          parseDiscordLoginClient(context.url.searchParams.get('client')),
+        ),
+        [
         buildCookie(REVIEW_STATE_COOKIE, state, {
           maxAgeSeconds: 600,
           secure: isSecureRequest(context),

@@ -209,12 +209,29 @@ export function discordConfig(
   };
 }
 
+/** Discord web clients with their own login sessions, for multi-account testing. */
+export type DiscordLoginClient = 'stable' | 'canary' | 'ptb';
+
+export function parseDiscordLoginClient(
+  value: string | null | undefined,
+): DiscordLoginClient {
+  return value === 'canary' || value === 'ptb' ? value : 'stable';
+}
+
 export function discordAuthorizeUrl(
   config: DiscordConfig,
   state: string,
   /** `none` skips the consent screen; visitors need it the first time. */
   prompt?: 'none' | 'consent',
+  /** Which Discord web client handles the sign-in; each has its own session. */
+  client: DiscordLoginClient = 'stable',
 ): string {
+  const host =
+    client === 'canary'
+      ? 'canary.discord.com'
+      : client === 'ptb'
+        ? 'ptb.discord.com'
+        : 'discord.com';
   const params = new URLSearchParams({
     client_id: config.clientId,
     response_type: 'code',
@@ -223,7 +240,7 @@ export function discordAuthorizeUrl(
     state,
   });
   if (prompt) params.set('prompt', prompt);
-  return `https://discord.com/oauth2/authorize?${params.toString()}`;
+  return `https://${host}/oauth2/authorize?${params.toString()}`;
 }
 
 export async function exchangeDiscordCode(

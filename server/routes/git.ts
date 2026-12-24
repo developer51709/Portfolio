@@ -35,6 +35,7 @@ import {
   isSecureRequest,
   OAuthStates,
   parseCookies,
+  parseDiscordLoginClient,
   requestOrigin,
   Sessions,
   type AdminUser,
@@ -324,7 +325,14 @@ export function createGitRoutes(
         );
       }
       const state = states.create();
-      return redirect(discordAuthorizeUrl(discord, state, 'none'), [
+      return redirect(
+        discordAuthorizeUrl(
+          discord,
+          state,
+          'none',
+          parseDiscordLoginClient(context.url.searchParams.get('client')),
+        ),
+        [
         buildCookie(GIT_STATE_COOKIE, state, {
           maxAgeSeconds: 600,
           secure: isSecureRequest(context),

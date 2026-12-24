@@ -697,6 +697,7 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
         ) : session.configured.discord ? (
           <button
             type="button"
+            data-discord-login="/api/git/login"
             onClick={startSignIn}
             className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-content transition-opacity hover:opacity-90"
           >
@@ -776,6 +777,7 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
           {!session.authenticated && session.configured.discord && (
             <button
               type="button"
+              data-discord-login="/api/git/login"
               onClick={startSignIn}
               className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-content"
             >
@@ -884,6 +886,7 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
         {!session.authenticated && session.configured.discord && (
           <button
             type="button"
+            data-discord-login="/api/git/login"
             onClick={startSignIn}
             className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-content"
           >

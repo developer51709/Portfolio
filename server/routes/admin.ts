@@ -18,6 +18,7 @@ import {
   isSecureRequest,
   OAuthStates,
   parseCookies,
+  parseDiscordLoginClient,
   requestOrigin,
   SESSION_COOKIE,
   Sessions,
@@ -204,7 +205,14 @@ export function createAdminRoutes(config: Config): AdminRoutes {
       }
 
       const state = states.create();
-      return redirect(discordAuthorizeUrl(discord, state, 'none'), [
+      return redirect(
+        discordAuthorizeUrl(
+          discord,
+          state,
+          'none',
+          parseDiscordLoginClient(context.url.searchParams.get('client')),
+        ),
+        [
         buildCookie(STATE_COOKIE, state, {
           maxAgeSeconds: 600,
           secure: isSecureRequest(context),
