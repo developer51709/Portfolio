@@ -1248,6 +1248,152 @@ svg {
   color: var(--syntax-operator, #9aa0ad);
 }
 
+/* Markdown file preview in the git viewer, drawn with the site palette. */
+.git-markdown {
+  box-sizing: border-box;
+  max-height: min(68dvh, 640px);
+  margin-top: 1rem;
+  padding: 1.25rem;
+  overflow: auto;
+  color: var(--color-base-content);
+  border-radius: 20px;
+  background: var(--color-panel);
+  font-size: 0.8125rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.git-markdown > :first-child {
+  margin-top: 0;
+}
+
+.git-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.git-markdown h1,
+.git-markdown h2,
+.git-markdown h3,
+.git-markdown h4,
+.git-markdown h5,
+.git-markdown h6 {
+  margin: 1.3em 0 0.55em;
+  color: var(--color-base-content);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.git-markdown h1 {
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--color-line);
+  font-size: 1.6em;
+}
+
+.git-markdown h2 {
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--color-line);
+  font-size: 1.35em;
+}
+
+.git-markdown h3 {
+  font-size: 1.18em;
+}
+
+.git-markdown h4 {
+  font-size: 1.05em;
+}
+
+.git-markdown p {
+  margin: 0.75em 0;
+}
+
+.git-markdown a.git-md-link {
+  color: var(--color-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.git-markdown blockquote {
+  margin: 0.9em 0;
+  padding: 0.5em 0 0.5em 1em;
+  color: var(--color-muted);
+  border-left: 3px solid var(--color-primary);
+  border-radius: 0 10px 10px 0;
+  background: var(--color-field);
+}
+
+.git-markdown ul,
+.git-markdown ol {
+  margin: 0.75em 0;
+  padding-left: 1.5em;
+}
+
+.git-markdown ul {
+  list-style: disc;
+}
+
+.git-markdown ol {
+  list-style: decimal;
+}
+
+.git-markdown li {
+  margin: 0.25em 0;
+}
+
+.git-markdown li.git-md-task {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45em;
+  list-style: none;
+}
+
+.git-markdown li.git-md-task input {
+  accent-color: var(--color-primary);
+}
+
+.git-markdown hr {
+  margin: 1.35em 0;
+  border: 0;
+  border-top: 1px solid var(--color-line);
+}
+
+.git-markdown .git-md-table-wrap {
+  margin: 1em 0;
+  overflow-x: auto;
+}
+
+.git-markdown table.git-md-table {
+  min-width: 60%;
+  border-collapse: collapse;
+}
+
+.git-markdown table.git-md-table th,
+.git-markdown table.git-md-table td {
+  padding: 0.45em 0.75em;
+  border: 1px solid var(--color-line);
+  text-align: left;
+}
+
+.git-markdown table.git-md-table th {
+  background: var(--color-field);
+  font-weight: 600;
+}
+
+.git-markdown code.git-md-inline-code {
+  padding: 0.15em 0.4em;
+  border-radius: 6px;
+  background: var(--color-tint-strong);
+  font-size: 0.92em;
+}
+
+.git-markdown img.git-md-image {
+  max-width: 100%;
+  height: auto;
+  margin: 0.5em 0;
+  border-radius: 12px;
+  background: var(--color-field);
+}
+
 .discord-code-token.is-added {
   color: var(--color-success);
 }

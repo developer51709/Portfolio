@@ -25,6 +25,7 @@ import type {
 } from '../../interfaces/git';
 import { ApiError, PrimaryButton, api, message } from '../admin-page/ui';
 import { highlightLines } from './code-highlight';
+import GitMarkdownPreview from './markdown-preview';
 import SiteBackground from '../site-background';
 import {
   copyWithNotice,
@@ -47,6 +48,48 @@ const formatSize = (bytes: number): string => {
 
 const isImagePath = (path: string): boolean =>
   /\.(png|jpe?g|gif|webp|svg|ico|avif)$/i.test(path);
+
+type PreviewKind = 'markdown' | 'svg' | 'html';
+
+const previewKindForPath = (path: string): PreviewKind | null => {
+  const lower = path.toLowerCase();
+  if (/\.(md|markdown|mdown|mkd|mdwn|mdx)$/.test(lower)) return 'markdown';
+  if (/\.svg$/.test(lower)) return 'svg';
+  if (/\.(html?|xhtml)$/.test(lower)) return 'html';
+  return null;
+};
+
+const normalizeRepoRelative = (value: string): string => {
+  const parts: string[] = [];
+  for (const part of value.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      parts.pop();
+      continue;
+    }
+    parts.push(part);
+  }
+  return parts.join('/');
+};
+
+const resolveRepoPreviewUrl = (
+  repoId: string,
+  currentPath: string,
+  url: string,
+): string => {
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('#')) return trimmed;
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(trimmed)) return trimmed;
+  const hashIndex = trimmed.indexOf('#');
+  const hash = hashIndex >= 0 ? trimmed.slice(hashIndex) : '';
+  const withoutHash = hashIndex >= 0 ? trimmed.slice(0, hashIndex) : trimmed;
+  const pathPart = withoutHash.split('?')[0] ?? '';
+  if (!pathPart) return hash;
+  const target = pathPart.startsWith('/')
+    ? normalizeRepoRelative(pathPart)
+    : normalizeRepoRelative(`${parentRepoPath(currentPath)}/${pathPart}`);
+  return target ? `${rawFileUrl(repoId, target)}${hash}` : hash;
+};
 
 const LANGUAGE_BY_EXTENSION: Record<string, string> = {
   py: 'python',
@@ -132,6 +175,7 @@ const GitPage = () => {
 
   const [file, setFile] = useState<GitFileResponse | null>(null);
   const [fileLoading, setFileLoading] = useState(false);
+  const [viewMode, setViewMode] = useState<'preview' | 'code'>('code');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [commitMessage, setCommitMessage] = useState('');
@@ -270,6 +314,7 @@ const GitPage = () => {
       setPath('');
       setEntries([]);
       setFile(null);
+      setViewMode('code');
       setEditing(false);
     },
     [selectedRepoId, loadTree],
@@ -288,6 +333,7 @@ const GitPage = () => {
         setFile(data);
         setDraft(data.content ?? '');
         setCommitMessage(`Update ${data.path}`);
+        setViewMode(previewKindForPath(data.path) ? 'preview' : 'code');
         if (
           openEditor &&
           !data.binary &&
@@ -837,6 +883,13 @@ const GitPage = () => {
   ]);
 
   const crumbs = path ? path.split('/') : [];
+  const filePreviewKind = file ? previewKindForPath(file.path) : null;
+  const canPreviewFile =
+    Boolean(filePreviewKind) &&
+    file !== null &&
+    !file.binary &&
+    !file.tooLarge &&
+    file.content !== null;
 
   if (loading) {
     return (
@@ -1326,6 +1379,38 @@ const GitPage = () => {
                               {file.sha ? ` · ${file.sha.slice(0, 7)}` : ''}
                             </p>
                           </div>
+                          {!editing && canPreviewFile && (
+                            <div
+                              className="inline-flex h-9 items-center rounded-full bg-field p-0.5 text-xs font-semibold"
+                              role="group"
+                              aria-label="File view"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setViewMode('preview')}
+                                aria-pressed={viewMode === 'preview'}
+                                className={`inline-flex h-8 items-center rounded-full px-3 transition-colors ${
+                                  viewMode === 'preview'
+                                    ? 'bg-primary text-primary-content'
+                                    : 'text-base-content/60 hover:text-base-content'
+                                }`}
+                              >
+                                Preview
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setViewMode('code')}
+                                aria-pressed={viewMode === 'code'}
+                                className={`inline-flex h-8 items-center rounded-full px-3 transition-colors ${
+                                  viewMode === 'code'
+                                    ? 'bg-primary text-primary-content'
+                                    : 'text-base-content/60 hover:text-base-content'
+                                }`}
+                              >
+                                Code
+                              </button>
+                            </div>
+                          )}
                           {!editing &&
                             hasWrite &&
                             !file.binary &&
@@ -1439,31 +1524,67 @@ const GitPage = () => {
                               ))}
                           </div>
                         ) : (
-                          <pre
-                            className="git-code mt-4 max-h-[min(68dvh,640px)] overflow-auto rounded-[20px] bg-panel text-xs text-base-content/90"
-                            data-language={
-                              languageForPath(file.path) || 'plain text'
-                            }
-                          >
-                            <code>
-                              {highlightLines(
-                                file.content ?? '',
-                                languageForPath(file.path),
-                              ).map((tokens, index) => (
-                                <span key={index} className="git-code-line">
-                                  <span
-                                    className="git-code-lineno"
-                                    aria-hidden="true"
-                                  >
-                                    {index + 1}
-                                  </span>
-                                  <span className="git-code-linecontent">
-                                    {tokens.length > 0 ? tokens : '\u200b'}
-                                  </span>
-                                </span>
-                              ))}
-                            </code>
-                          </pre>
+                          <>
+                            {filePreviewKind &&
+                            viewMode === 'preview' &&
+                            canPreviewFile ? (
+                              filePreviewKind === 'markdown' ? (
+                                <GitMarkdownPreview
+                                  content={file.content ?? ''}
+                                  resolveUrl={(url) =>
+                                    resolveRepoPreviewUrl(
+                                      selectedRepo.id,
+                                      file.path,
+                                      url,
+                                    )
+                                  }
+                                />
+                              ) : filePreviewKind === 'svg' ? (
+                                <div className="mt-4 grid min-h-[320px] place-items-center overflow-auto rounded-[20px] bg-panel p-6">
+                                  {rawUrl ? (
+                                    <img
+                                      src={rawUrl}
+                                      alt={file.name}
+                                      className="max-h-[min(68dvh,640px)] max-w-full object-contain"
+                                    />
+                                  ) : null}
+                                </div>
+                              ) : (
+                                <iframe
+                                  title={`Preview of ${file.name}`}
+                                  sandbox=""
+                                  srcDoc={file.content ?? ''}
+                                  className="mt-4 h-[min(68dvh,640px)] min-h-[320px] w-full rounded-[20px] border-0 bg-panel"
+                                />
+                              )
+                            ) : (
+                              <pre
+                                className="git-code mt-4 max-h-[min(68dvh,640px)] overflow-auto rounded-[20px] bg-panel text-xs text-base-content/90"
+                                data-language={
+                                  languageForPath(file.path) || 'plain text'
+                                }
+                              >
+                                <code>
+                                  {highlightLines(
+                                    file.content ?? '',
+                                    languageForPath(file.path),
+                                  ).map((tokens, index) => (
+                                    <span key={index} className="git-code-line">
+                                      <span
+                                        className="git-code-lineno"
+                                        aria-hidden="true"
+                                      >
+                                        {index + 1}
+                                      </span>
+                                      <span className="git-code-linecontent">
+                                        {tokens.length > 0 ? tokens : '\u200b'}
+                                      </span>
+                                    </span>
+                                  ))}
+                                </code>
+                              </pre>
+                            )}
+                          </>
                         )}
                       </>
                     ) : (
