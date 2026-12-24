@@ -24,6 +24,7 @@ import type {
   GitTreeResponse,
 } from '../../interfaces/git';
 import { ApiError, PrimaryButton, api, message } from '../admin-page/ui';
+import { highlightCode } from '../discord-code-block/index';
 import SiteBackground from '../site-background';
 import {
   copyWithNotice,
@@ -46,6 +47,49 @@ const formatSize = (bytes: number): string => {
 
 const isImagePath = (path: string): boolean =>
   /\.(png|jpe?g|gif|webp|svg|ico|avif)$/i.test(path);
+
+const LANGUAGE_BY_EXTENSION: Record<string, string> = {
+  py: 'python',
+  pyw: 'python',
+  pyi: 'python',
+  ts: 'typescript',
+  tsx: 'tsx',
+  mts: 'typescript',
+  cts: 'typescript',
+  js: 'javascript',
+  jsx: 'jsx',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  css: 'css',
+  scss: 'scss',
+  sass: 'sass',
+  less: 'less',
+  html: 'html',
+  htm: 'html',
+  vue: 'vue',
+  xml: 'xml',
+  svg: 'svg',
+  json: 'json',
+  jsonc: 'jsonc',
+  json5: 'json5',
+  yml: 'yaml',
+  yaml: 'yaml',
+  sh: 'bash',
+  bash: 'bash',
+  zsh: 'bash',
+  sql: 'sql',
+  md: 'markdown',
+  markdown: 'markdown',
+  diff: 'diff',
+  patch: 'diff',
+};
+
+const languageForPath = (path: string): string => {
+  const name = path.split('/').pop()?.toLowerCase() ?? '';
+  const dot = name.lastIndexOf('.');
+  if (dot < 0) return '';
+  return LANGUAGE_BY_EXTENSION[name.slice(dot + 1)] ?? '';
+};
 
 const rawFileUrl = (repoId: string, filePath: string): string =>
   `${window.location.origin}/api/git/repos/${encodeURIComponent(
@@ -1395,8 +1439,18 @@ const GitPage = () => {
                               ))}
                           </div>
                         ) : (
-                          <pre className="mt-4 max-h-[min(68dvh,640px)] overflow-auto rounded-[20px] bg-panel p-4 text-xs leading-relaxed text-base-content/85">
-                            <code>{file.content ?? ''}</code>
+                          <pre
+                            className="git-code mt-4 max-h-[min(68dvh,640px)] overflow-auto rounded-[20px] bg-panel p-4 text-xs leading-relaxed text-base-content/85"
+                            data-language={
+                              languageForPath(file.path) || 'plain text'
+                            }
+                          >
+                            <code>
+                              {highlightCode(
+                                file.content ?? '',
+                                languageForPath(file.path),
+                              )}
+                            </code>
                           </pre>
                         )}
                       </>

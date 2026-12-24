@@ -1158,6 +1158,17 @@ svg {
   color: inherit;
 }
 
+/* The git file viewer reuses the Discord token layout with a few stronger
+   colours for keys, attributes and operators, so CSS, HTML and JSON read
+   clearly on the panel. */
+.git-code .discord-code-property {
+  color: var(--color-warning);
+}
+
+.git-code .discord-code-operator {
+  color: var(--color-muted);
+}
+
 .discord-code-token.is-added {
   color: var(--color-success);
 }

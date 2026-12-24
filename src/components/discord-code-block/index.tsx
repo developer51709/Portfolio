@@ -437,6 +437,11 @@ function tokenClass(kind: TokenKind) {
   return `discord-code-token discord-code-${kind}`;
 }
 
+/** Highlight code for a language name, alias or fence id. */
+export function highlightCode(code: string, language = ''): ReactNode[] {
+  return tokenSpans(code, languageFor(language));
+}
+
 function tokenSpans(code: string, language: Language): ReactNode[] {
   if (!code) return [''];
   if (language.diff) {
