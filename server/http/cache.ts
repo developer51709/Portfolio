@@ -1,23 +1,13 @@
 /**
- * The response cache: one JSON file per route+query under DATA_DIR/cache.
+ * The response cache, stored in the `cache_entries` collection in MongoDB.
  *
- * It survives restarts and reboots, so the VM answers from disk instead of
- * waiting on GitHub, Spotify, Twitch or the social scrapers — and it keeps
- * working when those upstreams are slow or down.
+ * It survives restarts, so the VM answers from the database instead of waiting
+ * on GitHub, Spotify, Twitch or the social scrapers — and it keeps working when
+ * those upstreams are slow or down. Entries are keyed by the SHA-256 hash of
+ * the route+query, the same key the old JSON files used.
  */
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-
-export interface CacheEntry {
-  key: string;
-  status: number;
-  contentType: string;
-  /** Base64 so binary responses (SVG cards, images) round-trip unchanged. */
-  body: string;
-  storedAt: number;
-  expiresAt: number;
-}
+import { CACHE_COLLECTION, getDb, type StoredCacheEntry } from '../mongo.ts';
 
 export interface CachedResponse {
   status: number;
@@ -28,18 +18,19 @@ export interface CachedResponse {
 }
 
 export class ResponseCache {
-  constructor(private readonly directory: string) {}
-
-  private file(key: string): string {
-    const hash = createHash('sha256').update(key).digest('hex');
-    return path.join(this.directory, hash.slice(0, 2), `${hash}.json`);
+  private id(key: string): string {
+    return createHash('sha256').update(key).digest('hex');
   }
 
   async read(key: string): Promise<CachedResponse | null> {
     try {
-      const raw = await readFile(this.file(key), 'utf8');
-      const entry = JSON.parse(raw) as Partial<CacheEntry>;
-      if (entry.key !== key || typeof entry.body !== 'string') return null;
+      const db = await getDb();
+      const entry = await db
+        .collection<StoredCacheEntry>(CACHE_COLLECTION)
+        .findOne({ _id: this.id(key) });
+      if (!entry || entry.key !== key || typeof entry.body !== 'string') {
+        return null;
+      }
       return {
         status: Number(entry.status ?? 200),
         contentType: entry.contentType ?? 'application/octet-stream',
@@ -47,7 +38,11 @@ export class ResponseCache {
         storedAt: Number(entry.storedAt ?? 0),
         expiresAt: Number(entry.expiresAt ?? 0),
       };
-    } catch {
+    } catch (error) {
+      console.error(
+        `Could not read cache entry ${key}:`,
+        (error as Error).message,
+      );
       return null;
     }
   }
@@ -55,14 +50,15 @@ export class ResponseCache {
   /** Drop one key, so an edit that changes its output shows on the next fetch. */
   async remove(key: string): Promise<void> {
     try {
-      await unlink(this.file(key));
+      const db = await getDb();
+      await db
+        .collection<StoredCacheEntry>(CACHE_COLLECTION)
+        .deleteOne({ _id: this.id(key) });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        console.error(
-          `Could not remove cache entry ${key}:`,
-          (error as Error).message,
-        );
-      }
+      console.error(
+        `Could not remove cache entry ${key}:`,
+        (error as Error).message,
+      );
     }
   }
 
@@ -71,10 +67,10 @@ export class ResponseCache {
     response: { status: number; contentType: string; body: Buffer },
     ttlMs: number,
   ): Promise<void> {
-    const file = this.file(key);
-    await mkdir(path.dirname(file), { recursive: true });
     const storedAt = Date.now();
-    const entry: CacheEntry = {
+    const id = this.id(key);
+    const entry: StoredCacheEntry = {
+      _id: id,
       key,
       status: response.status,
       contentType: response.contentType,
@@ -82,9 +78,9 @@ export class ResponseCache {
       storedAt,
       expiresAt: storedAt + ttlMs,
     };
-    // Write then rename so a crashed write never leaves a half-read entry.
-    const temporary = `${file}.${process.pid}.tmp`;
-    await writeFile(temporary, JSON.stringify(entry));
-    await rename(temporary, file);
+    const db = await getDb();
+    await db
+      .collection<StoredCacheEntry>(CACHE_COLLECTION)
+      .replaceOne({ _id: id }, entry, { upsert: true });
   }
 }

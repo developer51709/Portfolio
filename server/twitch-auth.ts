@@ -4,7 +4,7 @@
  * Public stream data (title, game, viewers) comes from Twitch's Helix API,
  * which needs a token. The owner connects their channel once from the console:
  * the site sends them to Twitch, Twitch sends back a code, and the code becomes
- * an access token and a refresh token on the data disk. The tokens never reach
+ * an access token and a refresh token in MongoDB. The tokens never reach
  * the browser — the page reads `/api/twitch/live` instead.
  */
 import path from 'node:path';

@@ -14,8 +14,12 @@ export interface Config {
   /** Repository root; `dist/` and `dist-server/` live under it. */
   root: string;
   distDir: string;
-  /** Directory for the on-disk response cache. */
+  /** Legacy local data directory, read once by the MongoDB migration. */
   dataDir: string;
+  /** MongoDB connection string; all persistent data is stored there. */
+  mongoUri: string | null;
+  /** Database name override when the URI does not name one. */
+  mongoDb: string | null;
   /** Origins allowed to call the API cross-origin. Empty means "any origin". */
   allowedOrigins: string[];
   /** Default freshness for cached API responses. */
@@ -124,6 +128,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       ? path.resolve(env.DIST_DIR)
       : path.join(root, 'dist'),
     dataDir: env.DATA_DIR ? path.resolve(env.DATA_DIR) : '/var/lib/nyxen',
+    mongoUri: env.MONGODB_URI?.trim() || null,
+    mongoDb: env.MONGODB_DB?.trim() || null,
     allowedOrigins: list(env.ALLOWED_ORIGINS),
     defaultTtlMs: number(env.CACHE_TTL_SECONDS, 60) * 1000,
     staleTtlMs: number(env.STALE_TTL_SECONDS, 6 * 60 * 60) * 1000,

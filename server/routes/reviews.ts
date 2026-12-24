@@ -56,7 +56,9 @@ export function createReviewRoutes(dataDir: string): ReviewRoutes {
   const loginLimited = rateLimiter(10, 60_000);
   const submitLimited = rateLimiter(5, 10 * 60_000);
 
-  const sessionUser = (context: RouteContext): ReviewAuthor | null => {
+  const sessionUser = async (
+    context: RouteContext,
+  ): Promise<ReviewAuthor | null> => {
     const cookies = parseCookies(context.request.headers.get('cookie'));
     return sessions.get(cookies[REVIEWER_COOKIE]);
   };
@@ -76,7 +78,7 @@ export function createReviewRoutes(dataDir: string): ReviewRoutes {
     },
 
     async session(context) {
-      const user = sessionUser(context);
+      const user = await sessionUser(context);
       return json(
         {
           authenticated: Boolean(user),
@@ -142,7 +144,7 @@ export function createReviewRoutes(dataDir: string): ReviewRoutes {
       // Signing in again also refreshes the reviews this account already wrote.
       await syncReviewAuthor(dataDir, profile);
 
-      const session = sessions.create(profile);
+      const session = await sessions.create(profile);
       return redirect('/reviews?review=1', [
         buildCookie(REVIEWER_COOKIE, session, {
           maxAgeSeconds: SESSION_SECONDS,
@@ -153,7 +155,7 @@ export function createReviewRoutes(dataDir: string): ReviewRoutes {
     },
 
     async submit(context) {
-      const user = sessionUser(context);
+      const user = await sessionUser(context);
       if (!user) {
         throw new HttpError(401, 'Sign in with Discord to leave a review');
       }

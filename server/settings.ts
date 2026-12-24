@@ -645,7 +645,7 @@ export async function updateSettings(
   }
 
   return storeFor(dataDir).update((stored) => {
-    // The file on disk may predate a settings group, so start from the same
+    // The stored document may predate a settings group, so start from the same
     // filled-in shape the readers use.
     const current = normalize(stored);
     const next: SiteSettings = {

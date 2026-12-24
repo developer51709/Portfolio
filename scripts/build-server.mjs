@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * Bundles the TypeScript server in `server/` into `dist-server/server.mjs`.
+ * Bundles the TypeScript server in `server/` into `dist-server/server.mjs` and
+ * the MongoDB migration script into `dist-server/migrate.mjs`.
  *
- * The result is one self-contained ESM file: no `node_modules` are needed at
+ * The result is self-contained ESM files: no `node_modules` are needed at
  * runtime, so the VM only installs dependencies to build the site. `--watch`
  * keeps rebuilding after changes.
  */
@@ -14,14 +15,23 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const watch = process.argv.includes('--watch');
 
 const options = {
-  entryPoints: [path.join(root, 'server/index.ts')],
-  outfile: path.join(root, 'dist-server/server.mjs'),
+  entryPoints: {
+    server: path.join(root, 'server/index.ts'),
+    migrate: path.join(root, 'server/migrate.ts'),
+  },
+  outdir: path.join(root, 'dist-server'),
+  outExtension: { '.js': '.mjs' },
   bundle: true,
   format: 'esm',
   platform: 'node',
   target: 'node20',
   sourcemap: false,
   logLevel: 'info',
+  // The MongoDB driver is CommonJS and requires Node built-ins behind the
+  // scenes; give the bundle a real require so those calls work in ESM output.
+  banner: {
+    js: "import { createRequire as __createRequire } from 'node:module';\nconst require = __createRequire(import.meta.url);",
+  },
   // Node built-ins stay external; everything we wrote is bundled.
   packages: 'bundle',
 };
@@ -32,5 +42,7 @@ if (watch) {
   console.log('Watching server/ for changes');
 } else {
   await build(options);
-  console.log('Bundled the server into dist-server/server.mjs');
+  console.log(
+    'Bundled the server into dist-server/server.mjs and dist-server/migrate.mjs',
+  );
 }

@@ -7,7 +7,6 @@
  * subdomain; CLI requests authenticate with a per-user token minted here, not
  * with the owner's GitHub token.
  */
-import path from 'node:path';
 import type { Config } from '../config.ts';
 import {
   buildCookie,
@@ -144,11 +143,9 @@ export interface GitRoutes {
 
 export function createGitRoutes(
   config: Config,
-  ownerOf: (context: RouteContext) => AdminUser | null,
+  ownerOf: (context: RouteContext) => Promise<AdminUser | null>,
 ): GitRoutes {
-  const sessions = new Sessions<AdminUser>(
-    path.join(config.dataDir, 'git-sessions.json'),
-  );
+  const sessions = new Sessions<AdminUser>('git');
   const states = new OAuthStates();
   const loginLimited = rateLimiter(10, 60_000);
   const tokenLimited = rateLimiter(10, 60_000);
@@ -192,13 +189,13 @@ export function createGitRoutes(
   };
 
   const gitUser = async (context: RouteContext): Promise<GitUser | null> => {
-    const owner = ownerOf(context);
+    const owner = await ownerOf(context);
     if (owner) {
       return { ...owner, role: 'owner', label: 'Owner' };
     }
     const cookies = parseCookies(context.request.headers.get('cookie'));
     const sessionId = cookies[GIT_SESSION_COOKIE];
-    const session = sessions.get(sessionId);
+    const session = await sessions.get(sessionId);
     if (!session) return null;
 
     if (isGitOwner(session.id)) {
@@ -207,7 +204,7 @@ export function createGitRoutes(
     const data = await readGitData(config);
     const grants = grantsForDiscord(data, session.id);
     if (grants.length === 0) {
-      sessions.destroy(sessionId);
+      await sessions.destroy(sessionId);
       return null;
     }
     return {
@@ -223,8 +220,8 @@ export function createGitRoutes(
     return user;
   };
 
-  const requireOwner = (context: RouteContext): AdminUser => {
-    const owner = ownerOf(context);
+  const requireOwner = async (context: RouteContext): Promise<AdminUser> => {
+    const owner = await ownerOf(context);
     if (!owner) throw new HttpError(401, 'Sign in to the admin console first');
     return owner;
   };
@@ -338,7 +335,7 @@ export function createGitRoutes(
         ]);
       }
 
-      const session = sessions.create({
+      const session = await sessions.create({
         id: user.id,
         username: user.username,
         avatar: user.avatar,
@@ -355,7 +352,7 @@ export function createGitRoutes(
     async logout(context) {
       requireMutation(context);
       const cookies = parseCookies(context.request.headers.get('cookie'));
-      sessions.destroy(cookies[GIT_SESSION_COOKIE]);
+      await sessions.destroy(cookies[GIT_SESSION_COOKIE]);
       const response = noStore({ ok: true });
       response.headers.append(
         'set-cookie',
@@ -541,7 +538,7 @@ export function createGitRoutes(
     },
 
     async adminState(context) {
-      requireOwner(context);
+      await requireOwner(context);
       const data = await readGitData(config);
       let account: { login: string; name: string; avatar: string } | null =
         null;
@@ -570,7 +567,7 @@ export function createGitRoutes(
     },
 
     async adminAvailableRepos(context) {
-      requireOwner(context);
+      await requireOwner(context);
       if (!githubConfigured()) {
         throw new HttpError(503, 'GITHUB_TOKEN is not configured');
       }
@@ -580,7 +577,7 @@ export function createGitRoutes(
     },
 
     async adminAddRepo(context) {
-      requireOwner(context);
+      await requireOwner(context);
       requireMutation(context);
       if (!githubConfigured()) {
         throw new HttpError(503, 'GITHUB_TOKEN is not configured');
@@ -626,14 +623,14 @@ export function createGitRoutes(
     },
 
     async adminRemoveRepo(context) {
-      requireOwner(context);
+      await requireOwner(context);
       requireMutation(context);
       await removeGitRepo(config, (context.params.id ?? '').trim());
       return noStore({ ok: true });
     },
 
     async adminAddAccess(context) {
-      requireOwner(context);
+      await requireOwner(context);
       requireMutation(context);
       const access = await addGitAccess(
         config,
@@ -643,7 +640,7 @@ export function createGitRoutes(
     },
 
     async adminUpdateAccess(context) {
-      requireOwner(context);
+      await requireOwner(context);
       requireMutation(context);
       const access = await updateGitAccess(
         config,
@@ -654,7 +651,7 @@ export function createGitRoutes(
     },
 
     async adminRemoveAccess(context) {
-      requireOwner(context);
+      await requireOwner(context);
       requireMutation(context);
       await removeGitAccess(config, (context.params.id ?? '').trim());
       return noStore({ ok: true });

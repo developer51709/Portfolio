@@ -2,7 +2,7 @@
  * The site's request pipeline, independent of any HTTP server or platform.
  *
  * `createApp` takes a WHATWG `Request` and returns a `Response`: static site,
- * `/api/*` routes with the disk cache in front of them, and `/health`. Node's
+ * `/api/*` routes with the MongoDB response cache in front of them, and `/health`. Node's
  * server only adapts that to sockets (see `http/node.ts`), which keeps the
  * routing, caching and CORS rules testable without opening a port.
  */
@@ -69,7 +69,7 @@ const log = (message: string, extra?: Record<string, unknown>): void => {
 };
 
 export function createApp(config: Config): App {
-  const cache = new ResponseCache(path.join(config.dataDir, 'cache'));
+  const cache = new ResponseCache();
   const staticFiles = new StaticFiles(config.distDir);
   const api = new Router(config.defaultTtlMs);
   const stats: Stats = {
@@ -141,7 +141,7 @@ export function createApp(config: Config): App {
   api.post('/api/reviews', reviews.submit, { ttlSeconds: 0 });
 
   // Admin console. Nothing here is cacheable: sessions, settings and secrets
-  // must never be served from the disk cache.
+  // must never be served from the response cache.
   const admin = createAdminRoutes(config);
   // The mail page: Resend sending/receiving and the allowlist. Admin routes
   // below `/api/admin/email` reuse the console session.

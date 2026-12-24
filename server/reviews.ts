@@ -1,5 +1,5 @@
 /**
- * Visitor reviews, stored on the VM's persistent disk beside the settings.
+ * Visitor reviews, stored in MongoDB in the `documents/reviews` document.
  *
  * Each review keeps the Discord identity that wrote it, but only approved
  * reviews are public: a new one waits in the owner's console until it is

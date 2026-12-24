@@ -132,7 +132,7 @@ export interface StreamRoutes {
  */
 export function createStreamRoutes(
   config: Config,
-  ownerOf: (context: RouteContext) => AdminUser | null,
+  ownerOf: (context: RouteContext) => Promise<AdminUser | null>,
   broadcast: BroadcastManager,
 ): StreamRoutes {
   const states = new OAuthStates();
@@ -149,7 +149,7 @@ export function createStreamRoutes(
   const who = async (
     context: RouteContext,
   ): Promise<{ role: StreamRole; name: string } | null> => {
-    const owner = ownerOf(context);
+    const owner = await ownerOf(context);
     if (owner) return { role: 'owner', name: owner.username };
 
     const cookies = parseCookies(context.request.headers.get('cookie'));

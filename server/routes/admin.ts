@@ -7,7 +7,6 @@
  * nothing is cacheable (`ttlSeconds: 0` at registration, `no-store` on every
  * response).
  */
-import path from 'node:path';
 import type { Config } from '../config.ts';
 import {
   buildCookie,
@@ -118,7 +117,7 @@ const invoiceId = (context: RouteContext): string =>
 
 export interface AdminRoutes {
   /** The signed-in owner, or null. The studio reuses the console's session. */
-  ownerOf(context: RouteContext): AdminUser | null;
+  ownerOf(context: RouteContext): Promise<AdminUser | null>;
   session(context: RouteContext): Promise<Response>;
   login(context: RouteContext): Promise<Response>;
   callback(context: RouteContext): Promise<Response>;
@@ -144,20 +143,20 @@ export interface AdminRoutes {
 }
 
 export function createAdminRoutes(config: Config): AdminRoutes {
-  // Persisted on the data disk so a restart or deploy keeps the login.
-  const sessions = new Sessions(
-    path.join(config.dataDir, 'admin-sessions.json'),
-  );
+  // Persisted in MongoDB so a restart or deploy keeps the login.
+  const sessions = new Sessions('admin');
   const states = new OAuthStates();
   const loginLimited = rateLimiter(10, 60_000);
 
-  const sessionUser = (context: RouteContext) => {
+  const sessionUser = async (
+    context: RouteContext,
+  ): Promise<AdminUser | null> => {
     const cookies = parseCookies(context.request.headers.get('cookie'));
     return sessions.get(cookies[SESSION_COOKIE]);
   };
 
-  const requireSession = (context: RouteContext) => {
-    const user = sessionUser(context);
+  const requireSession = async (context: RouteContext): Promise<AdminUser> => {
+    const user = await sessionUser(context);
     if (!user) throw new HttpError(401, 'Sign in with Discord first');
     return user;
   };
@@ -174,7 +173,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
     },
 
     async session(context) {
-      const user = sessionUser(context);
+      const user = await sessionUser(context);
       return noStore({
         authenticated: Boolean(user),
         user: user ?? null,
@@ -248,7 +247,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
         throw new HttpError(403, 'This Discord account is not the site owner');
       }
 
-      const session = sessions.create(user);
+      const session = await sessions.create(user);
       return redirect('/admin', [
         buildCookie(SESSION_COOKIE, session, {
           maxAgeSeconds: 7 * 24 * 60 * 60,
@@ -259,10 +258,10 @@ export function createAdminRoutes(config: Config): AdminRoutes {
     },
 
     async logout(context) {
-      requireSession(context);
+      await requireSession(context);
       requireMutation(context);
       const cookies = parseCookies(context.request.headers.get('cookie'));
-      sessions.destroy(cookies[SESSION_COOKIE]);
+      await sessions.destroy(cookies[SESSION_COOKIE]);
       const response = noStore({ ok: true });
       response.headers.append(
         'set-cookie',
@@ -272,7 +271,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
     },
 
     async getSettings(context) {
-      const user = requireSession(context);
+      const user = await requireSession(context);
       const settings = await readSettings(config.dataDir);
       const twitchAuth = await readTwitchAuth(config.dataDir);
       return noStore({
@@ -292,7 +291,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
     },
 
     async putSettings(context) {
-      requireSession(context);
+      await requireSession(context);
       requireMutation(context);
       const settings = await updateSettings(config.dataDir, context.body);
       // Only the pages that feed the profile README rewrite it: its card
@@ -311,7 +310,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
     },
 
     async lanyardList(context) {
-      const user = requireSession(context);
+      const user = await requireSession(context);
       if (!lanyardKey()) {
         throw new HttpError(503, 'LANYARD_API_KEY is not configured');
       }
@@ -340,7 +339,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
     },
 
     async lanyardSet(context) {
-      const user = requireSession(context);
+      const user = await requireSession(context);
       requireMutation(context);
       if (!lanyardKey()) {
         throw new HttpError(503, 'LANYARD_API_KEY is not configured');
@@ -386,7 +385,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
     },
 
     async lanyardDelete(context) {
-      const user = requireSession(context);
+      const user = await requireSession(context);
       requireMutation(context);
       if (!lanyardKey()) {
         throw new HttpError(503, 'LANYARD_API_KEY is not configured');
@@ -414,12 +413,12 @@ export function createAdminRoutes(config: Config): AdminRoutes {
     },
 
     async invoicesList(context) {
-      requireSession(context);
+      await requireSession(context);
       return noStore({ invoices: await listInvoices(config.dataDir) });
     },
 
     async invoiceCreate(context) {
-      requireSession(context);
+      await requireSession(context);
       requireMutation(context);
       const invoice = await createInvoice(
         config.dataDir,
@@ -429,7 +428,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
     },
 
     async invoiceUpdate(context) {
-      requireSession(context);
+      await requireSession(context);
       requireMutation(context);
       const invoice = await updateInvoice(
         config.dataDir,
@@ -440,19 +439,19 @@ export function createAdminRoutes(config: Config): AdminRoutes {
     },
 
     async invoiceDelete(context) {
-      requireSession(context);
+      await requireSession(context);
       requireMutation(context);
       await deleteInvoice(config.dataDir, invoiceId(context));
       return noStore({ ok: true });
     },
 
     async reviewsList(context) {
-      requireSession(context);
+      await requireSession(context);
       return noStore({ reviews: await listReviews(config.dataDir) });
     },
 
     async reviewDecide(context) {
-      requireSession(context);
+      await requireSession(context);
       requireMutation(context);
       const decision = (context.body as { status?: unknown } | null)?.status;
       if (decision !== 'approved' && decision !== 'denied') {
@@ -468,7 +467,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
 
     /** Take a published review down for good. */
     async reviewDelete(context) {
-      requireSession(context);
+      await requireSession(context);
       requireMutation(context);
       await deleteReview(config.dataDir, (context.params.id ?? '').trim());
       return noStore({ ok: true });
@@ -476,7 +475,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
 
     /** Send the owner to Twitch to approve the app, then back to the callback. */
     async twitchLogin(context) {
-      requireSession(context);
+      await requireSession(context);
       const { clientId, clientSecret } = twitchCredentials();
       if (!clientId || !clientSecret) {
         throw new HttpError(
@@ -503,7 +502,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
 
     /** Forget the tokens; the overlays keep working, the live badge stops. */
     async twitchDisconnect(context) {
-      requireSession(context);
+      await requireSession(context);
       requireMutation(context);
       stopEvents(config.dataDir);
       await clearTwitchAuth(config.dataDir);
@@ -512,7 +511,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
 
     /** The console's own view of the stream: goal, clock and the alert feed. */
     async twitchState(context) {
-      requireSession(context);
+      await requireSession(context);
       const settings = await readSettings(config.dataDir);
       if (settings.twitch.channel) {
         await startEvents(config.dataDir, settings.twitch.channel);
@@ -522,7 +521,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
 
     /** Fire a test alert, and optionally credit it like a real event. */
     async twitchAlert(context) {
-      requireSession(context);
+      await requireSession(context);
       requireMutation(context);
       const body = (context.body ?? {}) as Record<string, unknown>;
       const kind = String(body.kind ?? 'test') as TwitchEventKind;
@@ -545,7 +544,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
 
     /** Clear the goal, the subathon clock, or both, for a fresh run. */
     async twitchReset(context) {
-      requireSession(context);
+      await requireSession(context);
       requireMutation(context);
       const body = (context.body ?? {}) as Record<string, unknown>;
       await resetTwitch(config.dataDir, {
@@ -556,7 +555,7 @@ export function createAdminRoutes(config: Config): AdminRoutes {
     },
 
     async invoiceCheckout(context) {
-      requireSession(context);
+      await requireSession(context);
       requireMutation(context);
 
       const invoice = await findInvoice(config.dataDir, invoiceId(context));

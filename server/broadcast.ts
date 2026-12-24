@@ -16,6 +16,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Config } from './config.ts';
 import { setStreamLive, setStreamScene } from './stream.ts';
@@ -173,7 +174,8 @@ export function createBroadcast(
       );
       return;
     }
-    const profile = path.join(config.dataDir, 'broadcast-profile');
+    // The browser profile is scratch space, not app data.
+    const profile = path.join(tmpdir(), 'nyxen-broadcast-profile');
     try {
       mkdirSync(profile, { recursive: true });
     } catch {

@@ -6,7 +6,6 @@
  * the owner added in the console. Whitelisted access is checked on every
  * request, so removing someone takes effect at once.
  */
-import path from 'node:path';
 import type { Config } from '../config.ts';
 import {
   buildCookie,
@@ -99,11 +98,9 @@ export interface EmailRoutes {
 
 export function createEmailRoutes(
   config: Config,
-  ownerOf: (context: RouteContext) => AdminUser | null,
+  ownerOf: (context: RouteContext) => Promise<AdminUser | null>,
 ): EmailRoutes {
-  const sessions = new Sessions<AdminUser>(
-    path.join(config.dataDir, 'email-sessions.json'),
-  );
+  const sessions = new Sessions<AdminUser>('email');
   const states = new OAuthStates();
   const loginLimited = rateLimiter(10, 60_000);
   const sendLimited = rateLimiter(30, 60_000);
@@ -134,13 +131,13 @@ export function createEmailRoutes(
 
   /** Owner or allowlisted member, or null when this browser is signed out. */
   const mailUser = async (context: RouteContext): Promise<EmailUser | null> => {
-    const owner = ownerOf(context);
+    const owner = await ownerOf(context);
     if (owner) {
       return { ...owner, role: 'owner', label: 'Owner' };
     }
     const cookies = parseCookies(context.request.headers.get('cookie'));
     const sessionId = cookies[EMAIL_SESSION_COOKIE];
-    const session = sessions.get(sessionId);
+    const session = await sessions.get(sessionId);
     if (!session) return null;
 
     const adminId = process.env.ADMIN_DISCORD_ID?.trim() ?? '';
@@ -149,7 +146,7 @@ export function createEmailRoutes(
     }
     const access = await findEmailAccess(config, session.id);
     if (!access) {
-      sessions.destroy(sessionId);
+      await sessions.destroy(sessionId);
       return null;
     }
     const roleLabel: Record<EmailAccessRole, string> = {
@@ -170,8 +167,8 @@ export function createEmailRoutes(
     return user;
   };
 
-  const requireOwner = (context: RouteContext): AdminUser => {
-    const owner = ownerOf(context);
+  const requireOwner = async (context: RouteContext): Promise<AdminUser> => {
+    const owner = await ownerOf(context);
     if (!owner) throw new HttpError(401, 'Sign in to the admin console first');
     return owner;
   };
@@ -259,7 +256,7 @@ export function createEmailRoutes(
         ]);
       }
 
-      const session = sessions.create({
+      const session = await sessions.create({
         id: user.id,
         username: user.username,
         avatar: user.avatar,
@@ -276,7 +273,7 @@ export function createEmailRoutes(
     async logout(context) {
       requireMutation(context);
       const cookies = parseCookies(context.request.headers.get('cookie'));
-      sessions.destroy(cookies[EMAIL_SESSION_COOKIE]);
+      await sessions.destroy(cookies[EMAIL_SESSION_COOKIE]);
       const response = noStore({ ok: true });
       response.headers.append(
         'set-cookie',
@@ -429,7 +426,7 @@ export function createEmailRoutes(
     },
 
     async adminState(context) {
-      requireOwner(context);
+      await requireOwner(context);
       const data = await readEmailData(config);
       const origin = requestOrigin(context);
       const base = config.publicUrl ?? origin;
@@ -447,7 +444,7 @@ export function createEmailRoutes(
     },
 
     async adminAddMailbox(context) {
-      requireOwner(context);
+      await requireOwner(context);
       requireMutation(context);
       const mailbox = await addMailbox(
         config,
@@ -457,14 +454,14 @@ export function createEmailRoutes(
     },
 
     async adminRemoveMailbox(context) {
-      requireOwner(context);
+      await requireOwner(context);
       requireMutation(context);
       await removeMailbox(config, (context.params.id ?? '').trim());
       return noStore({ ok: true });
     },
 
     async adminAddAccess(context) {
-      requireOwner(context);
+      await requireOwner(context);
       requireMutation(context);
       const access = await addEmailAccess(
         config,
@@ -474,14 +471,14 @@ export function createEmailRoutes(
     },
 
     async adminRemoveAccess(context) {
-      requireOwner(context);
+      await requireOwner(context);
       requireMutation(context);
       await removeEmailAccess(config, (context.params.id ?? '').trim());
       return noStore({ ok: true });
     },
 
     async adminPreview(context) {
-      requireOwner(context);
+      await requireOwner(context);
       const settings = await readSettings(config.dataDir);
       const rendered = renderSampleReceipt(
         settings,

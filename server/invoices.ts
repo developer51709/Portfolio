@@ -1,9 +1,9 @@
 /**
- * Invoices live on the VM's persistent disk, next to the site settings.
+ * Invoices live in MongoDB's `documents/invoices` document, next to the site
+ * settings.
  *
- * They are the owner's business records, so the store is written atomically and
- * owner-only; the public invoice endpoint projects a copy without the client's
- * email address or the gateway's tracking id.
+ * They are the owner's business records; the public invoice endpoint projects
+ * a copy without the client's email address or the gateway's tracking id.
  */
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';

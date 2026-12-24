@@ -4,15 +4,14 @@
  * The admin page is a single-owner console, so the whole model is deliberately
  * small: a Discord authorization proves who is asking, the returned id must
  * equal `ADMIN_DISCORD_ID`, and success mints an opaque random session id kept
- * in a small JSON file on the data disk and handed to the browser as an
- * HttpOnly cookie. The file survives restarts, so a deploy does not sign the
+ * in the `sessions` collection in MongoDB and handed to the browser as an
+ * HttpOnly cookie. Sessions survive restarts, so a deploy does not sign the
  * owner out. Nothing about the Discord token is stored; it is used once to read
  * the profile and dropped.
  */
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
 import type { RouteContext } from './http/response.ts';
+import { SESSIONS_COLLECTION, getDb, type StoredSession } from './mongo.ts';
 
 export const SESSION_COOKIE = 'nyxen_admin';
 export const STATE_COOKIE = 'nyxen_oauth_state';
@@ -31,93 +30,76 @@ interface Session<T> {
 }
 
 export class Sessions<T extends { id: string } = AdminUser> {
-  private readonly sessions = new Map<string, Session<T>>();
-  /** The JSON file that keeps the sessions across restarts, when given. */
-  private readonly file: string | null;
+  private readonly memory = new Map<string, Session<T>>();
+  /** MongoDB scope (for example `admin`); null keeps sessions in memory only. */
+  private readonly scope: string | null;
 
-  constructor(file?: string) {
-    this.file = file ?? null;
-    this.load();
+  constructor(scope?: string) {
+    this.scope = scope?.trim() || null;
   }
 
-  create(user: T): string {
+  private async collection() {
+    const db = await getDb();
+    return db.collection<StoredSession<T>>(SESSIONS_COLLECTION);
+  }
+
+  async create(user: T): Promise<string> {
     const id = randomBytes(32).toString('hex');
-    this.sessions.set(id, { user, expiresAt: Date.now() + SESSION_TTL_MS });
-    this.save();
+    const expiresAt = Date.now() + SESSION_TTL_MS;
+    if (!this.scope) {
+      this.memory.set(id, { user, expiresAt });
+      return id;
+    }
+    const collection = await this.collection();
+    await collection.insertOne({
+      _id: `${this.scope}:${id}`,
+      scope: this.scope,
+      sessionId: id,
+      user,
+      expiresAt: new Date(expiresAt),
+    });
     return id;
   }
 
-  get(id: string | undefined): T | null {
+  async get(id: string | undefined): Promise<T | null> {
     if (!id) return null;
-    const session = this.sessions.get(id);
+    if (!this.scope) {
+      const session = this.memory.get(id);
+      if (!session) return null;
+      if (session.expiresAt <= Date.now()) {
+        this.memory.delete(id);
+        return null;
+      }
+      return session.user;
+    }
+    const collection = await this.collection();
+    const key = `${this.scope}:${id}`;
+    const session = await collection.findOne({ _id: key });
     if (!session) return null;
-    if (session.expiresAt <= Date.now()) {
-      this.sessions.delete(id);
-      this.save();
+    const expiresAt =
+      session.expiresAt instanceof Date
+        ? session.expiresAt.getTime()
+        : Number(session.expiresAt);
+    if (
+      !session.user ||
+      typeof session.user.id !== 'string' ||
+      !Number.isFinite(expiresAt) ||
+      expiresAt <= Date.now()
+    ) {
+      await collection.deleteOne({ _id: key });
       return null;
     }
     return session.user;
   }
 
-  destroy(id: string | undefined): void {
-    if (id) this.sessions.delete(id);
-    this.save();
-  }
-
-  /** Read the file once at startup; expired entries are dropped. */
-  private load(): void {
-    if (!this.file) return;
-    try {
-      const parsed = JSON.parse(readFileSync(this.file, 'utf8')) as {
-        sessions?: Record<string, Partial<Session<T>>>;
-      };
-      let dropped = false;
-      for (const [id, entry] of Object.entries(parsed.sessions ?? {})) {
-        const user = entry?.user;
-        const expiresAt = Number(entry?.expiresAt);
-        if (
-          !user ||
-          typeof user.id !== 'string' ||
-          !Number.isFinite(expiresAt) ||
-          expiresAt <= Date.now()
-        ) {
-          dropped = true;
-          continue;
-        }
-        this.sessions.set(id, { user, expiresAt });
-      }
-      // Remove expired rows from the file so it does not grow without limit.
-      if (dropped) this.save();
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== 'ENOENT') {
-        console.error(
-          `Could not read ${this.file}, starting with no sessions:`,
-          (error as Error).message,
-        );
-      }
+  async destroy(id: string | undefined): Promise<void> {
+    if (!id) return;
+    if (!this.scope) {
+      this.memory.delete(id);
+      return;
     }
-  }
-
-  /**
-   * Write every session to the file. Sessions change only on login and logout,
-   * so a plain synchronous write with a rename is enough here.
-   */
-  private save(): void {
-    if (!this.file) return;
-    try {
-      mkdirSync(path.dirname(this.file), { recursive: true });
-      const temporary = `${this.file}.${process.pid}.tmp`;
-      const body = JSON.stringify(
-        { sessions: Object.fromEntries(this.sessions) },
-        null,
-        2,
-      );
-      writeFileSync(temporary, `${body}\n`, { mode: 0o600 });
-      renameSync(temporary, this.file);
-    } catch (error) {
-      console.error(`Could not save ${this.file}:`, (error as Error).message);
-    }
+    const collection = await this.collection();
+    await collection.deleteOne({ _id: `${this.scope}:${id}` });
   }
 }
 

@@ -1,10 +1,10 @@
 /**
- * The email side's small store on the persistent disk.
+ * The email side's small store in MongoDB.
  *
- * Resend keeps the real mailboxes and message bodies; this file keeps the
+ * Resend keeps the real mailboxes and message bodies; this document keeps the
  * owner's configuration (mailboxes and the trusted-access list), a copy of
  * messages this server sent, metadata for received messages, and which
- * messages were read. The file is owner-only like the other private stores.
+ * messages were read.
  */
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
@@ -263,7 +263,7 @@ export async function storeEmailMessage(
   });
 }
 
-/** Mark one message read; the list is capped so the file stays small. */
+/** Mark one message read; the list is capped so the document stays small. */
 export async function markEmailRead(
   config: Config,
   direction: 'inbound' | 'outbound',

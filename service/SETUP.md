@@ -1,14 +1,14 @@
 # Hosting Nyxen on the VM
 
 The whole site runs on one Ubuntu VM: a single Node process serves the built
-SPA and the API, caches API responses on the persistent disk, and the Cloudflare
+SPA and the API, stores all persistent data in MongoDB, and the Cloudflare
 Tunnel puts it on `nyxen.dev`. The `nyxen` CLI and `service/setup.sh` /
 `service/update.sh` manage all of it.
 
 ```
 Cloudflare Tunnel ──▶ dist-server/server.mjs :8787 ──▶ dist/ (site)
                                                   ├──▶ server/routes/ (API)
-                                                  └──▶ /var/lib/nyxen/cache
+                                                  └──▶ MongoDB (all persistent data)
 ```
 
 The server is TypeScript in `server/`; `npm run build:server` bundles it into
@@ -18,7 +18,7 @@ one `dist-server/server.mjs`, so the VM needs no dependencies at runtime.
 server/
   index.ts          entry point: listen, shutdown, signal handling
   config.ts         environment -> typed config
-  app.ts            request pipeline: routes, disk cache, CORS, /health
+  app.ts            request pipeline: routes, MongoDB cache, CORS, /health
   static.ts         dist/ hosting with the SPA history fallback
   http/             adapter (node.ts), router, cache, response helpers
   routes/           one file per endpoint, returning WHATWG Response
@@ -79,7 +79,9 @@ nyxen status
 | Variable                                                 | Purpose                                                      |
 | -------------------------------------------------------- | ------------------------------------------------------------ |
 | `PORT`                                                   | Local port, default `8787`                                   |
-| `DATA_DIR`                                               | Persistent cache, default `/var/lib/nyxen`                   |
+| `MONGODB_URI`                                            | MongoDB connection string for all persistent data            |
+| `MONGODB_DB`                                             | Optional database name, default from URI or `nyxen`          |
+| `DATA_DIR`                                               | Old local data, read once by the MongoDB migration           |
 | `GITHUB_TOKEN`                                           | GitHub stats, contributions and cards                        |
 | `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET`            | Spotify profile card                                         |
 | `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`              | Twitch profile                                               |
@@ -158,7 +160,7 @@ Access is a Discord OAuth login whose account id must equal `ADMIN_DISCORD_ID`.
 
 What it writes:
 
-- `DATA_DIR/site-settings.json` — site title/description, GitHub username,
+- `documents/site-settings` — site title/description, GitHub username,
   Lanyard user id and social handles. `/api/site-settings` exposes these to the
   app, which merges them over `gitprofile.config.ts` at boot; clearing a field
   falls back to the repository config. Page titles and the description apply in
@@ -166,12 +168,12 @@ What it writes:
 - Lanyard KV changes go straight to Lanyard with `LANYARD_API_KEY`; the key is
   never sent to the browser.
 
-The session cookie is HttpOnly, same-site, seven days, and kept in memory: a
-service restart signs you out but changes nothing else.
+The session cookie is HttpOnly, same-site, seven days, and stored in the
+`sessions` collection in MongoDB, so a restart keeps you signed in.
 
 ### Invoices
 
-Invoices are stored in `DATA_DIR/invoices.json` (mode 0600) and issued from
+Invoices are stored in the `documents/invoices` MongoDB document and issued from
 `/admin` → Invoices. Each one gets an unguessable link at `/invoice/<id>`; the
 public endpoint omits the client's email and the gateway's tracking id, so a
 forwarded link shares the bill, not the contact details. "Create checkout" asks
@@ -237,7 +239,7 @@ again.
    set). A first `hello@<EMAIL_DOMAIN>` mailbox is created automatically.
 
 Mail settings, mailboxes, the allowlist and a local copy of sent messages live
-in `DATA_DIR/email.json` (mode 0600). Resend keeps the real mailboxes and
+in the `documents/email` MongoDB document. Resend keeps the real mailboxes and
 message bodies; received messages arrive as webhook metadata and their bodies
 are read from Resend when opened. Asking for a receipt on a paid invoice sends
 from the first mailbox named `billing`, `invoices`, `receipts` or `hello` (or
@@ -286,8 +288,8 @@ client can revoke or rotate their own CLI token on the page.
 5. Open `/admin#git` to add repos and client Discord IDs. Open
    `https://git.nyxen.dev` to see what a client sees.
 
-Commission repos, grants and hashed CLI tokens live in `DATA_DIR/git.json`
-(mode 0600). Only the SHA-256 hash and a short hint of each CLI token are
+Commission repos, grants and hashed CLI tokens live in the `documents/git`
+MongoDB document. Only the SHA-256 hash and a short hint of each CLI token are
 stored; delete a grant to revoke access to that repo. Removing a repo from the
 admin page does not delete it on GitHub. Git pushes are limited to
 `GIT_MAX_BODY_BYTES` (50 MB by default).
@@ -315,8 +317,8 @@ and overlays and publishes it to Twitch over WHIP (WebRTC). Because the Twitch
 connection lives on the VM, reloading or closing the studio page, or moving to
 another tab, does not end the stream: viewers keep the covers and overlays on a
 dark frame until a studio links a capture again. The stream key stays in
-`DATA_DIR/stream.json` and never reaches a browser; the broadcast page carries
-a one-time token instead.
+the `documents/stream` MongoDB document and never reaches a browser; the
+broadcast page carries a one-time token instead.
 
 1. Point a tunnel hostname at the site: add `stream.nyxen.dev` →
    `http://localhost:8787` in Zero Trust → Networks → Tunnels.
@@ -447,7 +449,7 @@ hostnames at `http://localhost:8787`:
 nyxen status                 # service state + local health
 nyxen service logs           # follow journald output
 nyxen service restart
-nyxen update                 # git pull, npm ci, rebuild, refresh unit, restart
+nyxen update                 # pull, build, refresh, migrate to MongoDB once, restart
 nyxen build                  # rebuild the site and the server only
 ```
 
@@ -460,8 +462,8 @@ curl -sI http://127.0.0.1:8787/assets/$(ls dist/assets | head -1)
 curl -si http://127.0.0.1:8787/api/cards/profile | head -5
 ```
 
-`/health` reports cache hit/miss/stale counters. Cache entries are JSON files in
-`DATA_DIR/cache`, keyed per route and query. A route declares its own lifetime
+`/health` reports cache hit/miss/stale counters. Cache entries live in the
+`cache_entries` collection in MongoDB, keyed per route and query. A route declares its own lifetime
 where it is registered in `server/app.ts` (`ttlSeconds`), and stale entries are
 served for up to `STALE_TTL_SECONDS` while refreshing behind the response.
 
