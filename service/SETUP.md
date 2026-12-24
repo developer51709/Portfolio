@@ -253,8 +253,16 @@ is not set. Repositories stay in your GitHub account and are read and written
 with the existing `GITHUB_TOKEN`; clients never receive that token or need a
 GitHub account.
 
-In `/admin#git`, add a repo from your GitHub account (or create a private repo)
-and grant a client's Discord ID either read-only or read-and-write access.
+In `/admin#git`, add a repo from your GitHub account (or create a new repo),
+choose its visibility on the git subdomain, and grant clients access when
+needed. Visibility is separate from GitHub: a repo can stay private on GitHub
+and still be public on the git subdomain.
+
+- **Private** repos need a Discord sign-in and a grant to read. Clients see only
+  the private repos granted to them.
+- **Public** repos can be read, browsed and cloned by anyone without an
+  account. Write access still needs a grant.
+
 Clients sign in with Discord on the git subdomain. They can browse folders,
 view files, and edit text files when their access includes write scope. Each
 client can also create a personal CLI token on the page. The token works as
@@ -262,14 +270,16 @@ the git password for clone, fetch, commit and push:
 
 ```bash
 git clone https://git.nyxen.dev/<owner>/<repo>.git
-# Username: your Discord ID (or any name)
+# Public repos: no username or password needed for clone and fetch
+# Private repos or push: Username: your Discord ID (or any name)
 # Password: the CLI token from the git page
 ```
 
 The server checks the client's live grant on every request, then relays Git
 smart HTTP to GitHub with `GITHUB_TOKEN`; it never sends that token to the
-client or the host. Removing a client ends web and CLI access at once. The
-client can revoke or rotate their own CLI token on the page.
+client or the host. Removing a client ends their web and CLI write access at
+once; public repos stay readable by anyone. The client can revoke or rotate
+their own CLI token on the page.
 
 1. Give `GITHUB_TOKEN` read and write access to the commission repositories
    (a fine-grained token with repository contents read/write, or a classic

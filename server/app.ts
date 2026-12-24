@@ -198,6 +198,7 @@ export function createApp(config: Config): App {
     ttlSeconds: 0,
   });
   api.post('/api/admin/git/repos', git.adminAddRepo, { ttlSeconds: 0 });
+  api.put('/api/admin/git/repos/:id', git.adminUpdateRepo, { ttlSeconds: 0 });
   api.delete('/api/admin/git/repos/:id', git.adminRemoveRepo, {
     ttlSeconds: 0,
   });

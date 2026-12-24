@@ -15,13 +15,18 @@ import { JsonStore } from './store.ts';
 export const GIT_SCOPES = ['read', 'write'] as const;
 export type GitScope = (typeof GIT_SCOPES)[number];
 
+export type GitVisibility = 'private' | 'public';
+
 export interface GitRepo {
   id: string;
   owner: string;
   name: string;
   defaultBranch: string;
   description: string;
+  /** GitHub's own visibility; does not control access on the git subdomain. */
   private: boolean;
+  /** Subdomain visibility: public repos can be read and cloned by anyone. */
+  visibility: GitVisibility;
   createdAt: string;
 }
 
@@ -54,13 +59,20 @@ const defaults = (): GitData => ({ repos: [], access: [], tokens: [] });
 function normalize(stored: Partial<GitData>): GitData {
   const base = defaults();
   const repos = Array.isArray(stored.repos)
-    ? stored.repos.filter(
-        (entry): entry is GitRepo =>
-          Boolean(entry) &&
-          typeof entry.id === 'string' &&
-          typeof entry.owner === 'string' &&
-          typeof entry.name === 'string',
-      )
+    ? stored.repos
+        .filter(
+          (entry): entry is GitRepo =>
+            Boolean(entry) &&
+            typeof entry.id === 'string' &&
+            typeof entry.owner === 'string' &&
+            typeof entry.name === 'string',
+        )
+        .map((entry) => ({
+          ...entry,
+          visibility: (entry.visibility === 'public'
+            ? 'public'
+            : 'private') as GitVisibility,
+        }))
     : base.repos;
   const access = Array.isArray(stored.access)
     ? stored.access.filter(
@@ -164,6 +176,19 @@ export function gitScope(
   throw new HttpError(400, 'scope must be read or write');
 }
 
+export function gitVisibility(
+  value: unknown,
+  fallback: GitVisibility = 'private',
+): GitVisibility {
+  if (value === undefined || value === null) return fallback;
+  if (value === 'private' || value === 'public') return value;
+  throw new HttpError(400, 'visibility must be private or public');
+}
+
+export function isGitRepoPublic(repo: GitRepo): boolean {
+  return repo.visibility === 'public';
+}
+
 export function isGitOwner(discordId: string): boolean {
   const ownerId = process.env.ADMIN_DISCORD_ID?.trim() ?? '';
   return Boolean(ownerId) && discordId === ownerId;
@@ -220,6 +245,7 @@ export async function addGitRepo(
     defaultBranch: string;
     description: string;
     private: boolean;
+    visibility?: unknown;
   },
 ): Promise<GitRepo> {
   let created: GitRepo | null = null;
@@ -234,6 +260,7 @@ export async function addGitRepo(
       defaultBranch: input.defaultBranch || 'main',
       description: input.description,
       private: Boolean(input.private),
+      visibility: gitVisibility(input.visibility, 'private'),
       createdAt: new Date().toISOString(),
     };
     created = repo;
@@ -241,6 +268,31 @@ export async function addGitRepo(
   });
   if (!created) throw new HttpError(500, 'Repository could not be stored');
   return created;
+}
+
+export async function updateGitRepo(
+  config: Config,
+  id: string,
+  input: { visibility?: unknown },
+): Promise<GitRepo> {
+  let updated: GitRepo | null = null;
+  await updateGitData(config, (current) => {
+    const existing = findGitRepo(current, id);
+    if (!existing) {
+      throw new HttpError(404, 'Commission repository not found');
+    }
+    const next: GitRepo = {
+      ...existing,
+      visibility: gitVisibility(input.visibility, existing.visibility),
+    };
+    updated = next;
+    return {
+      ...current,
+      repos: current.repos.map((repo) => (repo.id === id ? next : repo)),
+    };
+  });
+  if (!updated) throw new HttpError(404, 'Commission repository not found');
+  return updated;
 }
 
 export async function removeGitRepo(config: Config, id: string): Promise<void> {

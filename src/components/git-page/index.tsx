@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'motion/react';
 import {
   FaArrowLeft,
   FaCheck,
@@ -177,10 +176,11 @@ const GitPage = () => {
     }
   }, [handleAuthError]);
 
+  const sessionReady = session !== null;
   useEffect(() => {
-    if (!session?.authenticated) return;
+    if (!sessionReady) return;
     void loadRepos();
-  }, [session?.authenticated, loadRepos]);
+  }, [sessionReady, session?.authenticated, loadRepos]);
 
   const selectedRepo = useMemo(
     () => repos.find((repo) => repo.id === selectedRepoId) ?? null,
@@ -212,9 +212,9 @@ const GitPage = () => {
   );
 
   useEffect(() => {
-    if (!session?.authenticated || !selectedRepoId) return;
+    if (!sessionReady || !selectedRepoId) return;
     void loadTree(selectedRepoId, '');
-  }, [session?.authenticated, selectedRepoId, loadTree]);
+  }, [sessionReady, selectedRepoId, loadTree]);
 
   const openRepo = useCallback(
     (repoId: string) => {
@@ -813,69 +813,21 @@ const GitPage = () => {
     );
   }
 
-  if (!session?.authenticated) {
+  if (!session) {
     return (
       <div className="relative flex min-h-dvh items-center justify-center overflow-hidden px-4 py-10">
         <SiteBackground />
-        <motion.div
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="relative z-10 w-full max-w-md rounded-[28px] bg-card p-6 text-center shadow-2xl sm:p-8"
-        >
+        <div className="relative z-10 w-full max-w-md rounded-[28px] bg-card p-6 text-center shadow-2xl sm:p-8">
           <div className="mx-auto mb-5 grid h-14 w-14 place-items-center rounded-[20px] bg-primary text-xl font-bold text-primary-content">
             {brand.charAt(0).toUpperCase() || 'G'}
           </div>
-          <p className="mb-2 inline-flex rounded-full bg-primary-soft px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-primary">
-            Commission repos
-          </p>
-          <h1 className="text-2xl font-bold text-base-content">
-            Sign in to {brand} Git
+          <h1 className="text-xl font-bold text-base-content">
+            Could not open {brand} Git
           </h1>
-          <p className="mb-6 mt-2 text-sm leading-relaxed text-base-content/55">
-            Use Discord to view and edit the repositories the owner granted to
-            you. You do not need a GitHub account.
+          <p className="mt-2 text-sm leading-relaxed text-base-content/55">
+            {error ?? 'Reload the page to try again.'}
           </p>
-
-          {loginError && (
-            <p
-              role="alert"
-              className="mb-4 rounded-[20px] bg-error-soft px-4 py-3 text-left text-sm leading-relaxed text-error"
-            >
-              {loginError}
-            </p>
-          )}
-          {error && (
-            <p
-              role="alert"
-              className="mb-4 rounded-[20px] bg-error-soft px-4 py-3 text-left text-sm leading-relaxed text-error"
-            >
-              {error}
-            </p>
-          )}
-
-          {session && !session.configured.discord ? (
-            <div className="rounded-[20px] bg-field p-4 text-left text-xs leading-relaxed text-base-content/60">
-              Discord sign-in is not configured yet. Add{' '}
-              <code>DISCORD_CLIENT_ID</code> and{' '}
-              <code>DISCORD_CLIENT_SECRET</code> to the server <code>.env</code>
-              , plus the redirect URI <code>/api/git/callback</code> on the
-              Discord application, then restart the service.
-            </div>
-          ) : (
-            <PrimaryButton
-              className="w-full"
-              onClick={() => {
-                window.location.href = '/api/git/login';
-              }}
-            >
-              <FaDiscord className="h-4 w-4" /> Sign in with Discord
-            </PrimaryButton>
-          )}
-
-          <p className="mt-5 text-[11px] text-base-content/35">
-            Client portal · {session?.gitOrigin ?? 'nyxen.dev'}
-          </p>
-        </motion.div>
+        </div>
       </div>
     );
   }
@@ -906,41 +858,56 @@ const GitPage = () => {
               <span className="truncate">{brand} Git</span>
             </h1>
             <p className="mt-2 max-w-xl text-sm text-base-content/50">
-              View files, edit them with write access, and clone with the git
-              CLI using your own client token.
+              Browse and clone public repositories, or sign in with Discord to
+              open private commission repos and push with your own client token.
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="flex min-w-0 items-center gap-2 rounded-full bg-card py-1 pl-1 pr-3 text-xs">
-              {session.user?.avatar ? (
-                <img
-                  src={session.user.avatar}
-                  alt=""
-                  className="h-8 w-8 rounded-full object-cover"
-                />
-              ) : (
-                <span className="grid h-8 w-8 place-items-center rounded-full bg-primary-soft text-[10px] font-bold text-primary">
-                  {(session.user?.username ?? '?').charAt(0).toUpperCase()}
-                </span>
-              )}
-              <span className="max-w-[7.5rem] truncate text-base-content/75">
-                {session.user?.username}
-              </span>
-              <span className="hidden rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-semibold text-primary sm:inline">
-                {session.user?.role === 'owner' ? 'Owner' : session.user?.label}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => void signOut()}
-              aria-label="Sign out"
-              title="Sign out"
-              className="btn btn-outline btn-sm h-10 w-10 gap-2 rounded-full p-0 sm:w-auto sm:px-4"
-            >
-              <FaSignOutAlt className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Sign out</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {session.authenticated ? (
+              <>
+                <div className="flex min-w-0 items-center gap-2 rounded-full bg-card py-1 pl-1 pr-3 text-xs">
+                  {session.user?.avatar ? (
+                    <img
+                      src={session.user.avatar}
+                      alt=""
+                      className="h-8 w-8 rounded-full object-cover"
+                    />
+                  ) : (
+                    <span className="grid h-8 w-8 place-items-center rounded-full bg-primary-soft text-[10px] font-bold text-primary">
+                      {(session.user?.username ?? '?').charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="max-w-[7.5rem] truncate text-base-content/75">
+                    {session.user?.username}
+                  </span>
+                  <span className="hidden rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-semibold text-primary sm:inline">
+                    {session.user?.role === 'owner'
+                      ? 'Owner'
+                      : session.user?.label}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void signOut()}
+                  aria-label="Sign out"
+                  title="Sign out"
+                  className="btn btn-outline btn-sm h-10 w-10 gap-2 rounded-full p-0 sm:w-auto sm:px-4"
+                >
+                  <FaSignOutAlt className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Sign out</span>
+                </button>
+              </>
+            ) : session.configured.discord ? (
+              <PrimaryButton
+                className="h-10"
+                onClick={() => {
+                  window.location.href = '/api/git/login';
+                }}
+              >
+                <FaDiscord className="h-4 w-4" /> Sign in with Discord
+              </PrimaryButton>
+            ) : null}
           </div>
         </header>
 
@@ -951,6 +918,37 @@ const GitPage = () => {
           >
             {error}
           </p>
+        )}
+
+        {!session.authenticated && (
+          <div className="mb-4 rounded-[20px] bg-card p-4 text-xs leading-relaxed text-base-content/55">
+            <p className="text-sm text-base-content/70">
+              Public repositories are open to everyone. Browse or clone them
+              without signing in.
+            </p>
+            <p className="mt-1">
+              Sign in with Discord to open private commission repos or push
+              changes.
+            </p>
+            {!session.configured.discord && (
+              <p className="mt-2 rounded-[14px] bg-field px-3 py-2 text-base-content/50">
+                Discord sign-in is not configured yet. Add{' '}
+                <code>DISCORD_CLIENT_ID</code> and{' '}
+                <code>DISCORD_CLIENT_SECRET</code> to the server{' '}
+                <code>.env</code>, plus the redirect URI{' '}
+                <code>/api/git/callback</code> on the Discord application, then
+                restart the service.
+              </p>
+            )}
+            {loginError && (
+              <p
+                role="alert"
+                className="mt-3 rounded-[16px] bg-error-soft px-3.5 py-2.5 text-error"
+              >
+                {loginError}
+              </p>
+            )}
+          </div>
         )}
 
         {reposLoading && repos.length === 0 ? (
@@ -964,27 +962,44 @@ const GitPage = () => {
               <FaCodeBranch className="h-5 w-5" />
             </div>
             <h2 className="text-xl font-bold text-base-content">
-              No commission repos yet
+              {session.authenticated
+                ? 'No commission repos yet'
+                : 'No public repos yet'}
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-base-content/55">
-              {session.user?.role === 'owner'
-                ? 'Add a repository in the admin console under Git repos, then come back here.'
-                : 'Ask the owner to add your Discord ID to a repository in the admin console, then sign in again.'}
+              {session.authenticated
+                ? session.user?.role === 'owner'
+                  ? 'Add a repository in the admin console under Git repos, then come back here.'
+                  : 'Ask the owner to add your Discord ID to a repository in the admin console, then sign in again.'
+                : 'Sign in with Discord to see private commission repositories.'}
             </p>
-            <button
-              type="button"
-              onClick={() => void signOut()}
-              className="btn btn-outline btn-sm mt-5 h-10 gap-2 rounded-full px-4"
-            >
-              <FaSignOutAlt className="h-3 w-3" /> Sign out
-            </button>
+            {session.authenticated ? (
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="btn btn-outline btn-sm mt-5 h-10 gap-2 rounded-full px-4"
+              >
+                <FaSignOutAlt className="h-3 w-3" /> Sign out
+              </button>
+            ) : session.configured.discord ? (
+              <PrimaryButton
+                className="mt-5"
+                onClick={() => {
+                  window.location.href = '/api/git/login';
+                }}
+              >
+                <FaDiscord className="h-3 w-3" /> Sign in with Discord
+              </PrimaryButton>
+            ) : null}
           </div>
         ) : (
           <div className="grid items-start gap-4 lg:grid-cols-[290px_minmax(0,1fr)]">
             <aside className="rounded-[28px] bg-card p-4">
               <div className="mb-3 flex items-center justify-between px-1">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-base-content/40">
-                  Your repositories
+                  {session.authenticated
+                    ? 'Your repositories'
+                    : 'Public repositories'}
                 </p>
                 <button
                   type="button"
@@ -1021,10 +1036,10 @@ const GitPage = () => {
                             : 'bg-field text-base-content/50'
                         }`}
                       >
-                        {repo.private ? (
-                          <FaLock className="h-3.5 w-3.5" />
-                        ) : (
+                        {repo.visibility === 'public' ? (
                           <FaGlobe className="h-3.5 w-3.5" />
+                        ) : (
+                          <FaLock className="h-3.5 w-3.5" />
                         )}
                       </span>
                       <span className="min-w-0 flex-1">
@@ -1082,8 +1097,11 @@ const GitPage = () => {
                       )}
                     </button>
                     <p className="mt-2 text-[11px] leading-relaxed text-base-content/45">
-                      Username: Discord ID (or any name). Password: your CLI
-                      token below.
+                      {selectedRepo.visibility === 'public'
+                        ? hasWrite
+                          ? 'Public clone needs no token. Pushing needs your CLI token below.'
+                          : 'Public repo: anyone can clone or browse it without signing in.'
+                        : 'Username: Discord ID (or any name). Password: your CLI token below.'}
                     </p>
                   </div>
                 </div>
@@ -1108,7 +1126,9 @@ const GitPage = () => {
                         </h2>
                         <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-base-content/45">
                           <span>
-                            {selectedRepo.private ? 'Private' : 'Public'}
+                            {selectedRepo.visibility === 'public'
+                              ? 'Public'
+                              : 'Private'}
                           </span>
                           <span>·</span>
                           <span>Branch {selectedRepo.defaultBranch}</span>
@@ -1141,78 +1161,92 @@ const GitPage = () => {
                       </button>
                     </div>
 
-                    <div className="mt-4 rounded-[20px] bg-field p-3.5">
-                      <p className="flex items-center gap-2 text-xs font-semibold text-base-content/70">
-                        <FaKey className="h-3 w-3" /> CLI access token
-                      </p>
-                      {newToken ? (
-                        <div className="mt-2">
-                          <p className="text-[11px] leading-relaxed text-warning">
-                            Copy this token now. It is shown once and cannot be
-                            recovered later.
-                          </p>
-                          <div className="mt-2 flex flex-wrap items-center gap-2">
-                            <code className="min-w-0 flex-1 break-all rounded-[12px] bg-row px-3 py-2 text-[11px] text-base-content">
-                              {newToken}
-                            </code>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void copyText(newToken, 'CLI token')
-                              }
-                              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-row px-3 text-xs text-base-content/70 transition-colors hover:bg-tint-strong hover:text-base-content"
-                            >
-                              {copied === 'CLI token' ? (
-                                <>
-                                  <FaCheck className="h-3 w-3 text-success" />{' '}
-                                  Copied
-                                </>
-                              ) : (
-                                <>
-                                  <FaCopy className="h-3 w-3" /> Copy
-                                </>
-                              )}
-                            </button>
+                    {session.authenticated ? (
+                      <div className="mt-4 rounded-[20px] bg-field p-3.5">
+                        <p className="flex items-center gap-2 text-xs font-semibold text-base-content/70">
+                          <FaKey className="h-3 w-3" /> CLI access token
+                        </p>
+                        {newToken ? (
+                          <div className="mt-2">
+                            <p className="text-[11px] leading-relaxed text-warning">
+                              Copy this token now. It is shown once and cannot
+                              be recovered later.
+                            </p>
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <code className="min-w-0 flex-1 break-all rounded-[12px] bg-row px-3 py-2 text-[11px] text-base-content">
+                                {newToken}
+                              </code>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void copyText(newToken, 'CLI token')
+                                }
+                                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-row px-3 text-xs text-base-content/70 transition-colors hover:bg-tint-strong hover:text-base-content"
+                              >
+                                {copied === 'CLI token' ? (
+                                  <>
+                                    <FaCheck className="h-3 w-3 text-success" />{' '}
+                                    Copied
+                                  </>
+                                ) : (
+                                  <>
+                                    <FaCopy className="h-3 w-3" /> Copy
+                                  </>
+                                )}
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      ) : session.token.configured ? (
-                        <p className="mt-1.5 text-[11px] leading-relaxed text-base-content/50">
-                          Active token{' '}
-                          <code className="text-base-content/70">
-                            {session.token.hint}
-                          </code>
-                          . Use it as the password when git asks.
-                        </p>
-                      ) : (
-                        <p className="mt-1.5 text-[11px] leading-relaxed text-base-content/50">
-                          Create a token to clone and push with the git CLI. The
-                          owner&apos;s GitHub token is never shared with you.
-                        </p>
-                      )}
-                      <div className="mt-2.5 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void createToken()}
-                          disabled={tokenBusy}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3 text-xs font-semibold text-primary-content transition-opacity disabled:opacity-50"
-                        >
-                          <FaKey className="h-3 w-3" />
-                          {session.token.configured
-                            ? 'Rotate CLI token'
-                            : 'Create CLI token'}
-                        </button>
-                        {session.token.configured && (
+                        ) : session.token.configured ? (
+                          <p className="mt-1.5 text-[11px] leading-relaxed text-base-content/50">
+                            Active token{' '}
+                            <code className="text-base-content/70">
+                              {session.token.hint}
+                            </code>
+                            . Use it as the password when git asks.
+                          </p>
+                        ) : (
+                          <p className="mt-1.5 text-[11px] leading-relaxed text-base-content/50">
+                            Create a token to clone and push with the git CLI.
+                            The owner&apos;s GitHub token is never shared with
+                            you.
+                          </p>
+                        )}
+                        <div className="mt-2.5 flex flex-wrap gap-2">
                           <button
                             type="button"
-                            onClick={() => void revokeToken()}
+                            onClick={() => void createToken()}
                             disabled={tokenBusy}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-field px-3 text-xs text-error/80 transition-colors hover:bg-error-soft hover:text-error disabled:opacity-50"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3 text-xs font-semibold text-primary-content transition-opacity disabled:opacity-50"
                           >
-                            <FaTrash className="h-3 w-3" /> Revoke token
+                            <FaKey className="h-3 w-3" />
+                            {session.token.configured
+                              ? 'Rotate CLI token'
+                              : 'Create CLI token'}
                           </button>
-                        )}
+                          {session.token.configured && (
+                            <button
+                              type="button"
+                              onClick={() => void revokeToken()}
+                              disabled={tokenBusy}
+                              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-field px-3 text-xs text-error/80 transition-colors hover:bg-error-soft hover:text-error disabled:opacity-50"
+                            >
+                              <FaTrash className="h-3 w-3" /> Revoke token
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    ) : (
+                      <div className="mt-4 rounded-[20px] bg-field p-3.5">
+                        <p className="flex items-center gap-2 text-xs font-semibold text-base-content/70">
+                          <FaKey className="h-3 w-3" /> Public read access
+                        </p>
+                        <p className="mt-1.5 text-[11px] leading-relaxed text-base-content/50">
+                          This repo is public. Anyone can browse and clone it
+                          without signing in. Sign in with Discord for private
+                          repos or to push changes.
+                        </p>
+                      </div>
+                    )}
                   </section>
 
                   <section

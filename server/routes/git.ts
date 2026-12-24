@@ -1,10 +1,10 @@
 /**
  * The commission git portal and the Git smart HTTP endpoint.
  *
- * Clients sign in with Discord, see only the repositories granted to them,
- * and read or edit files through the GitHub API with GITHUB_TOKEN. The same
- * grants also control what the git CLI may clone or push over the git
- * subdomain; CLI requests authenticate with a per-user token minted here, not
+ * Public repositories can be browsed and cloned by anyone over the git
+ * subdomain, even when the GitHub repository is private. Private repositories
+ * require Discord sign-in and a grant. Editing and pushes always need a write
+ * grant, and CLI requests authenticate with a per-user token minted here, not
  * with the owner's GitHub token.
  */
 import type { Config } from '../config.ts';
@@ -30,8 +30,10 @@ import {
   effectiveGitScope,
   findGitRepo,
   findGitRepoByName,
+  gitVisibility,
   grantsForDiscord,
   isGitOwner,
+  isGitRepoPublic,
   readGitData,
   removeGitAccess,
   removeGitRepo,
@@ -39,6 +41,7 @@ import {
   saveGitToken,
   tokenInfoFor,
   updateGitAccess,
+  updateGitRepo,
   type GitData,
   type GitRepo,
   type GitScope,
@@ -134,6 +137,7 @@ export interface GitRoutes {
   adminState(context: RouteContext): Promise<Response>;
   adminAvailableRepos(context: RouteContext): Promise<Response>;
   adminAddRepo(context: RouteContext): Promise<Response>;
+  adminUpdateRepo(context: RouteContext): Promise<Response>;
   adminRemoveRepo(context: RouteContext): Promise<Response>;
   adminAddAccess(context: RouteContext): Promise<Response>;
   adminUpdateAccess(context: RouteContext): Promise<Response>;
@@ -228,24 +232,33 @@ export function createGitRoutes(
 
   const requireRepoAccess = async (
     context: RouteContext,
-    user: GitUser,
+    user: GitUser | null,
     minimum: GitScope = 'read',
   ): Promise<{ data: GitData; repo: GitRepo; scope: GitScope }> => {
     const data = await readGitData(config);
     const repoId = (context.params.id ?? '').trim();
     const repo = findGitRepo(data, repoId);
     if (!repo) throw new HttpError(404, 'Repository not found');
-    const scope = effectiveGitScope(data, user.id, repo.id);
-    if (!scope) {
+
+    const userScope = user ? effectiveGitScope(data, user.id, repo.id) : null;
+    if (minimum === 'read' && isGitRepoPublic(repo)) {
+      return {
+        data,
+        repo,
+        scope: userScope === 'write' ? 'write' : 'read',
+      };
+    }
+    if (!user) throw new HttpError(401, 'Sign in with Discord first');
+    if (!userScope) {
       throw new HttpError(403, 'You do not have access to this repository');
     }
-    if (minimum === 'write' && scope !== 'write') {
+    if (minimum === 'write' && userScope !== 'write') {
       throw new HttpError(
         403,
         'You have read access only. Ask the owner for write access.',
       );
     }
-    return { data, repo, scope };
+    return { data, repo, scope: userScope };
   };
 
   const cloneUrlFor = (context: RouteContext, repo: GitRepo): string =>
@@ -362,20 +375,26 @@ export function createGitRoutes(
     },
 
     async repos(context) {
-      const user = await requireGitUser(context);
+      const user = await gitUser(context);
       const data = await readGitData(config);
-      const entries =
-        user.role === 'owner'
-          ? data.repos.map((repo) => ({ repo, scope: 'write' as GitScope }))
-          : data.access
-              .filter((entry) => entry.discordId === user.id)
-              .map((entry) => {
-                const repo = findGitRepo(data, entry.repoId);
-                return repo ? { repo, scope: entry.scope } : null;
-              })
-              .filter((entry): entry is { repo: GitRepo; scope: GitScope } =>
-                Boolean(entry),
-              );
+      const entries: Array<{ repo: GitRepo; scope: GitScope }> = [];
+      for (const repo of data.repos) {
+        if (user?.role === 'owner') {
+          entries.push({ repo, scope: 'write' });
+          continue;
+        }
+        const grant = user
+          ? data.access.find(
+              (entry) =>
+                entry.repoId === repo.id && entry.discordId === user.id,
+            )
+          : undefined;
+        if (grant) {
+          entries.push({ repo, scope: grant.scope });
+        } else if (isGitRepoPublic(repo)) {
+          entries.push({ repo, scope: 'read' });
+        }
+      }
       return noStore({
         repos: entries.map(({ repo, scope }) => ({
           ...repo,
@@ -386,7 +405,7 @@ export function createGitRoutes(
     },
 
     async tree(context) {
-      const user = await requireGitUser(context);
+      const user = await gitUser(context);
       const { repo } = await requireRepoAccess(context, user);
       const path = normalizeRepoPath(context.url.searchParams.get('path'));
       const ref = normalizeRef(
@@ -398,7 +417,7 @@ export function createGitRoutes(
     },
 
     async file(context) {
-      const user = await requireGitUser(context);
+      const user = await gitUser(context);
       const { repo } = await requireRepoAccess(context, user);
       const path = normalizeRepoPath(context.url.searchParams.get('path'));
       if (!path) throw new HttpError(400, 'path is required');
@@ -411,7 +430,7 @@ export function createGitRoutes(
     },
 
     async raw(context) {
-      const user = await requireGitUser(context);
+      const user = await gitUser(context);
       const { repo } = await requireRepoAccess(context, user);
       const path = normalizeRepoPath(context.url.searchParams.get('path'));
       if (!path) throw new HttpError(400, 'path is required');
@@ -618,8 +637,24 @@ export function createGitRoutes(
         defaultBranch: info.defaultBranch,
         description: info.description,
         private: info.private,
+        visibility: gitVisibility(body.visibility, 'private'),
       });
       return noStore({ repo: { ...repo, access: [] } }, 201);
+    },
+
+    async adminUpdateRepo(context) {
+      await requireOwner(context);
+      requireMutation(context);
+      const body = (context.body ?? {}) as Record<string, unknown>;
+      const repo = await updateGitRepo(
+        config,
+        (context.params.id ?? '').trim(),
+        { visibility: body.visibility },
+      );
+      const data = await readGitData(config);
+      return noStore({
+        repo: { ...repo, access: accessForRepo(data, repo.id) },
+      });
     },
 
     async adminRemoveRepo(context) {
@@ -667,36 +702,6 @@ export function createGitRoutes(
         return plain('Method not allowed', 405, { allow: 'POST' });
       }
 
-      const auth = request.headers.get('authorization') ?? '';
-      const basic = /^Basic\s+(.+)$/i.exec(auth);
-      if (!basic) {
-        return plain('Authentication required', 401, {
-          'www-authenticate': 'Basic realm="Nyxen Git", charset="UTF-8"',
-        });
-      }
-      let password = '';
-      try {
-        const decoded = Buffer.from(basic[1] ?? '', 'base64').toString('utf8');
-        const separator = decoded.indexOf(':');
-        if (separator >= 0) password = decoded.slice(separator + 1);
-      } catch {
-        password = '';
-      }
-      const data = await readGitData(config);
-      const discordId = discordForGitToken(data, password);
-      if (!discordId) {
-        return plain('Invalid git access token', 401, {
-          'www-authenticate': 'Basic realm="Nyxen Git", charset="UTF-8"',
-        });
-      }
-
-      const repo = findGitRepoByName(data, match.owner, match.name);
-      if (!repo) return plain('Repository not found', 404);
-      const scope = effectiveGitScope(data, discordId, repo.id);
-      if (!scope) {
-        return plain('You do not have access to this repository', 403);
-      }
-
       let needed: GitScope = 'read';
       if (match.action === 'git-receive-pack') {
         needed = 'write';
@@ -708,28 +713,68 @@ export function createGitRoutes(
           return plain('Unsupported git service', 403);
         }
       }
+
+      const auth = request.headers.get('authorization') ?? '';
+      const basic = /^Basic\s+(.+)$/i.exec(auth);
+      let password = '';
+      if (basic) {
+        try {
+          const decoded = Buffer.from(basic[1] ?? '', 'base64').toString(
+            'utf8',
+          );
+          const separator = decoded.indexOf(':');
+          if (separator >= 0) password = decoded.slice(separator + 1);
+        } catch {
+          password = '';
+        }
+      }
+      const data = await readGitData(config);
+      const repo = findGitRepoByName(data, match.owner, match.name);
+      const relay = async (): Promise<Response> => {
+        if (!repo) return plain('Repository not found', 404);
+        try {
+          return await proxyGithubGit(
+            config,
+            repo.owner,
+            repo.name,
+            match.action,
+            match.search,
+            request,
+          );
+        } catch (error) {
+          if (error instanceof HttpError) {
+            return plain(error.message, error.status);
+          }
+          return plain('Could not reach GitHub git', 502);
+        }
+      };
+
+      // Public repositories allow anonymous reads and clones. Pushes still
+      // need a valid token with write access.
+      if (needed === 'read' && repo && isGitRepoPublic(repo)) {
+        return relay();
+      }
+
+      const discordId = basic ? discordForGitToken(data, password) : null;
+      if (!discordId) {
+        return plain(
+          basic ? 'Invalid git access token' : 'Authentication required',
+          401,
+          { 'www-authenticate': 'Basic realm="Nyxen Git", charset="UTF-8"' },
+        );
+      }
+      if (!repo) return plain('Repository not found', 404);
+      const scope = effectiveGitScope(data, discordId, repo.id);
+      if (!scope) {
+        return plain('You do not have access to this repository', 403);
+      }
       if (needed === 'write' && scope !== 'write') {
         return plain(
           'Write access is required to push to this repository',
           403,
         );
       }
-
-      try {
-        return await proxyGithubGit(
-          config,
-          repo.owner,
-          repo.name,
-          match.action,
-          match.search,
-          request,
-        );
-      } catch (error) {
-        if (error instanceof HttpError) {
-          return plain(error.message, error.status);
-        }
-        return plain('Could not reach GitHub git', 502);
-      }
+      return relay();
     },
   };
 }
