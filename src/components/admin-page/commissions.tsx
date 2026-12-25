@@ -89,7 +89,6 @@ const CommissionsAdminPage = ({ onExpired, notify }: AdminPageProps) => {
 
   const [newKey, setNewKey] = useState<string | null>(null);
   const [domain, setDomain] = useState('');
-  const [subdomain, setSubdomain] = useState('');
   const [domainResult, setDomainResult] =
     useState<GitDomainSetupResponse | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -291,14 +290,13 @@ const CommissionsAdminPage = ({ onExpired, notify }: AdminPageProps) => {
           method: 'POST',
           body: JSON.stringify({
             domain: domain.trim(),
-            subdomain: subdomain.trim(),
+            subdomain: '',
           }),
         },
       );
       setDomainResult(result);
       if (!result.pending) {
         setDomain('');
-        setSubdomain('');
         notify('success', result.message);
       }
       await load(true);
@@ -825,20 +823,13 @@ const CommissionsAdminPage = ({ onExpired, notify }: AdminPageProps) => {
                 {data.cloudflare.configured ? (
                   <form
                     onSubmit={connectDomain}
-                    className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_140px_auto]"
+                    className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]"
                   >
                     <input
                       value={domain}
                       onChange={(event) => setDomain(event.target.value)}
                       placeholder="example.com"
                       aria-label="Domain"
-                      className="h-11 min-w-0 rounded-[14px] border-0 bg-field px-3.5 text-sm text-base-content placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
-                    />
-                    <input
-                      value={subdomain}
-                      onChange={(event) => setSubdomain(event.target.value)}
-                      placeholder="app (optional)"
-                      aria-label="Subdomain"
                       className="h-11 min-w-0 rounded-[14px] border-0 bg-field px-3.5 text-sm text-base-content placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
                     />
                     <button
