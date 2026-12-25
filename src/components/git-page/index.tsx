@@ -262,12 +262,6 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
       .join('/');
     return normalizeRepoRelative(raw);
   }, [segments, tabName]);
-  const tab: 'code' | 'releases' | 'hosting' =
-    tabName === 'releases'
-      ? 'releases'
-      : tabName === 'hosting'
-        ? 'hosting'
-        : 'code';
   const selectedRepo = useMemo(
     () =>
       repoRef
@@ -279,6 +273,15 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
         : null,
     [repos, repoRef],
   );
+  // Public repositories are hosted outside this portal, so no Hosting tab.
+  const tab: 'code' | 'releases' | 'hosting' =
+    tabName === 'releases'
+      ? 'releases'
+      : tabName === 'hosting'
+        ? selectedRepo?.visibility === 'public'
+          ? 'code'
+          : 'hosting'
+        : 'code';
 
   const go = useCallback(
     (next: string) => {
@@ -1369,13 +1372,15 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => go(`${repo.owner}/${repo.name}/hosting`)}
-            className="mt-4 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary hover:opacity-90"
-          >
-            <FaTerminal className="h-3 w-3" /> Hosting, domains &amp; CLI
-          </button>
+          {repo.visibility !== 'public' && (
+            <button
+              type="button"
+              onClick={() => go(`${repo.owner}/${repo.name}/hosting`)}
+              className="mt-4 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-primary-soft px-3 text-xs font-semibold text-primary hover:opacity-90"
+            >
+              <FaTerminal className="h-3 w-3" /> Hosting, domains &amp; CLI
+            </button>
+          )}
         </section>
 
         {session.authenticated ? (
@@ -1633,7 +1638,13 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
                       icon: <FaTerminal className="h-3 w-3" />,
                     },
                   ] as const
-                ).map((item) => {
+                )
+                  .filter(
+                    (item) =>
+                      item.id !== 'hosting' ||
+                      selectedRepo.visibility !== 'public',
+                  )
+                  .map((item) => {
                   const active = tab === item.id;
                   const suffix = item.id === 'code' ? '' : `/${item.id}`;
                   return (
