@@ -9,7 +9,7 @@ NYX_SERVER="${NYX_SERVER:-__NYX_SERVER__}"
 NYX_SERVER="${NYX_SERVER%/}"
 NYX_HOME="${NYX_HOME:-$HOME/.nyx}"
 CONFIG_FILE="$NYX_HOME/config"
-VERSION="1.1.0"
+VERSION="1.2.0"
 POLL_SECONDS="${NYX_POLL_SECONDS:-4}"
 
 # Service hosting (systemd) defaults; refreshed from the server state poll.
@@ -38,6 +38,8 @@ Usage:
   nyx env                                       Refresh the environment variables from the site
   nyx update                                    Ask the site to push the latest update now
   nyx restart                                   Restart the app
+  nyx cli update                                Update the nyx CLI to the latest version
+  nyx uninstall                                 Remove services, project files and the CLI
   nyx version                                   Print the CLI version
   nyx help                                      Show this help
 
@@ -622,6 +624,289 @@ cmd_restart() {
   note "restart queued"
 }
 
+# Path of the installed nyx script: NYX_CLI_PATH, then the `nyx` on PATH, then
+# this script. Symlinks are resolved so an update replaces the real file.
+cli_install_path() {
+  path="${NYX_CLI_PATH:-}"
+  if [ -z "$path" ]; then
+    path="$(command -v nyx 2>/dev/null || true)"
+    [ -n "$path" ] || path="$0"
+  fi
+  case "$path" in
+    */*) ;;
+    *) path="$(command -v "$path" 2>/dev/null || true)" ;;
+  esac
+  [ -n "$path" ] || return 1
+  if command -v readlink >/dev/null 2>&1; then
+    resolved="$(readlink -f "$path" 2>/dev/null || true)"
+    [ -n "$resolved" ] && path="$resolved"
+  fi
+  printf '%s' "$path"
+}
+
+# The server that serves /cli/nyx: the saved config first, then NYX_SERVER.
+cli_server_url() {
+  url=""
+  if [ -f "$CONFIG_FILE" ]; then
+    url="$(
+      # shellcheck disable=SC1090
+      . "$CONFIG_FILE" 2>/dev/null || exit 0
+      printf '%s' "${NYX_SERVER:-}"
+    )"
+  fi
+  [ -n "$url" ] || url="$NYX_SERVER"
+  case "$url" in
+    ''|__*) return 1 ;;
+  esac
+  printf '%s' "${url%/}"
+}
+
+write_cli_file() {
+  src="$1"; dest="$2"; dir="$(dirname "$dest")"
+  mkdir -p "$dir" 2>/dev/null || true
+  if [ -w "$dest" ] || [ -w "$dir" ]; then
+    if command -v install >/dev/null 2>&1; then
+      install -m 755 "$src" "$dest" 2>/dev/null && return 0
+    fi
+    cp "$src" "$dest" 2>/dev/null && chmod +x "$dest" 2>/dev/null && return 0
+    return 1
+  fi
+  if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    if command -v install >/dev/null 2>&1; then
+      sudo -n install -m 755 "$src" "$dest" 2>/dev/null && return 0
+    fi
+    sudo -n cp "$src" "$dest" 2>/dev/null && sudo -n chmod +x "$dest" 2>/dev/null && return 0
+  fi
+  return 1
+}
+
+cmd_cli_update() {
+  need curl
+  server="$(cli_server_url || true)"
+  [ -n "$server" ] || die "no server URL. Set NYX_SERVER, then run the command again."
+  target="$(cli_install_path || true)"
+  [ -n "$target" ] || die "could not find the nyx script. Set NYX_CLI_PATH, then run the command again."
+  tmp="$NYX_HOME/nyx.update.$$"
+  mkdir -p "$NYX_HOME"
+  curl -fsSL -m 60 "$server/cli/nyx" -o "$tmp" 2>/dev/null \
+    || { rm -f "$tmp"; die "could not download the CLI from $server"; }
+  if [ ! -s "$tmp" ] || ! head -n 1 "$tmp" 2>/dev/null | grep -q '^#!'; then
+    rm -f "$tmp"
+    die "the downloaded CLI file is not valid"
+  fi
+  if ! write_cli_file "$tmp" "$target"; then
+    rm -f "$tmp"
+    die "could not write $target. Run: sudo nyx cli update"
+  fi
+  rm -f "$tmp"
+  new_version="$(sed -n 's/^VERSION="\([^"]*\)".*/\1/p' "$target" | head -n 1)"
+  note "CLI updated at $target${new_version:+ (version $new_version)}"
+  note "Restart the agent to use it: nyx down && nyx up"
+}
+
+# Stop and remove one systemd unit, in the user scope and the system scope.
+stop_and_remove_unit() {
+  unit="$(systemd_unit_file_name "$1")"
+  [ -n "$unit" ] || return 0
+  command -v systemctl >/dev/null 2>&1 || return 0
+  for scope in user system; do
+    if [ "$scope" = "user" ]; then
+      unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+    else
+      unit_dir="/etc/systemd/system"
+    fi
+    file="$unit_dir/$unit"
+    loaded=0
+    if [ -f "$file" ]; then
+      loaded=1
+    elif [ "$scope" = "user" ]; then
+      systemctl --user list-unit-files "$unit" 2>/dev/null | grep -q "^$unit" && loaded=1
+      [ "$loaded" = "1" ] || systemctl --user list-units --all "$unit" 2>/dev/null | grep -q "$unit" && loaded=1
+    else
+      systemctl list-unit-files "$unit" 2>/dev/null | grep -q "^$unit" && loaded=1
+      [ "$loaded" = "1" ] || systemctl list-units --all "$unit" 2>/dev/null | grep -q "$unit" && loaded=1
+    fi
+    [ "$loaded" = "1" ] || continue
+    if [ "$scope" = "user" ]; then
+      systemctl --user disable --now "$unit" >/dev/null 2>&1 || true
+      systemctl --user reset-failed "$unit" >/dev/null 2>&1 || true
+      rm -f "$file" 2>/dev/null || true
+      systemctl --user daemon-reload >/dev/null 2>&1 || true
+    elif [ "$(id -u)" -eq 0 ]; then
+      systemctl disable --now "$unit" >/dev/null 2>&1 || true
+      systemctl reset-failed "$unit" >/dev/null 2>&1 || true
+      rm -f "$file" 2>/dev/null || true
+      systemctl daemon-reload >/dev/null 2>&1 || true
+    elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+      sudo -n systemctl disable --now "$unit" >/dev/null 2>&1 || true
+      sudo -n systemctl reset-failed "$unit" >/dev/null 2>&1 || true
+      sudo -n rm -f "$file" >/dev/null 2>&1 || true
+      sudo -n systemctl daemon-reload >/dev/null 2>&1 || true
+    else
+      note "cannot remove system service $unit without root; run: sudo systemctl disable --now $unit && sudo rm -f $file"
+      continue
+    fi
+    note "removed service $unit ($scope)"
+  done
+}
+
+remove_services() {
+  units=""
+  add_unit() {
+    candidate="$(systemd_unit_file_name "$1")"
+    case "$candidate" in
+      ''|*[!A-Za-z0-9_.@-]*) return 0 ;;
+    esac
+    for existing in $units; do
+      [ "$(systemd_unit_file_name "$existing")" = "$candidate" ] && return 0
+    done
+    units="$units $candidate"
+  }
+  [ -n "${SERVICE_UNIT:-}" ] && add_unit "$SERVICE_UNIT"
+  if [ -n "${NYX_REPO_DIR:-}" ] && [ -d "$NYX_REPO_DIR" ]; then
+    for file in "$NYX_REPO_DIR"/service/*.service "$NYX_REPO_DIR"/hosting/*.service; do
+      [ -f "$file" ] && add_unit "${file##*/}"
+    done
+  fi
+  if [ -n "${NYX_REPO_DIR:-}" ] && [ -n "${NYX_REPO:-}" ]; then
+    name="${NYX_REPO##*/}"
+    cli="$(service_cli_path 2>/dev/null || true)"
+    [ -n "$cli" ] && add_unit "${cli##*/}"
+    add_unit "$name"
+    derived="$(service_unit_name 2>/dev/null || true)"
+    [ -n "$derived" ] && add_unit "$derived"
+  fi
+  for unit in $units; do
+    stop_and_remove_unit "$unit"
+  done
+}
+
+# Remove the "# nyx: add to PATH" block that install.sh appends to shell files.
+remove_path_blocks() {
+  for rc in "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.zshrc" "$HOME/.zprofile" "$HOME/.profile"; do
+    [ -f "$rc" ] || continue
+    grep -Fq '# nyx: add to PATH' "$rc" 2>/dev/null || continue
+    tmp="$rc.nyx.$$"
+    if awk '/# nyx: add to PATH/ {skip=1; next} skip==1 {skip=0; next} {print}' "$rc" > "$tmp" 2>/dev/null; then
+      mv "$tmp" "$rc" 2>/dev/null || rm -f "$tmp"
+    else
+      rm -f "$tmp"
+    fi
+  done
+}
+
+remove_cli_file() {
+  file="$1"
+  [ -f "$file" ] || return 0
+  dir="$(dirname "$file")"
+  if [ -w "$file" ] || [ -w "$dir" ]; then
+    rm -f "$file" 2>/dev/null && return 0
+  fi
+  if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    sudo -n rm -f "$file" 2>/dev/null && return 0
+  fi
+  return 1
+}
+
+cmd_uninstall() {
+  # The config may be absent (for example after a partial install), so read it
+  # only when it exists and still continue to the CLI prompt.
+  if [ -f "$CONFIG_FILE" ]; then
+    # shellcheck disable=SC1090
+    . "$CONFIG_FILE" 2>/dev/null || true
+  fi
+  NYX_SERVER="${NYX_SERVER%/}"
+  if [ -n "${NYX_REPO:-}" ]; then
+    NYX_REPO_DIR="${NYX_REPO_DIR:-$HOME/nyx/${NYX_REPO##*/}}"
+  fi
+  NYX_REPO_DIR="${NYX_REPO_DIR:-}"
+  NYX_BRANCH="${NYX_BRANCH:-main}"
+  NYX_APP_DIR="${NYX_REPO_DIR:-}/.nyx"
+  NYX_APP_PID="$NYX_APP_DIR/app.pid"
+  NYX_APP_LOG="$NYX_APP_DIR/app.log"
+  NYX_TUNNEL_PID="$NYX_HOME/cloudflared.pid"
+  NYX_TUNNEL_TOKEN_FILE="$NYX_HOME/tunnel.token"
+  NYX_AGENT_PID="$NYX_HOME/agent.pid"
+  NYX_STOP_FILE="$NYX_HOME/manual-stop"
+  NYX_LOGLINES="$NYX_HOME/loglines"
+  HOSTING_MODE="${HOSTING_MODE:-auto}"
+  SETUP_SCRIPT="${SETUP_SCRIPT:-}"
+  SERVICE_CLI="${SERVICE_CLI:-}"
+  SERVICE_UNIT="${SERVICE_UNIT:-}"
+  ENV_FILE="${ENV_FILE:-.env}"
+
+  note "stopping the agent, app and tunnel"
+  stop_pidfile "$NYX_AGENT_PID"
+  stop_pidfile "$NYX_TUNNEL_PID"
+  rm -f "$NYX_TUNNEL_TOKEN_FILE"
+  if [ -n "$NYX_REPO_DIR" ]; then
+    stop_app >/dev/null 2>&1 || true
+  fi
+
+  note "removing systemd services"
+  remove_services
+
+  if [ -n "$NYX_REPO_DIR" ]; then
+    case "$NYX_REPO_DIR" in
+      /|"$HOME"|"$HOME/"|"$HOME/nyx"|"$HOME/nyx/")
+        note "skipping protected path: $NYX_REPO_DIR" ;;
+      *)
+        if [ -e "$NYX_REPO_DIR" ]; then
+          rm -rf "$NYX_REPO_DIR" && note "removed project files: $NYX_REPO_DIR" \
+            || note "could not remove $NYX_REPO_DIR"
+        fi
+        rmdir "$HOME/nyx" 2>/dev/null || true
+        ;;
+    esac
+  fi
+  if [ -d "$NYX_HOME" ]; then
+    rm -rf "$NYX_HOME" && note "removed nyx state: $NYX_HOME" \
+      || note "could not remove $NYX_HOME"
+  fi
+
+  cli_path="$(cli_install_path || true)"
+  if [ -z "$cli_path" ] || [ ! -f "$cli_path" ]; then
+    note "nyx CLI not found; nothing to remove"
+    return 0
+  fi
+  answer=""
+  if [ -t 0 ]; then
+    printf 'Remove the nyx CLI at %s? [y/N] ' "$cli_path"
+    read -r answer 2>/dev/null || answer=""
+  elif ( : </dev/tty ) 2>/dev/null; then
+    printf 'Remove the nyx CLI at %s? [y/N] ' "$cli_path" > /dev/tty 2>/dev/null
+    read -r answer < /dev/tty 2>/dev/null || answer=""
+  else
+    note "no terminal for a prompt; the CLI is kept at $cli_path"
+    return 0
+  fi
+  case "$answer" in
+    y|Y|yes|YES|Yes)
+      if remove_cli_file "$cli_path"; then
+        remove_path_blocks
+        note "removed the nyx CLI from $cli_path"
+        note "open a new shell to refresh PATH"
+      else
+        note "could not remove $cli_path. Run: sudo rm -f $cli_path"
+      fi
+      ;;
+    *)
+      note "CLI kept at $cli_path. Remove it yourself with: rm -f $cli_path"
+      ;;
+  esac
+}
+
+cmd_cli() {
+  sub="${1:-help}"
+  [ $# -gt 0 ] && shift
+  case "$sub" in
+    update) cmd_cli_update ;;
+    version|--version) note "$VERSION" ;;
+    help|--help|-h) usage ;;
+    *) die "usage: nyx cli update" ;;
+  esac
+}
+
 cmd_status() {
   load_config
   fetch_remote_config || true
@@ -967,6 +1252,8 @@ main() {
     agent|__agent) cmd_agent ;;
     env) cmd_env ;;
     update) cmd_update ;;
+    cli) cmd_cli "$@" ;;
+    uninstall) cmd_uninstall ;;
     restart) cmd_restart ;;
     status) cmd_status ;;
     logs) cmd_logs "$@" ;;

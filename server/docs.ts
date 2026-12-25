@@ -71,6 +71,8 @@ mode (see the \`systemd-service\` guide):
     nyx env       Refresh the worker env file from the site right now
     nyx update    Queue a git update + install + restart
     nyx restart   Queue an app restart
+    nyx cli update  Download and install the latest nyx CLI
+    nyx uninstall Stop the agent and app, remove systemd services and project files, then ask whether to remove the CLI
     nyx version   Print the CLI version
     nyx help      Usage
 

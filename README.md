@@ -54,6 +54,8 @@ Commands:
 | `nyx env` | Refresh environment variables from the site. |
 | `nyx update` | Ask the site to push the latest update now. |
 | `nyx restart` | Restart the app. |
+| `nyx cli update` | Download and install the latest `nyx` CLI. |
+| `nyx uninstall` | Stop the agent and app, remove systemd services and project files, then ask whether to remove the CLI. |
 | `nyx version` / `nyx help` | Show the version or the help text. |
 
 The commission key works as the git password too, so the CLI can clone and pull private repositories without a Discord login.
