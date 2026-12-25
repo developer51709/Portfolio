@@ -482,6 +482,30 @@ export async function readFile(
   };
 }
 
+const RAW_MEDIA_TYPES: Record<string, string> = {
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.ico': 'image/x-icon',
+  '.bmp': 'image/bmp',
+  '.pdf': 'application/pdf',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.flac': 'audio/flac',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+};
+
 export async function readRawFile(
   owner: string,
   name: string,
@@ -500,11 +524,22 @@ export async function readRawFile(
     );
   }
   const body = Buffer.from(await response.arrayBuffer());
+  const extensionIndex = path.lastIndexOf('.');
+  const extension =
+    extensionIndex >= 0 ? path.slice(extensionIndex).toLowerCase() : '';
+  const upstreamType =
+    response.headers.get('content-type') ?? 'application/octet-stream';
+  const isJsonPlaceholder = upstreamType.includes('github.raw+json');
+  const contentType =
+    RAW_MEDIA_TYPES[extension] ??
+    (isJsonPlaceholder ? 'text/plain; charset=utf-8' : upstreamType);
   return new Response(bytes(body), {
     headers: {
-      'content-type':
-        response.headers.get('content-type') ?? 'application/octet-stream',
+      'content-type': contentType,
       'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy':
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox",
     },
   });
 }

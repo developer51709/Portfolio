@@ -162,6 +162,35 @@ const resolveRepoPreviewUrl = (
   return target ? `${rawFileUrl(repoId, target)}${hash}` : hash;
 };
 
+const gitPortalBasePath = (): string => {
+  const path = window.location.pathname;
+  return path === '/git' || path.startsWith('/git/') ? '/git' : '';
+};
+
+const resolveRepoLinkUrl = (
+  owner: string,
+  name: string,
+  currentPath: string,
+  url: string,
+): string => {
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('#')) return trimmed;
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(trimmed)) return trimmed;
+  const hashIndex = trimmed.indexOf('#');
+  const hash = hashIndex >= 0 ? trimmed.slice(hashIndex) : '';
+  const withoutHash = hashIndex >= 0 ? trimmed.slice(0, hashIndex) : trimmed;
+  const pathPart = withoutHash.split('?')[0] ?? '';
+  if (!pathPart) return hash || trimmed;
+  const target = pathPart.startsWith('/')
+    ? normalizeRepoRelative(pathPart)
+    : normalizeRepoRelative(`${parentRepoPath(currentPath)}/${pathPart}`);
+  if (!target) return trimmed;
+  const encoded = target.split('/').map(encodeURIComponent).join('/');
+  return `${gitPortalBasePath()}/${encodeURIComponent(owner)}/${encodeURIComponent(
+    name,
+  )}/blob/${encoded}${hash}`;
+};
+
 const isValidEntryName = (name: string): boolean =>
   Boolean(name) &&
   name !== '.' &&
@@ -219,6 +248,20 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
   const segments = useMemo(() => route.split('/').filter(Boolean), [route]);
   const repoRef = segments.length >= 2 ? `${segments[0]}/${segments[1]}` : '';
   const tabName = segments[2] ?? '';
+  const blobPath = useMemo(() => {
+    if (tabName !== 'blob') return '';
+    const raw = segments
+      .slice(3)
+      .map((segment) => {
+        try {
+          return decodeURIComponent(segment);
+        } catch {
+          return segment;
+        }
+      })
+      .join('/');
+    return normalizeRepoRelative(raw);
+  }, [segments, tabName]);
   const tab: 'code' | 'releases' | 'hosting' =
     tabName === 'releases'
       ? 'releases'
@@ -391,16 +434,30 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
     [handleAuthError],
   );
 
-  // Load the root tree and README whenever the open repo changes.
+  // Load the tree and README, or the file named in a /blob/ route.
   const selectedRepoId = selectedRepo?.id ?? '';
   useEffect(() => {
     if (!selectedRepoId || tab !== 'code') return;
+    setSaveError(null);
+    setEditing(false);
+    setTreeError(null);
+    if (blobPath) {
+      let cancelled = false;
+      setReadme(null);
+      void (async () => {
+        await loadTree(selectedRepoId, parentRepoPath(blobPath));
+        if (!cancelled) await loadFile(selectedRepoId, blobPath);
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }
     setTreePath('');
     setEntries([]);
     setReadme(null);
     void loadTree(selectedRepoId, '');
     void loadReadme(selectedRepoId);
-  }, [selectedRepoId, tab, loadTree, loadReadme]);
+  }, [selectedRepoId, tab, blobPath, loadTree, loadFile, loadReadme]);
 
   // Load releases when the Releases tab opens for a repo.
   useEffect(() => {
@@ -910,6 +967,10 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
         <button
           type="button"
           onClick={() => {
+            if (blobPath) {
+              go(`${repo.owner}/${repo.name}`);
+              return;
+            }
             setFile(null);
             setEditing(false);
             setSaveError(null);
@@ -1051,11 +1112,14 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
           </p>
         ) : viewMode === 'preview' && filePreviewKind ? (
           filePreviewKind === 'markdown' ? (
-            <div className="git-markdown mt-4 rounded-[20px] bg-panel p-4 sm:p-6">
+            <div className="mt-4">
               <GitMarkdownPreview
                 content={file.content}
                 resolveUrl={(url) =>
                   resolveRepoPreviewUrl(repo.id, file.path, url)
+                }
+                resolveLinkUrl={(url) =>
+                  resolveRepoLinkUrl(repo.owner, repo.name, file.path, url)
                 }
               />
             </div>
@@ -1198,7 +1262,14 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
                       <button
                         key={entry.path}
                         type="button"
-                        onClick={() => void loadFile(repo.id, entry.path)}
+                        onClick={() =>
+                          go(
+                            `${repo.owner}/${repo.name}/blob/${entry.path
+                              .split('/')
+                              .map(encodeURIComponent)
+                              .join('/')}`,
+                          )
+                        }
                         className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors first:rounded-t-[18px] last:rounded-b-[18px] hover:bg-tint"
                       >
                         <FaFile className="h-3.5 w-3.5 shrink-0 text-base-content/35" />
@@ -1221,11 +1292,14 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
                   <FaBookOpen className="h-3.5 w-3.5 text-primary" />
                   {readme.path}
                 </p>
-                <div className="git-markdown mt-3">
+                <div className="mt-3">
                   <GitMarkdownPreview
                     content={readme.content}
                     resolveUrl={(url) =>
                       resolveRepoPreviewUrl(repo.id, readme.path, url)
+                    }
+                    resolveLinkUrl={(url) =>
+                      resolveRepoLinkUrl(repo.owner, repo.name, readme.path, url)
                     }
                   />
                 </div>
@@ -1451,7 +1525,7 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
               )}
             </div>
             {release.body && (
-              <div className="git-markdown mt-3 border-t border-line pt-3">
+              <div className="mt-3 border-t border-line pt-3">
                 <GitMarkdownPreview
                   content={release.body}
                   resolveUrl={(url) => url}
