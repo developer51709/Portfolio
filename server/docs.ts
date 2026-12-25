@@ -383,8 +383,10 @@ The \`git\` subdomain hosts public repositories and the commission portal.
 ## Landing page
 
 \`/\` lists the public repositories as cards with name, description, branch and
-visibility. Signed-in users also see private repositories they have access to.
-Sign in with Discord is only needed for private repos, editing and hosting.
+visibility. Unlisted repositories are readable by anyone with the link, but
+they do not appear in the list unless you own them or have a grant. Signed-in
+users also see private repositories they have access to. Sign in with Discord
+is only needed for private repos, editing and hosting.
 
 ## Repository page
 
@@ -400,7 +402,7 @@ Sign in with Discord is only needed for private repos, editing and hosting.
 
 ## Clone URLs
 
-- Public: \`git clone https://git.<domain>/<owner>/<repo>.git\`
+- Public and unlisted: \`git clone https://git.<domain>/<owner>/<repo>.git\`
 - Private: same URL; use any username and the CLI token, or a commission key,
   as the password.
 - Pushes require write scope with a CLI token or commission key.
@@ -408,7 +410,8 @@ Sign in with Discord is only needed for private repos, editing and hosting.
 ## API summary
 
 - \`GET /api/git/session\`, \`GET /api/git/login\`, \`POST /api/git/logout\`.
-- \`GET /api/git/repos\`, \`GET /api/git/repos/:id/tree\`,
+- \`GET /api/git/repos\`, \`GET /api/git/repo?repo=owner/name\` (works for
+  unlisted repos), \`GET /api/git/repos/:id/tree\`,
   \`GET /api/git/repos/:id/file\`, \`GET /api/git/repos/:id/raw\`,
   \`GET /api/git/repos/:id/readme\`, \`GET /api/git/repos/:id/releases\`.
 - \`PUT /api/git/repos/:id/file\`, \`POST /api/git/repos/:id/create\`,

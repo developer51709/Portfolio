@@ -188,6 +188,7 @@ export function createApp(config: Config): App {
   api.get('/api/git/callback', git.callback, { ttlSeconds: 0 });
   api.post('/api/git/logout', git.logout, { ttlSeconds: 0 });
   api.get('/api/git/repos', git.repos, { ttlSeconds: 0 });
+  api.get('/api/git/repo', git.repo, { ttlSeconds: 0 });
   api.get('/api/git/repos/:id/tree', git.tree, { ttlSeconds: 0 });
   api.get('/api/git/repos/:id/file', git.file, { ttlSeconds: 0 });
   api.get('/api/git/repos/:id/raw', git.raw, { ttlSeconds: 0 });

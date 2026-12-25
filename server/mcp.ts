@@ -324,8 +324,9 @@ function buildTools(config: Config): ToolDefinition[] {
           },
           visibility: {
             type: 'string',
-            enum: ['private', 'public'],
-            description: 'Visibility on the git subdomain (default private).',
+            enum: ['private', 'public', 'unlisted'],
+            description:
+              'Visibility on the git subdomain: private, public (listed), or unlisted (anyone with the link, not listed). Default private.',
           },
         },
         ['name'],
@@ -364,11 +365,14 @@ function buildTools(config: Config): ToolDefinition[] {
     {
       name: 'git_update_repo',
       description:
-        'Change a commission repository visibility (private or public on the git subdomain).',
+        'Change a commission repository visibility on the git subdomain (private, public listed, or unlisted link-only).',
       inputSchema: schema(
         {
           repoId: REPO_ID,
-          visibility: { type: 'string', enum: ['private', 'public'] },
+          visibility: {
+            type: 'string',
+            enum: ['private', 'public', 'unlisted'],
+          },
         },
         ['repoId', 'visibility'],
       ),
@@ -1398,7 +1402,10 @@ function buildTools(config: Config): ToolDefinition[] {
       inputSchema: schema(
         {
           repo: { type: 'string', description: 'owner/name' },
-          visibility: { type: 'string', enum: ['private', 'public'] },
+          visibility: {
+            type: 'string',
+            enum: ['private', 'public', 'unlisted'],
+          },
           create: { type: 'boolean' },
         },
         ['repo'],

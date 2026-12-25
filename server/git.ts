@@ -15,7 +15,7 @@ import { JsonStore } from './store.ts';
 export const GIT_SCOPES = ['read', 'write'] as const;
 export type GitScope = (typeof GIT_SCOPES)[number];
 
-export type GitVisibility = 'private' | 'public';
+export type GitVisibility = 'private' | 'public' | 'unlisted';
 
 export interface GitRepo {
   id: string;
@@ -25,7 +25,10 @@ export interface GitRepo {
   description: string;
   /** GitHub's own visibility; does not control access on the git subdomain. */
   private: boolean;
-  /** Subdomain visibility: public repos can be read and cloned by anyone. */
+  /**
+   * Subdomain visibility: public repos are listed and readable by anyone;
+   * unlisted repos are readable by anyone with the link but are not listed.
+   */
   visibility: GitVisibility;
   createdAt: string;
 }
@@ -69,8 +72,9 @@ function normalize(stored: Partial<GitData>): GitData {
         )
         .map((entry) => ({
           ...entry,
-          visibility: (entry.visibility === 'public'
-            ? 'public'
+          visibility: (entry.visibility === 'public' ||
+          entry.visibility === 'unlisted'
+            ? entry.visibility
             : 'private') as GitVisibility,
         }))
     : base.repos;
@@ -181,12 +185,19 @@ export function gitVisibility(
   fallback: GitVisibility = 'private',
 ): GitVisibility {
   if (value === undefined || value === null) return fallback;
-  if (value === 'private' || value === 'public') return value;
-  throw new HttpError(400, 'visibility must be private or public');
+  if (value === 'private' || value === 'public' || value === 'unlisted') {
+    return value;
+  }
+  throw new HttpError(400, 'visibility must be private, public or unlisted');
 }
 
 export function isGitRepoPublic(repo: GitRepo): boolean {
   return repo.visibility === 'public';
+}
+
+/** Public and unlisted repos can be read and cloned without sign-in. */
+export function isGitRepoOpen(repo: GitRepo): boolean {
+  return repo.visibility !== 'private';
 }
 
 export function isGitOwner(discordId: string): boolean {

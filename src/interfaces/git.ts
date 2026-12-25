@@ -1,6 +1,6 @@
 /** Contracts shared by the commission git page, the admin Git page and the server. */
 export type GitScope = 'read' | 'write';
-export type GitVisibility = 'private' | 'public';
+export type GitVisibility = 'private' | 'public' | 'unlisted';
 export interface GitRepo {
   id: string;
   owner: string;
@@ -9,7 +9,7 @@ export interface GitRepo {
   description: string;
   /** GitHub's own visibility; does not control access on the git subdomain. */
   private: boolean;
-  /** Public repos can be read and cloned by anyone on the git subdomain. */
+  /** Public repos are listed for everyone; unlisted repos need a direct link. */
   visibility: GitVisibility;
   createdAt: string;
 }

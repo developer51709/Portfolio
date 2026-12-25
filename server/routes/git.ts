@@ -51,6 +51,7 @@ import {
   gitVisibility,
   grantsForDiscord,
   isGitOwner,
+  isGitRepoOpen,
   isGitRepoPublic,
   readGitData,
   removeGitAccess,
@@ -144,6 +145,7 @@ export interface GitRoutes {
   callback(context: RouteContext): Promise<Response>;
   logout(context: RouteContext): Promise<Response>;
   repos(context: RouteContext): Promise<Response>;
+  repo(context: RouteContext): Promise<Response>;
   tree(context: RouteContext): Promise<Response>;
   file(context: RouteContext): Promise<Response>;
   raw(context: RouteContext): Promise<Response>;
@@ -266,7 +268,7 @@ export function createGitRoutes(
     if (!repo) throw new HttpError(404, 'Repository not found');
 
     const userScope = user ? effectiveGitScope(data, user.id, repo.id) : null;
-    if (minimum === 'read' && isGitRepoPublic(repo)) {
+    if (minimum === 'read' && isGitRepoOpen(repo)) {
       return {
         data,
         repo,
@@ -433,6 +435,35 @@ export function createGitRoutes(
           scope,
           cloneUrl: cloneUrlFor(context, repo),
         })),
+      });
+    },
+
+    async repo(context) {
+      const user = await gitUser(context);
+      const data = await readGitData(config);
+      const full = (context.url.searchParams.get('repo') ?? '').trim();
+      const parts = full.split('/');
+      if (parts.length !== 2) {
+        throw new HttpError(400, 'Use the form owner/repo');
+      }
+      const owner = (parts[0] ?? '').trim();
+      const name = (parts[1] ?? '').trim();
+      const repo = findGitRepoByName(data, owner, name);
+      if (!repo) throw new HttpError(404, 'Repository not found');
+
+      const userScope = user ? effectiveGitScope(data, user.id, repo.id) : null;
+      const open = isGitRepoOpen(repo);
+      if (!open && !userScope) {
+        if (!user) throw new HttpError(401, 'Sign in with Discord first');
+        throw new HttpError(403, 'You do not have access to this repository');
+      }
+      const scope: GitScope = userScope === 'write' ? 'write' : 'read';
+      return noStore({
+        repo: {
+          ...repo,
+          scope,
+          cloneUrl: cloneUrlFor(context, repo),
+        },
       });
     },
 
@@ -960,9 +991,9 @@ export function createGitRoutes(
         }
       };
 
-      // Public repositories allow anonymous reads and clones. Pushes still
-      // need a valid token with write access.
-      if (needed === 'read' && repo && isGitRepoPublic(repo)) {
+      // Public and unlisted repositories allow anonymous reads and clones.
+      // Pushes still need a valid token with write access.
+      if (needed === 'read' && repo && isGitRepoOpen(repo)) {
         return relay();
       }
 

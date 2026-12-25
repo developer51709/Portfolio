@@ -11,6 +11,7 @@ import {
   FaFolder,
   FaGlobe,
   FaKey,
+  FaLink,
   FaLock,
   FaPlus,
   FaSave,
@@ -217,6 +218,12 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
 
   const [repos, setRepos] = useState<GitRepoAccess[]>([]);
   const [reposLoading, setReposLoading] = useState(false);
+  const [reposLoaded, setReposLoaded] = useState(false);
+  const [lookup, setLookup] = useState<{
+    key: string;
+    repo: GitRepoAccess | null;
+    loading: boolean;
+  }>({ key: '', repo: null, loading: false });
 
   const [treePath, setTreePath] = useState('');
   const [entries, setEntries] = useState<GitTreeEntry[]>([]);
@@ -262,23 +269,25 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
       .join('/');
     return normalizeRepoRelative(raw);
   }, [segments, tabName]);
-  const selectedRepo = useMemo(
-    () =>
-      repoRef
-        ? (repos.find(
-            (entry) =>
-              `${entry.owner}/${entry.name}`.toLowerCase() ===
-              repoRef.toLowerCase(),
-          ) ?? null)
-        : null,
-    [repos, repoRef],
-  );
-  // Public repositories are hosted outside this portal, so no Hosting tab.
+  const lookupKey = repoRef
+    ? `${session?.authenticated ? 'in' : 'out'}:${repoRef.toLowerCase()}`
+    : '';
+  const selectedRepo = useMemo(() => {
+    if (!repoRef) return null;
+    const wanted = repoRef.toLowerCase();
+    const listed = repos.find(
+      (entry) => `${entry.owner}/${entry.name}`.toLowerCase() === wanted,
+    );
+    if (listed) return listed;
+    return lookup.key === lookupKey ? lookup.repo : null;
+  }, [repos, repoRef, lookup, lookupKey]);
+  // Public and unlisted repositories are hosted outside this portal, so no
+  // Hosting tab.
   const tab: 'code' | 'releases' | 'hosting' =
     tabName === 'releases'
       ? 'releases'
       : tabName === 'hosting'
-        ? selectedRepo?.visibility === 'public'
+        ? selectedRepo && selectedRepo.visibility !== 'private'
           ? 'code'
           : 'hosting'
         : 'code';
@@ -350,6 +359,7 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
 
   const loadRepos = useCallback(async () => {
     setReposLoading(true);
+    setReposLoaded(false);
     try {
       const data = await api<GitReposResponse>('/api/git/repos');
       setRepos(data.repos);
@@ -358,6 +368,7 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
       if (!handleAuthError(err)) setError(message(err));
     } finally {
       setReposLoading(false);
+      setReposLoaded(true);
     }
   }, [handleAuthError]);
 
@@ -366,6 +377,24 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
     if (!sessionReady) return;
     void loadRepos();
   }, [sessionReady, session?.authenticated, loadRepos]);
+
+  // Unlisted repos are not in the public list, so load them by direct link.
+  useEffect(() => {
+    if (!sessionReady || !reposLoaded || !repoRef || selectedRepo) return;
+    if (lookup.key === lookupKey) return;
+    const key = lookupKey;
+    setLookup({ key, repo: null, loading: true });
+    void (async () => {
+      try {
+        const data = await api<{ repo: GitRepoAccess }>(
+          `/api/git/repo?repo=${encodeURIComponent(repoRef)}`,
+        );
+        setLookup({ key, repo: data.repo, loading: false });
+      } catch {
+        setLookup({ key, repo: null, loading: false });
+      }
+    })();
+  }, [sessionReady, reposLoaded, repoRef, selectedRepo, lookup.key, lookupKey]);
 
   const loadTree = useCallback(
     async (repoId: string, folder = '') => {
@@ -800,8 +829,8 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
         </h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-base-content/55">
           {session.authenticated
-            ? 'Public repositories and the private commission repos you have access to.'
-            : 'Browse, view and clone public repositories. Sign in with Discord to open private commission repos and push changes.'}
+            ? 'Public repositories, unlisted repositories you can access, and the private commission repos you have access to.'
+            : 'Browse, view and clone public repositories. Unlisted repositories open only with a direct link. Sign in with Discord to open private commission repos and push changes.'}
         </p>
         {!session.configured.discord && (
           <p className="mt-3 max-w-2xl rounded-[16px] bg-field px-3.5 py-2.5 text-xs leading-relaxed text-base-content/50">
@@ -858,6 +887,8 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[13px] bg-primary-soft text-primary">
                   {repo.visibility === 'public' ? (
                     <FaGlobe className="h-3.5 w-3.5" />
+                  ) : repo.visibility === 'unlisted' ? (
+                    <FaLink className="h-3.5 w-3.5" />
                   ) : (
                     <FaLock className="h-3.5 w-3.5" />
                   )}
@@ -874,10 +905,16 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
                   className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                     repo.visibility === 'public'
                       ? 'bg-success-soft text-success'
-                      : 'bg-primary-soft text-primary'
+                      : repo.visibility === 'unlisted'
+                        ? 'bg-warning-soft text-warning'
+                        : 'bg-primary-soft text-primary'
                   }`}
                 >
-                  {repo.visibility === 'public' ? 'Public' : 'Private'}
+                  {repo.visibility === 'public'
+                    ? 'Public'
+                    : repo.visibility === 'unlisted'
+                      ? 'Unlisted'
+                      : 'Private'}
                 </span>
               </span>
               <span className="mt-3 line-clamp-2 flex-1 text-xs leading-relaxed text-base-content/50">
@@ -939,7 +976,7 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
         Repository not available
       </h2>
       <p className="mt-2 text-sm leading-relaxed text-base-content/55">
-        {repoRef} is not public or does not exist. Private repositories need
+        {repoRef} is not available or does not exist. Private repositories need
         Discord sign-in and a grant from the owner.
       </p>
       <div className="mt-5 flex flex-wrap justify-center gap-2">
@@ -1322,13 +1359,17 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
             <div className="flex items-center gap-2">
               {repo.visibility === 'public' ? (
                 <FaGlobe className="h-3 w-3 text-success" />
+              ) : repo.visibility === 'unlisted' ? (
+                <FaLink className="h-3 w-3 text-warning" />
               ) : (
                 <FaLock className="h-3 w-3 text-primary" />
               )}
               <span>
                 {repo.visibility === 'public'
                   ? 'Public on the git subdomain'
-                  : 'Private commission repository'}
+                  : repo.visibility === 'unlisted'
+                    ? 'Unlisted repository (link only)'
+                    : 'Private commission repository'}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -1368,11 +1409,13 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
             <p className="mt-2 text-[11px] leading-relaxed text-base-content/40">
               {repo.visibility === 'public'
                 ? 'Public clone needs no token. Pushing needs a CLI token or commission key.'
-                : 'Use any username and your CLI token (or commission key) as the password.'}
+                : repo.visibility === 'unlisted'
+                  ? 'Anyone with the link can clone without a token. Pushing needs a CLI token or commission key.'
+                  : 'Use any username and your CLI token (or commission key) as the password.'}
             </p>
           </div>
 
-          {repo.visibility !== 'public' && (
+          {repo.visibility === 'private' && (
             <button
               type="button"
               onClick={() => go(`${repo.owner}/${repo.name}/hosting`)}
@@ -1553,7 +1596,10 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
         {!repoRef ? (
           renderLanding()
         ) : !selectedRepo ? (
-          reposLoading ? (
+          reposLoading ||
+          !reposLoaded ||
+          lookup.key !== lookupKey ||
+          lookup.loading ? (
             <div className="space-y-4">
               <div className="h-28 animate-pulse rounded-[28px] bg-tint-strong" />
               <div className="h-72 animate-pulse rounded-[28px] bg-tint-strong" />
@@ -1568,6 +1614,8 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
                 <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[16px] bg-primary-soft text-primary">
                   {selectedRepo.visibility === 'public' ? (
                     <FaGlobe className="h-4 w-4" />
+                  ) : selectedRepo.visibility === 'unlisted' ? (
+                    <FaLink className="h-4 w-4" />
                   ) : (
                     <FaLock className="h-4 w-4" />
                   )}
@@ -1582,12 +1630,16 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
                       className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                         selectedRepo.visibility === 'public'
                           ? 'bg-success-soft text-success'
-                          : 'bg-primary-soft text-primary'
+                          : selectedRepo.visibility === 'unlisted'
+                            ? 'bg-warning-soft text-warning'
+                            : 'bg-primary-soft text-primary'
                       }`}
                     >
                       {selectedRepo.visibility === 'public'
                         ? 'Public'
-                        : 'Private'}
+                        : selectedRepo.visibility === 'unlisted'
+                          ? 'Unlisted'
+                          : 'Private'}
                     </span>
                   </h1>
                   {selectedRepo.description && (
@@ -1642,7 +1694,7 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
                   .filter(
                     (item) =>
                       item.id !== 'hosting' ||
-                      selectedRepo.visibility !== 'public',
+                      selectedRepo.visibility === 'private',
                   )
                   .map((item) => {
                   const active = tab === item.id;
@@ -1688,8 +1740,8 @@ const GitPage = ({ route, onNavigate }: GitPageProps) => {
             {brand} Git · {cliOrigin.replace(/^https?:\/\//, '')}
           </span>
           <span>
-            Public repos are open to everyone. Private repos need Discord
-            access.
+            Public repos are open to everyone. Unlisted repos open only with the
+            link. Private repos need Discord access.
           </span>
         </footer>
       </div>

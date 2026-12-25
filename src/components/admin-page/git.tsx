@@ -7,6 +7,7 @@ import {
   FaExternalLinkAlt,
   FaGithub,
   FaGlobe,
+  FaLink,
   FaLock,
   FaPlus,
   FaSyncAlt,
@@ -27,6 +28,18 @@ import { PrimaryButton, Section, api, bouncy, message } from './ui';
 const SCOPE_LABEL: Record<GitScope, string> = {
   read: 'Read only',
   write: 'Read and write',
+};
+
+const VISIBILITY_LABEL: Record<GitVisibility, string> = {
+  private: 'private',
+  public: 'public (listed) on the git subdomain',
+  unlisted: 'unlisted on the git subdomain',
+};
+
+const VISIBILITY_ICON: Record<GitVisibility, typeof FaGlobe> = {
+  private: FaLock,
+  public: FaGlobe,
+  unlisted: FaLink,
 };
 
 const GitAdminPage = ({ onExpired, notify }: AdminPageProps) => {
@@ -176,9 +189,7 @@ const GitAdminPage = ({ onExpired, notify }: AdminPageProps) => {
       await load();
       notify(
         'success',
-        `${repo.owner}/${repo.name} is now ${
-          next === 'public' ? 'public on the git subdomain' : 'private'
-        }`,
+        `${repo.owner}/${repo.name} is now ${VISIBILITY_LABEL[next]}`,
       );
     } catch (err) {
       if (!onExpired(err)) setError(message(err));
@@ -395,7 +406,7 @@ const GitAdminPage = ({ onExpired, notify }: AdminPageProps) => {
       <Section
         icon={<FaPlus className="h-4 w-4" />}
         title="Commission repos"
-        description="Pick a repo from your GitHub account or create a new one, choose whether anyone can read and clone it on the git subdomain, then grant clients access."
+        description="Pick a repo from your GitHub account or create a new one, choose its visibility on the git subdomain (private, public listed, or unlisted link-only), then grant clients access."
       >
         <div className="grid gap-4 lg:grid-cols-2">
           <form onSubmit={addSelectedRepo} className="grid gap-3">
@@ -465,16 +476,22 @@ const GitAdminPage = ({ onExpired, notify }: AdminPageProps) => {
               />
               Private GitHub repository (recommended for commissions)
             </label>
-            <label className="flex items-center gap-2.5 px-1 text-xs text-base-content/60">
-              <input
-                type="checkbox"
-                checked={newVisibility === 'public'}
+            <label className="block">
+              <span className="mb-1.5 block px-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
+                Git subdomain visibility
+              </span>
+              <select
+                value={newVisibility}
                 onChange={(event) =>
-                  setNewVisibility(event.target.checked ? 'public' : 'private')
+                  setNewVisibility(event.target.value as GitVisibility)
                 }
-                className="h-4 w-4 accent-primary"
-              />
-              Public on the git subdomain (anyone can read and clone)
+                aria-label="Visibility on the git subdomain"
+                className="h-11 w-full rounded-[14px] border-0 bg-field px-3.5 text-sm text-base-content focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
+              >
+                <option value="private">Private</option>
+                <option value="public">Public (listed)</option>
+                <option value="unlisted">Unlisted (link only)</option>
+              </select>
             </label>
             <PrimaryButton
               type="submit"
@@ -491,7 +508,7 @@ const GitAdminPage = ({ onExpired, notify }: AdminPageProps) => {
       <Section
         icon={<FaUserPlus className="h-4 w-4" />}
         title="Client access"
-        description="Private repos need a Discord grant to read. Public repos can be read and cloned by anyone, even when the GitHub repo is private. Write scope allows file edits and git push."
+        description="Private repos need a Discord grant to read. Public repos are listed for everyone. Unlisted repos are readable and cloneable by anyone with the link, but they are not listed. Write scope allows file edits and git push."
       >
         {data.repos.length === 0 ? (
           <p className="rounded-[20px] bg-field px-4 py-6 text-center text-xs text-base-content/45">
@@ -517,14 +534,15 @@ const GitAdminPage = ({ onExpired, notify }: AdminPageProps) => {
                     </p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-base-content/45">
                       <span className="inline-flex items-center gap-1">
-                        {repo.visibility === 'public' ? (
-                          <FaGlobe className="h-2.5 w-2.5 shrink-0" />
-                        ) : (
-                          <FaLock className="h-2.5 w-2.5 shrink-0" />
-                        )}
+                        {(() => {
+                          const Icon = VISIBILITY_ICON[repo.visibility];
+                          return <Icon className="h-2.5 w-2.5 shrink-0" />;
+                        })()}
                         {repo.visibility === 'public'
                           ? 'Public on git subdomain'
-                          : 'Private on git portal'}
+                          : repo.visibility === 'unlisted'
+                            ? 'Unlisted on git subdomain'
+                            : 'Private on git portal'}
                       </span>
                       <span>GitHub {repo.private ? 'private' : 'public'}</span>
                       <span>Default branch {repo.defaultBranch}</span>
@@ -550,7 +568,8 @@ const GitAdminPage = ({ onExpired, notify }: AdminPageProps) => {
                       className="h-9 min-w-0 flex-1 rounded-full border-0 bg-field px-3 text-xs text-base-content focus:outline-none focus:ring-2 focus:ring-primary sm:flex-none"
                     >
                       <option value="private">Private</option>
-                      <option value="public">Public</option>
+                      <option value="public">Public (listed)</option>
+                      <option value="unlisted">Unlisted (link only)</option>
                     </select>
                     <button
                       type="button"
@@ -570,8 +589,8 @@ const GitAdminPage = ({ onExpired, notify }: AdminPageProps) => {
                 <div className="mt-3 grid gap-2">
                   {repo.access.length === 0 ? (
                     <p className="rounded-[16px] bg-field px-3.5 py-3 text-xs text-base-content/40">
-                      {repo.visibility === 'public'
-                        ? 'No client write access yet. Anyone can read and clone this public repo.'
+                      {repo.visibility !== 'private'
+                        ? 'No client write access yet. Anyone can read and clone this repo.'
                         : 'No client access yet. Add a Discord ID below.'}
                     </p>
                   ) : (
