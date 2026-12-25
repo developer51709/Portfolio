@@ -69,7 +69,7 @@ const PageLayout = ({ route, children }: PageLayoutProps) => {
     <>
       {/* Only the pill takes clicks; the transparent sticky bar around it must
           let clicks reach content that scrolls underneath. */}
-      <nav className="pointer-events-none sticky top-0 z-40 flex justify-center px-4 pt-4">
+      <nav className="pointer-events-none sticky top-0 z-40 flex justify-center px-4 pt-4 max-sm:bg-base-100/90 max-sm:pb-4 max-sm:backdrop-blur-md">
         <div className="pointer-events-auto flex items-center gap-1 rounded-full  bg-base-200 p-1.5">
           {NAV_ITEMS.map((item) => {
             const active = route === item.route;

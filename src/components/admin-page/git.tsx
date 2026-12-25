@@ -29,11 +29,6 @@ const SCOPE_LABEL: Record<GitScope, string> = {
   write: 'Read and write',
 };
 
-const SCOPE_TONE: Record<GitScope, string> = {
-  read: 'bg-primary-soft text-primary',
-  write: 'bg-success-soft text-success',
-};
-
 const GitAdminPage = ({ onExpired, notify }: AdminPageProps) => {
   const [data, setData] = useState<GitAdminState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -517,59 +512,59 @@ const GitAdminPage = ({ onExpired, notify }: AdminPageProps) => {
                     <FaCodeBranch className="h-4 w-4" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-base-content">
+                    <p className="break-words text-sm font-semibold text-base-content">
                       {repo.owner}/{repo.name}
                     </p>
-                    <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-base-content/45">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-base-content/45">
                       <span className="inline-flex items-center gap-1">
                         {repo.visibility === 'public' ? (
-                          <FaGlobe className="h-2.5 w-2.5" />
+                          <FaGlobe className="h-2.5 w-2.5 shrink-0" />
                         ) : (
-                          <FaLock className="h-2.5 w-2.5" />
+                          <FaLock className="h-2.5 w-2.5 shrink-0" />
                         )}
                         {repo.visibility === 'public'
                           ? 'Public on git subdomain'
-                          : 'Private'}
+                          : 'Private on git portal'}
                       </span>
-                      <span>·</span>
                       <span>GitHub {repo.private ? 'private' : 'public'}</span>
-                      <span>·</span>
                       <span>Default branch {repo.defaultBranch}</span>
-                    </p>
+                    </div>
                     {repo.description && (
-                      <p className="mt-1 truncate text-xs text-base-content/50">
+                      <p className="mt-1.5 break-words text-xs leading-relaxed text-base-content/50">
                         {repo.description}
                       </p>
                     )}
                   </div>
-                  <select
-                    value={repo.visibility}
-                    disabled={busy}
-                    onChange={(event) =>
-                      void setRepoVisibility(
-                        repo,
-                        event.target.value as GitVisibility,
-                      )
-                    }
-                    aria-label={`Visibility for ${repo.owner}/${repo.name}`}
-                    title="Who can read and clone this repo on the git subdomain"
-                    className="h-9 rounded-full border-0 bg-field px-3 text-xs text-base-content focus:outline-none focus:ring-2 focus:ring-primary"
-                  >
-                    <option value="private">Private</option>
-                    <option value="public">Public</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void removeRepo(repo.id, `${repo.owner}/${repo.name}`)
-                    }
-                    disabled={busy}
-                    aria-label={`Remove ${repo.owner}/${repo.name}`}
-                    title="Remove from commission repos"
-                    className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-error/75 transition-colors hover:bg-error-soft hover:text-error disabled:opacity-40"
-                  >
-                    <FaTrash className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="flex w-full items-center gap-2 sm:w-auto">
+                    <select
+                      value={repo.visibility}
+                      disabled={busy}
+                      onChange={(event) =>
+                        void setRepoVisibility(
+                          repo,
+                          event.target.value as GitVisibility,
+                        )
+                      }
+                      aria-label={`Visibility for ${repo.owner}/${repo.name}`}
+                      title="Who can read and clone this repo on the git subdomain"
+                      className="h-9 min-w-0 flex-1 rounded-full border-0 bg-field px-3 text-xs text-base-content focus:outline-none focus:ring-2 focus:ring-primary sm:flex-none"
+                    >
+                      <option value="private">Private</option>
+                      <option value="public">Public</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void removeRepo(repo.id, `${repo.owner}/${repo.name}`)
+                      }
+                      disabled={busy}
+                      aria-label={`Remove ${repo.owner}/${repo.name}`}
+                      title="Remove from commission repos"
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-error/75 transition-colors hover:bg-error-soft hover:text-error disabled:opacity-40"
+                    >
+                      <FaTrash className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="mt-3 grid gap-2">
@@ -585,50 +580,45 @@ const GitAdminPage = ({ onExpired, notify }: AdminPageProps) => {
                         key={entry.id}
                         className="flex flex-wrap items-center gap-2.5 rounded-[16px] bg-field px-3.5 py-2.5"
                       >
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs font-medium text-base-content">
+                        <div className="min-w-0 flex-1 basis-full sm:basis-0">
+                          <p className="break-words text-xs font-medium text-base-content">
                             {entry.label || 'Client'}
                           </p>
-                          <p className="truncate font-mono text-[10px] text-base-content/40">
+                          <p className="break-all font-mono text-[10px] text-base-content/40">
                             Discord ID {entry.discordId}
                           </p>
                         </div>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                            SCOPE_TONE[entry.scope]
-                          }`}
-                        >
-                          {SCOPE_LABEL[entry.scope]}
-                        </span>
-                        <select
-                          value={entry.scope}
-                          disabled={busy}
-                          onChange={(event) =>
-                            void setAccessScope(
-                              entry,
-                              event.target.value as GitScope,
-                            )
-                          }
-                          aria-label={`Access for ${entry.label || entry.discordId}`}
-                          className="h-8 rounded-full border-0 bg-row px-2.5 text-xs text-base-content focus:outline-none focus:ring-2 focus:ring-primary"
-                        >
-                          <option value="read">Read only</option>
-                          <option value="write">Read and write</option>
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void removeAccess(
-                              entry.id,
-                              entry.label || entry.discordId,
-                            )
-                          }
-                          disabled={busy}
-                          aria-label={`Remove ${entry.label || entry.discordId}`}
-                          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-error/75 transition-colors hover:bg-error-soft hover:text-error disabled:opacity-40"
-                        >
-                          <FaTrash className="h-3 w-3" />
-                        </button>
+                        <div className="flex w-full items-center gap-2 sm:w-auto">
+                          <select
+                            value={entry.scope}
+                            disabled={busy}
+                            onChange={(event) =>
+                              void setAccessScope(
+                                entry,
+                                event.target.value as GitScope,
+                              )
+                            }
+                            aria-label={`Access for ${entry.label || entry.discordId}`}
+                            className="h-8 min-w-0 flex-1 rounded-full border-0 bg-row px-2.5 text-xs text-base-content focus:outline-none focus:ring-2 focus:ring-primary sm:flex-none"
+                          >
+                            <option value="read">Read only</option>
+                            <option value="write">Read and write</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void removeAccess(
+                                entry.id,
+                                entry.label || entry.discordId,
+                              )
+                            }
+                            disabled={busy}
+                            aria-label={`Remove ${entry.label || entry.discordId}`}
+                            className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-error/75 transition-colors hover:bg-error-soft hover:text-error disabled:opacity-40"
+                          >
+                            <FaTrash className="h-3 w-3" />
+                          </button>
+                        </div>
                       </div>
                     ))
                   )}
