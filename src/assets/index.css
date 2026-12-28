@@ -2303,6 +2303,11 @@ select,
   color: var(--resume-accent);
 }
 
+.resume-preference {
+  color: var(--resume-ink);
+  font-weight: 600;
+}
+
 .resume-sep {
   color: var(--resume-line);
 }
@@ -2408,20 +2413,6 @@ select,
 
 .resume-entry li::marker {
   color: var(--resume-accent);
-}
-
-.resume-more {
-  margin: 12px 0 0;
-  padding-top: 10px;
-  border-top: 1px solid var(--resume-line);
-  color: var(--resume-muted);
-  font-size: 12.7px;
-  line-height: 1.5;
-}
-
-.resume-more strong {
-  color: var(--resume-ink);
-  font-weight: 650;
 }
 
 .resume-skills {
@@ -2649,13 +2640,6 @@ select,
 
   .resume-entry li + li {
     margin-top: 2.6pt;
-  }
-
-  .resume-more {
-    margin-top: 7pt;
-    padding-top: 6pt;
-    font-size: 8.7pt;
-    line-height: 1.42;
   }
 
   .resume-skills {

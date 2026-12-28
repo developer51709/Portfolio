@@ -63,7 +63,7 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
           </div>
 
           <address className="resume-contact">
-            <span>United States</span>
+            <span>Georgia, United States</span>
             <span>
               <a href={`mailto:${EMAIL}`}>{EMAIL}</a>
               <span className="resume-sep"> · </span>
@@ -78,6 +78,9 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
                 github.com/developer51709
               </a>
             </span>
+            <span className="resume-preference">
+              Remote preferred · Open to in-person roles within Georgia
+            </span>
           </address>
         </header>
 
@@ -87,9 +90,10 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
             Self-taught full-stack developer with four years of hands-on
             experience building web applications, APIs, and Discord bots. Ships
             products end to end, from React and TypeScript interfaces to Python
-            and Node.js backends, databases, and self-hosted deployments.
-            Creator of Niko, a Discord bot and dashboard serving 88 servers and
-            5,700+ members.
+            and Node.js backends, databases, and self-hosted deployments. Highly
+            familiar with DNS management as well as hosting setup and
+            management. Creator of Niko, a Discord bot and dashboard serving 88
+            servers and 5,700+ members.
           </p>
         </section>
 
@@ -101,7 +105,9 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
               <h3>Independent Full-Stack Developer</h3>
               <span className="resume-date">2022 – Present</span>
             </div>
-            <p className="resume-entry-sub">Self-employed · United States</p>
+            <p className="resume-entry-sub">
+              Self-employed · Georgia, United States
+            </p>
             <ul>
               <li>
                 Deliver commissioned Discord bots, web applications, backend
@@ -112,6 +118,10 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
                 Build and operate production systems end to end: React front
                 ends, Python and Node.js APIs, databases, Linux hosting, and
                 deployment tooling.
+              </li>
+              <li>
+                Handle DNS management, hosting setup and management, and
+                deployment for production projects and client work.
               </li>
             </ul>
           </div>
@@ -165,7 +175,7 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
 
           <div className="resume-entry resume-project">
             <div className="resume-entry-head">
-              <h3>Nyxen — Portfolio &amp; Client Platform</h3>
+              <h3>Personal Portfolio &amp; Client Platform</h3>
               <span className="resume-project-links">
                 <a href={WEBSITE} target="_blank" rel="noopener noreferrer">
                   nyxen.dev
@@ -185,62 +195,21 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
             </p>
             <ul>
               <li>
-                Built a multi-page personal platform with live Discord presence,
-                GitHub stats, visitor reviews, and project pages, backed by a
-                Node.js API and MongoDB.
+                Built nyxen.dev, a multi-page personal website and client
+                platform with live Discord presence, GitHub stats, visitor
+                reviews, and project pages, backed by a Node.js API and MongoDB.
               </li>
               <li>
                 Shipped a Discord-authenticated admin console, commission and
                 invoice tools with OxaPay checkout, an email client, a Git
                 portal, and an MCP server for AI agents.
               </li>
-            </ul>
-          </div>
-
-          <div className="resume-entry resume-project">
-            <div className="resume-entry-head">
-              <h3>DynoGo — Browser Engine Simulator</h3>
-              <span className="resume-project-links">
-                <a
-                  href="https://dyno.nyxen.dev"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  dyno.nyxen.dev
-                </a>
-                <span className="resume-sep"> · </span>
-                <a
-                  href="https://github.com/developer51709/DynoGo"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  GitHub
-                </a>
-              </span>
-            </div>
-            <p className="resume-stack">
-              TypeScript · React · Vite · Tailwind CSS
-            </p>
-            <ul>
               <li>
-                Built a fully client-side engine dynamometer that simulates a
-                single-cylinder four-stroke cycle and plots torque and
-                horsepower across the RPM range on desktop and mobile.
-              </li>
-              <li>
-                Implemented a typed quasi-dimensional physics model using
-                finite-crank-angle equations, with residual gas and wall
-                temperature convergence before each sweep.
+                Set up and manage domains, DNS, Cloudflare Tunnels, Linux
+                hosting, and systemd services for the site and its client tools.
               </li>
             </ul>
           </div>
-
-          <p className="resume-more">
-            <strong>More projects:</strong> HelixDB — local-first database
-            engine in Go with an HTTP/JSON API, Node.js and Python clients, and
-            backup and recovery. Dislint — Go test runner for discord.py and
-            discord.js bots with TOML suites and trace assertions.
-          </p>
         </section>
 
         <section className="resume-section">
@@ -264,8 +233,8 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
             <div>
               <dt>Infrastructure</dt>
               <dd>
-                Git, GitHub, Linux, systemd, Cloudflare Tunnels, self-hosted
-                deployment
+                DNS management, hosting setup and management, Linux, systemd,
+                Cloudflare Tunnels, Git, GitHub, self-hosted deployment
               </dd>
             </div>
           </dl>
