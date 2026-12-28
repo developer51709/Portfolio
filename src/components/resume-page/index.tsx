@@ -58,7 +58,7 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
             <h1 className="resume-name">Nyxen</h1>
             <p className="resume-role">Full-Stack Developer</p>
             <p className="resume-tagline">
-              Web applications · APIs · Discord platforms
+              Web applications · APIs · Backend systems
             </p>
           </div>
 
@@ -88,12 +88,12 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
           <h2>Summary</h2>
           <p>
             Self-taught full-stack developer with four years of hands-on
-            experience building web applications, APIs, and Discord bots. Ships
-            products end to end, from React and TypeScript interfaces to Python
-            and Node.js backends, databases, and self-hosted deployments. Highly
-            familiar with DNS management as well as hosting setup and
-            management. Creator of Niko, a Discord bot and dashboard serving 88
-            servers and 5,700+ members.
+            experience building web applications, APIs, and backend services.
+            Ships products end to end, from React and TypeScript interfaces to
+            Python and Node.js backends, databases, and self-hosted deployments.
+            Highly familiar with DNS management as well as hosting setup and
+            management. Creator of Niko, a community bot and web dashboard
+            serving 88 servers and 5,700+ members.
           </p>
         </section>
 
@@ -128,9 +128,9 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
             </p>
             <ul>
               <li>
-                Deliver commissioned Discord bots, web applications, backend
-                services, and bug fixes for clients, owning scope, quotes,
-                milestones, revisions, and post-launch support.
+                Deliver commissioned web applications, backend services, and bug
+                fixes for clients, owning scope, quotes, milestones, revisions,
+                and post-launch support.
               </li>
               <li>
                 Build and operate production systems end to end: React front
@@ -150,7 +150,7 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
 
           <div className="resume-entry resume-project">
             <div className="resume-entry-head">
-              <h3>Niko — Discord Bot &amp; Web Dashboard</h3>
+              <h3>Niko — Community Bot &amp; Web Dashboard</h3>
               <span className="resume-project-links">
                 <a
                   href="https://nikobot.cc"
@@ -174,10 +174,10 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
             </p>
             <ul>
               <li>
-                Built a self-hosted Discord platform with moderation, music,
-                tickets, leveling, economy, social feeds, and AI features. It
-                currently serves 88 servers and 5,700+ members across 348
-                commands.
+                Built a self-hosted community bot and web platform with
+                moderation, music, tickets, leveling, economy, social feeds, and
+                AI features. It currently serves 88 servers and 5,700+ members
+                across 348 commands.
               </li>
               <li>
                 Architected a supervisor that runs the bot, Flask API, database
@@ -185,7 +185,7 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
                 deployment, with health checks and an update/rollback path.
               </li>
               <li>
-                Built a Discord OAuth dashboard for server settings, activity,
+                Built an OAuth web dashboard for server settings, activity,
                 moderation insights, and live command documentation.
               </li>
             </ul>
@@ -214,13 +214,13 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
             <ul>
               <li>
                 Built nyxen.dev, a multi-page personal website and client
-                platform with live Discord presence, GitHub stats, visitor
-                reviews, and project pages, backed by a Node.js API and MongoDB.
+                platform with GitHub stats, visitor reviews, and project pages,
+                backed by a Node.js API and MongoDB.
               </li>
               <li>
-                Shipped a Discord-authenticated admin console, commission and
-                invoice tools with OxaPay checkout, an email client, a Git
-                portal, and an MCP server for AI agents.
+                Shipped an authenticated admin console, commission and invoice
+                tools with OxaPay checkout, an email client, a Git portal, and
+                an MCP server for AI agents.
               </li>
               <li>
                 Set up and manage domains, DNS, Cloudflare Tunnels, Linux
@@ -244,8 +244,7 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
             <div>
               <dt>Backend</dt>
               <dd>
-                Node.js, Flask, REST APIs, Discord OAuth, WebSockets, MongoDB,
-                SQLite
+                Node.js, Flask, REST APIs, OAuth, WebSockets, MongoDB, SQLite
               </dd>
             </div>
             <div>
