@@ -9,6 +9,10 @@ export interface DiscordProfileMeta {
   banner: string | null;
   bannerColor: string | null;
   accentColor: number | null;
+  /** Full profile bio, when dcdn returns it. */
+  bio: string | null;
+  /** Discord profile pronouns, for example "he/him". */
+  pronouns: string | null;
 }
 
 const PROFILE_URL = 'https://dcdn.dstn.to/profile';
@@ -23,23 +27,31 @@ export function useDiscordProfile(userId: string | undefined) {
     }
 
     const controller = new AbortController();
+    setMeta(null);
     fetch(`${PROFILE_URL}/${encodeURIComponent(userId)}`, {
       signal: controller.signal,
     })
       .then((response) =>
         response.ok
-          ? (response.json() as Promise<{ user?: Record<string, unknown> }>)
+          ? (response.json() as Promise<{
+              user?: Record<string, unknown>;
+              user_profile?: Record<string, unknown>;
+            }>)
           : null,
       )
       .then((payload) => {
         if (controller.signal.aborted || !payload) return;
         const user = payload.user ?? {};
+        const profile = payload.user_profile ?? {};
         setMeta({
           banner: typeof user.banner === 'string' ? user.banner : null,
           bannerColor:
             typeof user.banner_color === 'string' ? user.banner_color : null,
           accentColor:
             typeof user.accent_color === 'number' ? user.accent_color : null,
+          bio: typeof profile.bio === 'string' ? profile.bio : null,
+          pronouns:
+            typeof profile.pronouns === 'string' ? profile.pronouns : null,
         });
       })
       .catch(() => {

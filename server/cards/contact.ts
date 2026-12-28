@@ -27,7 +27,7 @@ const LUCIDE = {
 
 const CONTACT = {
   discord: 'sorenthedev',
-  email: 'sorenthedev@gmail.com',
+  email: 'hello@nyxen.dev',
   phone: '+1 (762) 435-4135',
 };
 

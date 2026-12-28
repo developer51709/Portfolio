@@ -277,6 +277,8 @@ const DetailsCard = ({
           value: discordHandle
             ? `@${discordHandle}`
             : discordUserId || 'Discord',
+          // The popup reads the same live profile and presence as the hero card.
+          apiHandle: discordUserId,
           href: `https://discord.com/users/${discordUserId || '@me'}`,
           icon: <FaDiscord />,
         }

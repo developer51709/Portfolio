@@ -6,6 +6,7 @@ import { useSocialProfile } from '../../hooks/useSocialProfile';
 import { socialBrandColor } from '../../utils/socialBrand';
 import { skeleton } from '../../utils';
 import SnapchatProfile from './snapchat-profile';
+import DiscordProfile from './discord-profile';
 
 interface SocialPopupProps {
   link: SocialLink;
@@ -29,6 +30,7 @@ const SocialPopup = ({ link, origin, onClose }: SocialPopupProps) => {
   const { profile, loading } = useSocialProfile(link);
   const brandColor =
     socialBrandColor(profile?.platform ?? link.key) ?? undefined;
+  const isDiscord = link.key === 'discord';
 
   return createPortal(
     <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center sm:p-6">
@@ -46,7 +48,9 @@ const SocialPopup = ({ link, origin, onClose }: SocialPopupProps) => {
         aria-modal="true"
         aria-labelledby="social-popup-title"
         tabIndex={-1}
-        className="card sponsor-glass relative z-10 w-full overflow-hidden rounded-t-3xl p-5 outline-none sm:max-w-xs sm:rounded-[var(--radius-box)] sm:p-6"
+        className={`card sponsor-glass relative z-10 max-h-[calc(100dvh-1rem)] w-full overflow-y-auto overscroll-contain rounded-t-3xl p-5 outline-none sm:max-h-[calc(100dvh-3rem)] sm:rounded-[var(--radius-box)] sm:p-6 ${
+          isDiscord ? 'sm:max-w-sm' : 'sm:max-w-xs'
+        }`}
       >
         <div
           className={`transition-all duration-300 ease-out ${
@@ -72,7 +76,7 @@ const SocialPopup = ({ link, origin, onClose }: SocialPopupProps) => {
                   id="social-popup-title"
                   className="truncate text-lg font-bold leading-tight text-base-content"
                 >
-                  {link.label}
+                  {isDiscord ? 'Discord profile' : link.label}
                 </div>
               </div>
             </div>
@@ -86,7 +90,9 @@ const SocialPopup = ({ link, origin, onClose }: SocialPopupProps) => {
             </button>
           </div>
 
-          {link.key === 'snapchat' ? (
+          {isDiscord ? (
+            <DiscordProfile link={link} />
+          ) : link.key === 'snapchat' ? (
             <SnapchatProfile
               handle={link.value}
               href={link.href}
@@ -187,7 +193,7 @@ const SocialPopup = ({ link, origin, onClose }: SocialPopupProps) => {
             </div>
           )}
 
-          {link.key !== 'snapchat' && (
+          {!isDiscord && link.key !== 'snapchat' && (
             <a
               href={profile?.profileUrl ?? link.href}
               target="_blank"

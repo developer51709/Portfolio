@@ -946,7 +946,7 @@ const DiscordProfileCard: React.FC<Props> = ({
           <a
             href={resumeFileUrl}
             target="_blank"
-            className="btn btn-outline btn-sm text-xs mt-4 opacity-50"
+            className="btn btn-primary btn-sm text-xs mt-5"
             download
             rel="noreferrer"
           >

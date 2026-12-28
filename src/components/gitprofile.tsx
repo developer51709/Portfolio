@@ -22,7 +22,7 @@ import ProjectsPage from './projects-page';
 import SponsorCard from './sponsor-card';
 import SiteBackground from './site-background';
 import PageLayout, { PageRoute, SponsorButton } from './page-layout';
-import { usePathRoute } from '../hooks/usePathRoute';
+import { routeHref, usePathRoute } from '../hooks/usePathRoute';
 import { useGithubStats } from '../hooks/useGithubStats';
 import { useLanyard } from '../hooks/useLanyard';
 import { useDiscordProfile } from '../hooks/useDiscordProfile';
@@ -42,11 +42,13 @@ import BroadcastPage from './broadcast-page';
 import ExtensionPanelPage from './extension-page';
 import TwitchPage from './twitch-page';
 import ContentStudioPage from './content-studio';
+import ResumePage from './resume-page';
 
 /**
  * Multi-page GitProfile shell. Routes:
  *   ''           -> Home (profile, Discord presence, GitHub stats, tech stack)
  *   projects     -> GitHub projects grid
+ *   resume       -> Public resume, with a print-ready PDF download
  *   listening    -> stats.fm
  *   reviews      -> visitor reviews, with a Discord sign-in popup
  *   invoice/<id> -> A payment invoice, rendered without the site chrome
@@ -65,6 +67,7 @@ import ContentStudioPage from './content-studio';
 const KNOWN_ROUTES: PageRoute[] = [
   '',
   'projects',
+  'resume',
   'listening',
   'reviews',
   'sponsor',
@@ -364,7 +367,9 @@ const GitProfile = ({ config }: { config: Config }) => {
         />
       ) : (
         <>
-          {!['terms', 'privacy', 'admin', 'stream'].includes(pageRoute) && (
+          {!['terms', 'privacy', 'resume', 'admin', 'stream'].includes(
+            pageRoute,
+          ) && (
             <SponsorButton
               onClick={() => setSponsorOpenState(true)}
               hidden={sponsorOpen}
@@ -434,6 +439,14 @@ const GitProfile = ({ config }: { config: Config }) => {
                   />
                 )}
               </div>
+            )}
+
+            {pageRoute === 'resume' && (
+              <ResumePage
+                downloadUrl={
+                  sanitizedConfig.resume.fileUrl || routeHref('resume.pdf')
+                }
+              />
             )}
 
             {pageRoute === 'listening' && (

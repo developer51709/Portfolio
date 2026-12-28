@@ -88,7 +88,7 @@ const CONFIG = {
     telegram: '',
     website: '',
     phone: '+1 (762) 435-4135',
-    email: 'sorenthedev@gmail.com',
+    email: 'hello@nyxen.dev',
     tiktok: 'sorenthedev', // example: 'myusername'
     twitch: 'nyxenthedev',
     snapchat: '', // example: 'myusername'
@@ -99,7 +99,7 @@ const CONFIG = {
     soundcloud: '', // example: 'myusername'
   },
   resume: {
-    fileUrl: '', // Empty fileUrl will hide the `Download Resume` button.
+    fileUrl: '/resume.pdf', // Empty fileUrl will hide the `Download Resume` button.
   },
   googleAnalytics: {
     id: 'G-8SQNF5WJ9G', // GA3 tracking id/GA4 tag id UA-XXXXXXXXX-X | G-XXXXXXXXXX
