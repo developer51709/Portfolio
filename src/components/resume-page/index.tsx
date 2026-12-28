@@ -31,7 +31,7 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
       <div className="resume-toolbar">
         <span className="resume-availability">
           <span className="resume-availability-dot" aria-hidden="true" />
-          Open to full-time full-stack roles
+          Open to flexible full-stack roles
         </span>
         <div className="resume-actions">
           <a
@@ -95,6 +95,24 @@ const ResumePage = ({ downloadUrl }: ResumePageProps) => {
             management. Creator of Niko, a Discord bot and dashboard serving 88
             servers and 5,700+ members.
           </p>
+        </section>
+
+        <section className="resume-section">
+          <h2>Education &amp; Availability</h2>
+          <div className="resume-entry">
+            <div className="resume-entry-head">
+              <h3>Active High School Student</h3>
+            </div>
+            <p className="resume-entry-sub">
+              Online school program with a very flexible schedule
+            </p>
+            <ul>
+              <li>
+                Seeking work opportunities that allow time for me to focus on
+                school.
+              </li>
+            </ul>
+          </div>
         </section>
 
         <section className="resume-section">
