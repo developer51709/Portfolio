@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { routeHref } from '../../hooks/usePathRoute';
 import AvatarCard from '../avatar-card';
 import DiscordBadges from '../discord-badges';
 import DiscordMarkdown from '../discord-markdown';
@@ -19,7 +20,6 @@ interface Props {
   profile: Profile | null;
   loading: boolean;
   avatarRing: boolean;
-  resumeFileUrl?: string;
   lanyard: SanitizedLanyard;
   presence: LanyardData | null;
   presenceLoading: boolean;
@@ -704,7 +704,6 @@ const DiscordProfileCard: React.FC<Props> = ({
   profile,
   loading,
   avatarRing,
-  resumeFileUrl,
   lanyard,
   presence,
   presenceLoading,
@@ -714,12 +713,7 @@ const DiscordProfileCard: React.FC<Props> = ({
   // identity rather than leaving the column empty.
   if (!lanyard.display) {
     return (
-      <AvatarCard
-        profile={profile}
-        loading={loading}
-        avatarRing={avatarRing}
-        resumeFileUrl={resumeFileUrl}
-      />
+      <AvatarCard profile={profile} loading={loading} avatarRing={avatarRing} />
     );
   }
 
@@ -727,12 +721,7 @@ const DiscordProfileCard: React.FC<Props> = ({
 
   if (!presence) {
     return (
-      <AvatarCard
-        profile={profile}
-        loading={loading}
-        avatarRing={avatarRing}
-        resumeFileUrl={resumeFileUrl}
-      />
+      <AvatarCard profile={profile} loading={loading} avatarRing={avatarRing} />
     );
   }
 
@@ -942,17 +931,13 @@ const DiscordProfileCard: React.FC<Props> = ({
           </a>
         )}
 
-        {resumeFileUrl && (
-          <a
-            href={resumeFileUrl}
-            target="_blank"
-            className="btn btn-primary btn-sm text-xs mt-5"
-            download
-            rel="noreferrer"
-          >
-            Download Resume
-          </a>
-        )}
+        <a
+          href={routeHref('resume')}
+          data-route="resume"
+          className="btn btn-primary btn-sm text-xs mt-5"
+        >
+          View Resume
+        </a>
       </div>
     </div>
   );

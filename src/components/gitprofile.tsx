@@ -385,14 +385,12 @@ const GitProfile = ({ config }: { config: Config }) => {
                       profile={profile}
                       loading={loading}
                       avatarRing={sanitizedConfig.themeConfig.displayAvatarRing}
-                      resumeFileUrl={sanitizedConfig.resume.fileUrl}
                     />
                   ) : (
                     <DiscordProfileCard
                       profile={profile}
                       loading={loading}
                       avatarRing={sanitizedConfig.themeConfig.displayAvatarRing}
-                      resumeFileUrl={sanitizedConfig.resume.fileUrl}
                       lanyard={sanitizedConfig.lanyard}
                       presence={discordPresence}
                       presenceLoading={discordPresenceLoading}

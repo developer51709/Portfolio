@@ -1,7 +1,7 @@
 import { ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { AiOutlineGithub, AiOutlineHome } from 'react-icons/ai';
-import { FaFileAlt, FaHeart, FaMusic, FaStar } from 'react-icons/fa';
+import { FaHeart, FaMusic, FaStar } from 'react-icons/fa';
 import { routeHref } from '../../hooks/usePathRoute';
 import {
   fadeUp,
@@ -39,11 +39,6 @@ export const NAV_ITEMS: { label: string; route: PageRoute; icon: ReactNode }[] =
       label: 'Projects',
       route: 'projects',
       icon: <AiOutlineGithub className="h-4 w-4" />,
-    },
-    {
-      label: 'Resume',
-      route: 'resume',
-      icon: <FaFileAlt className="h-3.5 w-3.5" />,
     },
     {
       label: 'Listening',

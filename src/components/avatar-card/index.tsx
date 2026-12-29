@@ -1,4 +1,5 @@
 import { FALLBACK_IMAGE } from '../../constants';
+import { routeHref } from '../../hooks/usePathRoute';
 import { Profile } from '../../interfaces/profile';
 import { skeleton } from '../../utils';
 import LazyImage from '../lazy-image';
@@ -7,7 +8,6 @@ interface AvatarCardProps {
   profile: Profile | null;
   loading: boolean;
   avatarRing: boolean;
-  resumeFileUrl?: string;
 }
 
 /**
@@ -15,14 +15,12 @@ interface AvatarCardProps {
  * @param profile - The profile object.
  * @param loading - A boolean indicating if the profile is loading.
  * @param avatarRing - A boolean indicating if the avatar should have a ring.
- * @param resumeFileUrl - The URL of the resume file.
  * @returns JSX element representing the AvatarCard.
  */
 const AvatarCard: React.FC<AvatarCardProps> = ({
   profile,
   loading,
   avatarRing,
-  resumeFileUrl,
 }): React.JSX.Element => {
   return (
     <div className="card card-sm bg-card">
@@ -76,22 +74,19 @@ const AvatarCard: React.FC<AvatarCardProps> = ({
               : profile.bio}
           </div>
         </div>
-        {resumeFileUrl &&
-          (loading ? (
-            <div className="mt-6">
-              {skeleton({ widthCls: 'w-40', heightCls: 'h-8' })}
-            </div>
-          ) : (
-            <a
-              href={resumeFileUrl}
-              target="_blank"
-              className="btn btn-primary btn-sm text-xs mt-6"
-              download
-              rel="noreferrer"
-            >
-              Download Resume
-            </a>
-          ))}
+        {loading ? (
+          <div className="mt-6">
+            {skeleton({ widthCls: 'w-40', heightCls: 'h-8' })}
+          </div>
+        ) : (
+          <a
+            href={routeHref('resume')}
+            data-route="resume"
+            className="btn btn-primary btn-sm text-xs mt-6"
+          >
+            View Resume
+          </a>
+        )}
       </div>
     </div>
   );
