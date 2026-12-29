@@ -80,6 +80,7 @@ mode (see the \`systemd-service\` guide):
 ## Files and state
 
 - \`~/.nyx/config\` — server URL, host token, host id, repository path.
+- \`~/.nyx/remote.state\` — last good runtime settings, tunnel token and hostnames from the site.
 - \`~/.nyx/agent.log\` — agent log.
 - \`~/.nyx/cloudflared.log\` — tunnel log.
 - \`~/nyx/<repo>\` — the checkout.
@@ -89,11 +90,19 @@ mode (see the \`systemd-service\` guide):
 ## Remote control
 
 The agent polls \`GET /api/cli/state\` every 4 seconds (\`NYX_POLL_SECONDS\`
-overrides). The response tells it the desired app command, environment file,
-tunnel token and hostnames. When the site connects a domain, the tunnel token
-arrives in the next poll and the agent starts \`cloudflared\` by itself with
-that token, routing the domain to the configured port on the host. If
-\`cloudflared\` is missing, the agent downloads the binary into \`~/.nyx\`.
+overrides; \`NYX_POLL_TIMEOUT\` sets the poll timeout, default 8 seconds).
+The response tells it the desired app command, environment file, tunnel token
+and hostnames. When the site connects a domain, the tunnel token arrives in
+the next poll and the agent starts \`cloudflared\` by itself with that token,
+routing the domain to the configured port on the host. If \`cloudflared\` is
+missing, the agent downloads the binary into \`~/.nyx\`.
+
+After each good poll the agent saves the state in \`~/.nyx/remote.state\`.
+If the site is down, times out, or sends an incomplete reply, the agent keeps
+that saved state, leaves the env file alone, keeps supervising the app, and
+restarts \`cloudflared\` from the saved tunnel token if it stops. Running hosts
+and tunnels do not need the site to stay up. Log uploads wait and retry when
+the site is reachable again.
 
 Queued commands the agent can run: \`update\`, \`restart\`, \`start\`, \`stop\`,
 \`run\`, \`write_file\`, \`read_file\`, \`logs\`, \`tunnel\`, \`env\`,

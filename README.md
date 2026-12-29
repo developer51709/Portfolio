@@ -59,6 +59,7 @@ Commands:
 | `nyx uninstall` | Stop the agent and app, remove systemd services and project files, then ask whether to remove the CLI. |
 | `nyx version` / `nyx help` | Show the version or the help text. |
 
+The agent saves the last good state from the site and keeps supervising the app and Cloudflare tunnel while the site is down or unreachable.
 The commission key works as the git password too, so the CLI can clone and pull private repositories without a Discord login.
 Rotate the key in the admin console under **Commissions** if it leaks.
 

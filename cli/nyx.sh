@@ -9,7 +9,7 @@ NYX_SERVER="${NYX_SERVER:-__NYX_SERVER__}"
 NYX_SERVER="${NYX_SERVER%/}"
 NYX_HOME="${NYX_HOME:-$HOME/.nyx}"
 CONFIG_FILE="$NYX_HOME/config"
-VERSION="1.3.0"
+VERSION="1.4.0"
 POLL_SECONDS="${NYX_POLL_SECONDS:-4}"
 
 # Service hosting (systemd) defaults; refreshed from the server state poll.
@@ -89,6 +89,32 @@ decode_service_vars() {
   ENV_FILE="${ef:-.env}"
 }
 
+# Last good state from the site, so an outage does not stop local supervision.
+load_cached_remote_state() {
+  cache="$NYX_HOME/remote.state"
+  [ -f "$cache" ] || return 1
+  while IFS= read -r line; do
+    case "$line" in
+      RUN_B64=*|INSTALL_B64=*|PORT=*|TUNNEL_B64=*|HOSTNAMES_B64=*|BRANCH=*|HOSTING_MODE=*|SETUP_B64=*|SERVICE_CLI_B64=*|SERVICE_UNIT_B64=*|ENV_FILE_B64=*|CONFIG_PRESENT=*)
+        eval "$line"
+        ;;
+    esac
+  done < "$cache"
+  return 0
+}
+
+save_cached_remote_state() {
+  cache="$NYX_HOME/remote.state"
+  tmp="$NYX_HOME/remote.state.tmp"
+  printf '%s' "$1" > "$tmp" || return 1
+  chmod 600 "$tmp" 2>/dev/null || true
+  if cmp -s "$tmp" "$cache" 2>/dev/null; then
+    rm -f "$tmp"
+  else
+    mv "$tmp" "$cache"
+  fi
+}
+
 # Refresh the runtime and service settings without claiming queued commands.
 fetch_remote_config() {
   reply="$(api GET '/api/cli/state?port=0&app=unknown&tunnel=unknown&consume=0&version='"$VERSION" 2>/dev/null || true)"
@@ -108,7 +134,7 @@ EOF
 
 api() {
   method="$1"; path="$2"; shift 2
-  curl -fsS -m 25 -X "$method" -H "Authorization: Bearer $NYX_TOKEN" -H 'X-Nyx-Format: text' "$@" "$NYX_SERVER$path"
+  curl -fsS -m "${NYX_API_TIMEOUT:-25}" -X "$method" -H "Authorization: Bearer $NYX_TOKEN" -H 'X-Nyx-Format: text' "$@" "$NYX_SERVER$path"
 }
 
 app_running() { [ -f "$NYX_APP_PID" ] && kill -0 "$(cat "$NYX_APP_PID" 2>/dev/null)" 2>/dev/null; }
@@ -1144,6 +1170,16 @@ cmd_agent() {
   need base64
   mkdir -p "$NYX_HOME" "$NYX_APP_DIR"
   RUN=""; INSTALL=""; TUNNEL=""; HOSTNAMES=""; PORT=""; BRANCH="$NYX_BRANCH"
+  CONFIG_PRESENT=0
+  if load_cached_remote_state; then
+    RUN="$(b64d "${RUN_B64:-}" 2>/dev/null || true)"
+    INSTALL="$(b64d "${INSTALL_B64:-}" 2>/dev/null || true)"
+    TUNNEL="$(b64d "${TUNNEL_B64:-}" 2>/dev/null || true)"
+    HOSTNAMES="$(b64d "${HOSTNAMES_B64:-}" 2>/dev/null || true)"
+    PORT="${PORT:-0}"
+    BRANCH="${BRANCH:-$NYX_BRANCH}"
+    decode_service_vars
+  fi
   note "agent started for $NYX_REPO (host $NYX_HOST_ID)"
   while true; do
     app_state="stopped"
@@ -1153,83 +1189,85 @@ cmd_agent() {
       app_running && app_state="running"
     fi
     tun_state="off"; tunnel_running && tun_state="connected"
-    reply="$(api GET "/api/cli/state?port=${PORT:-0}&app=$app_state&tunnel=$tun_state&version=$VERSION" 2>/dev/null)" || {
-      sleep "$POLL_SECONDS"
-      continue
-    }
+    reply="$(NYX_API_TIMEOUT="${NYX_POLL_TIMEOUT:-8}" api GET "/api/cli/state?port=${PORT:-0}&app=$app_state&tunnel=$tun_state&version=$VERSION" 2>/dev/null)" || reply=""
     # Split the assignment lines from the repeatable ENV_ENTRY / COMMAND lines.
-    assigns=""
-    cmds=""
-    env_out=""
     STATE_OK=0
-    CONFIG_PRESENT=0
+    online=0
+    cmds=""
+    assigns=""
     : > "$NYX_HOME/state.env.tmp"
-    while IFS= read -r line; do
-      case "$line" in
-        ENV_ENTRY=*)
-          raw="${line#ENV_ENTRY=}"
-          raw="${raw#\'}"; raw="${raw%\'}"
-          k="$(b64d "${raw%%|*}")"
-          v="$(b64d "${raw#*|}")"
-          [ -n "$k" ] || continue
-          printf "%s=%s\n" "$k" "$(sq "$v")" >> "$NYX_HOME/state.env.tmp"
-          ;;
-        COMMAND\ *)
-          cmds="$cmds$line
+    if [ -n "$reply" ]; then
+      while IFS= read -r line; do
+        case "$line" in
+          ENV_ENTRY=*)
+            raw="${line#ENV_ENTRY=}"
+            raw="${raw#\'}"; raw="${raw%\'}"
+            k="$(b64d "${raw%%|*}")"
+            v="$(b64d "${raw#*|}")"
+            [ -n "$k" ] || continue
+            printf "%s=%s\n" "$k" "$(sq "$v")" >> "$NYX_HOME/state.env.tmp"
+            ;;
+          COMMAND\ *)
+            cmds="$cmds$line
 " ;;
-        STATE_OK=1)
-          STATE_OK=1 ;;
-        *=*)
-          assigns="$assigns$line
+          STATE_OK=1)
+            STATE_OK=1 ;;
+          *=*)
+            assigns="$assigns$line
 " ;;
-      esac
-    done <<EOF
+        esac
+      done <<EOF
 $reply
 EOF
-    [ -n "$assigns" ] && eval "$assigns"
-    if [ "$STATE_OK" != "1" ]; then
-      # A cut-off or malformed reply must not clear env or stop the tunnel.
-      rm -f "$NYX_HOME/state.env.tmp"
-      sleep "$POLL_SECONDS"
-      continue
     fi
-    if [ "${CONFIG_PRESENT:-0}" != "1" ]; then
-      # The site has no saved config for this host. Keep the local env and
-      # tunnel running until the config is restored.
-      rm -f "$NYX_HOME/state.env.tmp"
-      if [ "$(cat "$NYX_HOME/config-missing" 2>/dev/null || true)" != "1" ]; then
-        note "server has no saved config for this host; keeping the local environment and tunnel"
-        printf '1' > "$NYX_HOME/config-missing"
-      fi
-    else
-      rm -f "$NYX_HOME/config-missing"
-      RUN="$(b64d "${RUN_B64:-}" 2>/dev/null || true)"
-      INSTALL="$(b64d "${INSTALL_B64:-}" 2>/dev/null || true)"
-      TUNNEL="$(b64d "${TUNNEL_B64:-}" 2>/dev/null || true)"
-      HOSTNAMES="$(b64d "${HOSTNAMES_B64:-}" 2>/dev/null || true)"
-      PORT="${PORT:-0}"
-      BRANCH="${BRANCH:-$NYX_BRANCH}"
-      decode_service_vars
-
-      # Environment file: update it when the site's values changed.
-      if ! cmp -s "$NYX_HOME/state.env.tmp" "$NYX_HOME/state.env" 2>/dev/null; then
-        mv "$NYX_HOME/state.env.tmp" "$NYX_HOME/state.env"
-        if write_env_file; then
-          note "environment variables changed; restarting the worker"
-          if [ ! -f "$NYX_STOP_FILE" ]; then
-            if is_service_mode; then
-              restart_worker >/dev/null 2>&1 || note "service restart failed; check 'nyx logs'"
-            else
-              stop_app
-              start_app
-            fi
-          fi
+    if [ "$STATE_OK" = "1" ]; then
+      online=1
+      [ -n "$assigns" ] && eval "$assigns"
+      save_cached_remote_state "$assigns" || true
+      if [ "${CONFIG_PRESENT:-0}" != "1" ]; then
+        # The site has no saved config for this host. Keep the local env and
+        # tunnel running until the config is restored.
+        rm -f "$NYX_HOME/state.env.tmp"
+        if [ "$(cat "$NYX_HOME/config-missing" 2>/dev/null || true)" != "1" ]; then
+          note "server has no saved config for this host; keeping the local environment and tunnel"
+          printf '1' > "$NYX_HOME/config-missing"
         fi
       else
-        rm -f "$NYX_HOME/state.env.tmp"
-      fi
+        rm -f "$NYX_HOME/config-missing"
+        RUN="$(b64d "${RUN_B64:-}" 2>/dev/null || true)"
+        INSTALL="$(b64d "${INSTALL_B64:-}" 2>/dev/null || true)"
+        TUNNEL="$(b64d "${TUNNEL_B64:-}" 2>/dev/null || true)"
+        HOSTNAMES="$(b64d "${HOSTNAMES_B64:-}" 2>/dev/null || true)"
+        PORT="${PORT:-0}"
+        BRANCH="${BRANCH:-$NYX_BRANCH}"
+        decode_service_vars
 
-      # Tunnel follows the site's desired state on its own.
+        # Environment file: update it when the site's values changed.
+        if ! cmp -s "$NYX_HOME/state.env.tmp" "$NYX_HOME/state.env" 2>/dev/null; then
+          mv "$NYX_HOME/state.env.tmp" "$NYX_HOME/state.env"
+          chmod 600 "$NYX_HOME/state.env" 2>/dev/null || true
+          if write_env_file; then
+            note "environment variables changed; restarting the worker"
+            if [ ! -f "$NYX_STOP_FILE" ]; then
+              if is_service_mode; then
+                restart_worker >/dev/null 2>&1 || note "service restart failed; check 'nyx logs'"
+              else
+                stop_app
+                start_app
+              fi
+            fi
+          fi
+        else
+          rm -f "$NYX_HOME/state.env.tmp"
+        fi
+      fi
+    else
+      # Offline, cut-off or malformed reply: keep the cached state and env.
+      rm -f "$NYX_HOME/state.env.tmp"
+    fi
+
+    if [ "${CONFIG_PRESENT:-0}" = "1" ]; then
+      # Keep the tunnel running from the cached state while the site is down.
       ensure_tunnel
     fi
 
@@ -1250,8 +1288,8 @@ EOF
       fi
     fi
 
-    # Run queued remote commands.
-    if [ -n "$cmds" ]; then
+    # Run queued remote commands only after a complete reply.
+    if [ "$online" = "1" ] && [ -n "$cmds" ]; then
       printf '%s' "$cmds" | while IFS= read -r line; do
         [ -n "$line" ] || continue
         body="${line#COMMAND }"
@@ -1275,21 +1313,26 @@ EOF
       done
     fi
 
-    # Upload new worker log lines so the site and MCP can read them.
-    if is_service_mode; then
-      log_snapshot="$(service_log_lines 80 2>/dev/null || true)"
-      if [ -n "$log_snapshot" ]; then
-        log_hash="$(printf '%s' "$log_snapshot" | cksum | cut -d' ' -f1-2 | tr ' ' '-')"
-        if [ "$log_hash" != "$(cat "$NYX_HOME/loghash" 2>/dev/null || true)" ]; then
-          printf '%s\n' "$log_snapshot" | api POST '/api/cli/logs' -H 'content-type: text/plain' --data-binary @- >/dev/null 2>&1 || true
-          printf '%s' "$log_hash" > "$NYX_HOME/loghash"
+    # Upload new worker log lines only when the site is reachable; keep the
+    # unsent lines queued locally so nothing is lost during downtime.
+    if [ "$online" = "1" ]; then
+      if is_service_mode; then
+        log_snapshot="$(service_log_lines 80 2>/dev/null || true)"
+        if [ -n "$log_snapshot" ]; then
+          log_hash="$(printf '%s' "$log_snapshot" | cksum | cut -d' ' -f1-2 | tr ' ' '-')"
+          if [ "$log_hash" != "$(cat "$NYX_HOME/loghash" 2>/dev/null || true)" ]; then
+            if printf '%s\n' "$log_snapshot" | api POST '/api/cli/logs' -H 'content-type: text/plain' --data-binary @- >/dev/null 2>&1; then
+              printf '%s' "$log_hash" > "$NYX_HOME/loghash"
+            fi
+          fi
         fi
-      fi
-    elif [ -f "$NYX_APP_LOG" ]; then
-      lines="$(wc -l < "$NYX_APP_LOG" | tr -d ' ')"
-      if [ "$lines" != "$(cat "$NYX_LOGLINES" 2>/dev/null || echo 0)" ]; then
-        tail -n 80 "$NYX_APP_LOG" | api POST '/api/cli/logs' -H 'content-type: text/plain' --data-binary @- >/dev/null 2>&1 || true
-        printf '%s' "$lines" > "$NYX_LOGLINES"
+      elif [ -f "$NYX_APP_LOG" ]; then
+        lines="$(wc -l < "$NYX_APP_LOG" | tr -d ' ')"
+        if [ "$lines" != "$(cat "$NYX_LOGLINES" 2>/dev/null || echo 0)" ]; then
+          if tail -n 80 "$NYX_APP_LOG" | api POST '/api/cli/logs' -H 'content-type: text/plain' --data-binary @- >/dev/null 2>&1; then
+            printf '%s' "$lines" > "$NYX_LOGLINES"
+          fi
+        fi
       fi
     fi
 
