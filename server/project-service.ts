@@ -27,8 +27,38 @@ const SETUP_CANDIDATES = [
 
 const basename = (value: string): string => value.split('/').pop() ?? value;
 
-const ENV_FILE_PATTERN =
-  /(?:^|\n)\s*(?:[A-Z0-9_]+_)?ENV_FILE=["'](?:\$[A-Z0-9_]+_WORKDIR\/)?([^"'\n]+)["']/;
+const ENV_FILE_DECLARATION =
+  /^[ \t]*(?:export[ \t]+)?((?:[A-Z0-9_]+_)?ENV_FILE)=(?:"([^"\n]*)"|'([^'\n]*)'|([^\s#;]+))/gm;
+
+function normalizeEnvFileValue(raw: string): string | null {
+  let candidate = raw.trim();
+  if (!candidate) return null;
+  candidate = candidate.replace(/^\$\{[A-Z0-9_]+:[-=]([^}]*)\}$/, '$1');
+  candidate = candidate.replace(/^\$\{?[A-Z0-9_]*WORKDIR\}?\//, '');
+  candidate = candidate.replace(/^\.\//, '');
+  if (
+    !candidate ||
+    candidate.startsWith('/') ||
+    candidate.includes('..') ||
+    candidate.length > 300 ||
+    /[^A-Za-z0-9._/-]/.test(candidate)
+  ) {
+    return null;
+  }
+  return candidate;
+}
+
+function detectEnvFile(template: string): string | null {
+  let fallback: string | null = null;
+  for (const match of template.matchAll(ENV_FILE_DECLARATION)) {
+    const name = match[1];
+    const value = normalizeEnvFileValue(match[2] ?? match[3] ?? match[4] ?? '');
+    if (!value) continue;
+    if (name === 'ENV_FILE') return value;
+    if (!fallback) fallback = value;
+  }
+  return fallback;
+}
 
 export async function detectProjectService(
   repo: { owner: string; name: string; defaultBranch: string },
@@ -80,16 +110,7 @@ export async function detectProjectService(
   if (cliPath) {
     try {
       const template = await readFile(repo.owner, repo.name, cliPath, ref);
-      const match = ENV_FILE_PATTERN.exec(template.content ?? '');
-      const candidate = match?.[1]?.trim().replace(/^\.\//, '');
-      if (
-        candidate &&
-        !candidate.startsWith('/') &&
-        !candidate.includes('..') &&
-        candidate.length <= 300
-      ) {
-        envFile = candidate;
-      }
+      envFile = detectEnvFile(template.content ?? '') ?? '.env';
     } catch {
       // Keep the default env file when the CLI template cannot be read.
     }

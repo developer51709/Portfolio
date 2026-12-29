@@ -9,7 +9,7 @@ NYX_SERVER="${NYX_SERVER:-__NYX_SERVER__}"
 NYX_SERVER="${NYX_SERVER%/}"
 NYX_HOME="${NYX_HOME:-$HOME/.nyx}"
 CONFIG_FILE="$NYX_HOME/config"
-VERSION="1.4.0"
+VERSION="1.4.1"
 POLL_SECONDS="${NYX_POLL_SECONDS:-4}"
 
 # Service hosting (systemd) defaults; refreshed from the server state poll.
@@ -80,12 +80,26 @@ load_config() {
   ENV_FILE="${ENV_FILE:-.env}"
 }
 
+normalize_env_file_value() {
+  value="$1"
+  value="${value#"${value%%[![:space:]]*}"}"
+  value="$(printf '%s' "$value" | sed -E \
+    -e 's#^\$\{[A-Z0-9_]+:[-=]([^}]*)\}$#\1#' \
+    -e 's#^\$\{?[A-Z0-9_]*WORKDIR\}?/##')"
+  value="${value#./}"
+  case "$value" in
+    ''|/*|*..*|*[!A-Za-z0-9._/-]*) return 1 ;;
+  esac
+  printf '%s' "$value"
+}
+
 decode_service_vars() {
   HOSTING_MODE="${HOSTING_MODE:-auto}"
   SETUP_SCRIPT="$(b64d "${SETUP_B64:-}" 2>/dev/null || true)"
   SERVICE_CLI="$(b64d "${SERVICE_CLI_B64:-}" 2>/dev/null || true)"
   SERVICE_UNIT="$(b64d "${SERVICE_UNIT_B64:-}" 2>/dev/null || true)"
   ef="$(b64d "${ENV_FILE_B64:-}" 2>/dev/null || true)"
+  ef="$(normalize_env_file_value "$ef" 2>/dev/null || true)"
   ENV_FILE="${ef:-.env}"
 }
 
@@ -148,13 +162,51 @@ repo_rel_path() {
   return 0
 }
 
+env_file_assignment_line() {
+  line="${1#"${1%%[![:space:]]*}"}"
+  case "$line" in
+    export[[:space:]]*) line="${line#export}"; line="${line#"${line%%[![:space:]]*}"}" ;;
+  esac
+  case "$line" in
+    *=*) ;;
+    *) return 1 ;;
+  esac
+  name="${line%%=*}"
+  rest="${line#*=}"
+  case "$name" in
+    ENV_FILE|*_ENV_FILE) ;;
+    *) return 1 ;;
+  esac
+  case "$name" in
+    *[!A-Z0-9_]*) return 1 ;;
+  esac
+  rest="${rest#"${rest%%[![:space:]]*}"}"
+  case "$rest" in
+    \"*) rest="${rest#\"}"; rest="${rest%%\"*}" ;;
+    \'*) rest="${rest#\'}"; rest="${rest%%\'*}" ;;
+    *) rest="${rest%%[[:space:]#;]*}" ;;
+  esac
+  printf '%s|%s' "$name" "$rest"
+}
+
 detect_env_file_from_cli() {
   for dir in "$NYX_REPO_DIR/service/cli/bin" "$NYX_REPO_DIR/hosting/cli/bin"; do
     [ -d "$dir" ] || continue
     for file in "$dir"/*; do
       [ -f "$file" ] || continue
-      candidate="$(sed -n 's/.*ENV_FILE="\$[A-Z0-9_]*_WORKDIR\/\([^"]*\)".*/\1/p' "$file" | head -n 1)"
-      if [ -n "$candidate" ] && repo_rel_path "$candidate"; then
+      exact=""
+      fallback=""
+      while IFS= read -r line || [ -n "$line" ]; do
+        parsed="$(env_file_assignment_line "$line")" || continue
+        name="${parsed%%|*}"
+        value="${parsed#*|}"
+        value="$(normalize_env_file_value "$value" 2>/dev/null || true)"
+        [ -n "$value" ] || continue
+        if [ "$name" = "ENV_FILE" ]; then exact="$value"; break; fi
+        [ -n "$fallback" ] || fallback="$value"
+      done < "$file"
+      candidate="${exact:-$fallback}"
+      if [ -n "$candidate" ]; then
         printf '%s' "$candidate"
         return 0
       fi
@@ -165,6 +217,8 @@ detect_env_file_from_cli() {
 
 env_file_path() {
   ef="${ENV_FILE:-.env}"
+  ef="$(normalize_env_file_value "$ef" 2>/dev/null || true)"
+  [ -n "$ef" ] || ef=".env"
   if [ "$ef" = ".env" ] && is_service_mode; then
     detected="$(detect_env_file_from_cli 2>/dev/null || true)"
     [ -n "$detected" ] && ef="$detected"
@@ -521,7 +575,8 @@ cmd_setup() {
   SETUP_SCRIPT="$(b64d "${SETUP_B64:-}" 2>/dev/null || true)"
   SERVICE_CLI="$(b64d "${SERVICE_CLI_B64:-}" 2>/dev/null || true)"
   SERVICE_UNIT="$(b64d "${SERVICE_UNIT_B64:-}" 2>/dev/null || true)"
-  ENV_FILE="$(b64d "${ENV_FILE_B64:-}" 2>/dev/null || true)"
+  ef="$(b64d "${ENV_FILE_B64:-}" 2>/dev/null || true)"
+  ENV_FILE="$(normalize_env_file_value "$ef" 2>/dev/null || true)"
   [ -n "$ENV_FILE" ] || ENV_FILE=".env"
   NYX_TOKEN="$TOKEN"
   NYX_HOST_ID="$HOST_ID"

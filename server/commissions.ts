@@ -182,6 +182,23 @@ export function emptyServiceConfig(): CommissionServiceConfig {
   };
 }
 
+function normalizeStoredEnvFile(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const normalized = trimmed.replace(/^\.\//, '');
+  if (
+    normalized.length > 300 ||
+    trimmed.startsWith('/') ||
+    trimmed.startsWith('\\') ||
+    /[\0\\`$@{}]/.test(normalized) ||
+    normalized.split('/').some((part) => !part || part === '.' || part === '..')
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
 function normalizeServiceConfig(raw: unknown): CommissionServiceConfig {
   const base = emptyServiceConfig();
   if (!raw || typeof raw !== 'object') return base;
@@ -197,10 +214,7 @@ function normalizeServiceConfig(raw: unknown): CommissionServiceConfig {
         : base.setupScript,
     cli: typeof value.cli === 'string' ? value.cli.trim() : base.cli,
     unit: typeof value.unit === 'string' ? value.unit.trim() : base.unit,
-    envFile:
-      typeof value.envFile === 'string' && value.envFile.trim()
-        ? value.envFile.trim()
-        : base.envFile,
+    envFile: normalizeStoredEnvFile(value.envFile) ?? base.envFile,
   };
 }
 
@@ -425,7 +439,7 @@ function validateRelativePathValue(value: unknown, field: string): string {
   if (
     raw.startsWith('/') ||
     raw.startsWith('\\') ||
-    /[\0\\]/.test(normalized) ||
+    /[\0\\`$@{}]/.test(normalized) ||
     normalized.split('/').some((part) => !part || part === '.' || part === '..')
   ) {
     throw new HttpError(
