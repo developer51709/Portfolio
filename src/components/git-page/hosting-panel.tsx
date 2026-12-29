@@ -220,34 +220,36 @@ const HostingPanel = ({
           <h3 className="flex items-center gap-2 text-sm font-semibold text-base-content">
             <FaTerminal className="h-3.5 w-3.5 text-primary" /> nyx CLI setup
           </h3>
-          <p className="mt-1.5 text-xs leading-relaxed text-base-content/50">
-            Install the CLI on the client machine, then set up this commission
-            with its key. The CLI clones the repo, writes the environment
-            variables, starts the app and keeps it under remote control.
+          <p className="mt-1.5 text-xs text-base-content/50">
+            Install the CLI, then set up this host with the commission key.
           </p>
           <div className="mt-3 space-y-2">
             <div className="rounded-[16px] bg-field px-3 py-2.5">
               <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
                 1. Install
               </p>
-              <code className="mt-1 block break-all text-[11px] text-base-content/75">
-                {installCommand}
-              </code>
-              <button
-                type="button"
-                onClick={() => void copyText(installCommand, 'Install command')}
-                className="mt-1.5 inline-flex h-7 items-center gap-1.5 rounded-full bg-row px-2.5 text-[11px] text-base-content/65 hover:bg-tint-strong"
-              >
-                {copied === 'Install command' ? (
-                  <>
-                    <FaCheck className="h-2.5 w-2.5 text-success" /> Copied
-                  </>
-                ) : (
-                  <>
-                    <FaCopy className="h-2.5 w-2.5" /> Copy
-                  </>
-                )}
-              </button>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <code className="min-w-0 flex-1 basis-52 break-all text-[11px] leading-relaxed text-base-content/75">
+                  {installCommand}
+                </code>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void copyText(installCommand, 'Install command')
+                  }
+                  className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-row px-2.5 text-[11px] text-base-content/65 hover:bg-tint-strong"
+                >
+                  {copied === 'Install command' ? (
+                    <>
+                      <FaCheck className="h-2.5 w-2.5 text-success" /> Copied
+                    </>
+                  ) : (
+                    <>
+                      <FaCopy className="h-2.5 w-2.5" /> Copy
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
             <div className="rounded-[16px] bg-field px-3 py-2.5">
               <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
@@ -256,49 +258,107 @@ const HostingPanel = ({
               <code className="mt-1 block break-all text-[11px] text-base-content/75">
                 nyx setup &lt;commission-key&gt;
               </code>
+              <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-base-content/45">
+                <span className="inline-flex items-center gap-1 font-semibold uppercase tracking-[0.12em] text-base-content/40">
+                  <FaKey className="h-2.5 w-2.5" /> Key
+                </span>
+                <code className="rounded-full bg-row px-2 py-0.5 text-[10px] text-base-content/70">
+                  {keyHint}
+                </code>
+                <span>
+                  {hosting.owner
+                    ? 'Manage it in Admin → Commissions.'
+                    : 'Ask the owner for the key.'}
+                </span>
+              </div>
             </div>
           </div>
-          <p className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] text-base-content/45">
-            <FaKey className="h-2.5 w-2.5" /> Setup key:{' '}
-            <code className="text-base-content/70">{keyHint}</code>
-          </p>
-          <p className="mt-1 text-[11px] leading-relaxed text-base-content/40">
-            {hosting.owner
-              ? 'Create or rotate the key in the admin console under Commissions.'
-              : 'Ask the owner for the commission key. It is only shown once when created.'}
-          </p>
-          <p className="mt-2 text-[11px] leading-relaxed text-base-content/40">
-            Runtime: <code>{runtime.runCommand || 'not set'}</code> · install{' '}
-            <code>{runtime.installCommand || 'none'}</code> · port{' '}
-            <code>{runtime.port}</code>
-          </p>
-          <p className="mt-1 text-[11px] leading-relaxed text-base-content/40">
-            Hosting: <code>{service.mode}</code>
-            {service.mode !== 'command' && (
-              <>
-                {' '}
-                · setup <code>{service.setupScript || 'auto'}</code>
-                {service.cli ? (
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <div className="rounded-[16px] bg-field px-3 py-2.5">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
+                Runtime
+              </p>
+              <dl className="mt-1.5 space-y-1 text-[11px]">
+                <div className="flex gap-2">
+                  <dt className="w-12 shrink-0 text-base-content/40">Run</dt>
+                  <dd className="min-w-0 break-all font-mono text-base-content/70">
+                    {runtime.runCommand || 'not set'}
+                  </dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="w-12 shrink-0 text-base-content/40">
+                    Install
+                  </dt>
+                  <dd className="min-w-0 break-all font-mono text-base-content/70">
+                    {runtime.installCommand || 'none'}
+                  </dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="w-12 shrink-0 text-base-content/40">Port</dt>
+                  <dd className="font-mono text-base-content/70">
+                    {runtime.port}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+            <div className="rounded-[16px] bg-field px-3 py-2.5">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
+                Hosting
+              </p>
+              <dl className="mt-1.5 space-y-1 text-[11px]">
+                <div className="flex gap-2">
+                  <dt className="w-12 shrink-0 text-base-content/40">Mode</dt>
+                  <dd className="min-w-0 break-all font-mono text-base-content/70">
+                    {service.mode}
+                  </dd>
+                </div>
+                {service.mode !== 'command' && (
                   <>
-                    {' '}
-                    · CLI <code>{service.cli}</code>
+                    <div className="flex gap-2">
+                      <dt className="w-12 shrink-0 text-base-content/40">
+                        Setup
+                      </dt>
+                      <dd className="min-w-0 break-all font-mono text-base-content/70">
+                        {service.setupScript || 'auto'}
+                      </dd>
+                    </div>
+                    {service.cli && (
+                      <div className="flex gap-2">
+                        <dt className="w-12 shrink-0 text-base-content/40">
+                          CLI
+                        </dt>
+                        <dd className="min-w-0 break-all font-mono text-base-content/70">
+                          {service.cli}
+                        </dd>
+                      </div>
+                    )}
+                    {service.unit && (
+                      <div className="flex gap-2">
+                        <dt className="w-12 shrink-0 text-base-content/40">
+                          Unit
+                        </dt>
+                        <dd className="min-w-0 break-all font-mono text-base-content/70">
+                          {service.unit}
+                        </dd>
+                      </div>
+                    )}
+                    <div className="flex gap-2">
+                      <dt className="w-12 shrink-0 text-base-content/40">
+                        Env file
+                      </dt>
+                      <dd className="min-w-0 break-all font-mono text-base-content/70">
+                        {service.envFile || '.env'}
+                      </dd>
+                    </div>
                   </>
-                ) : null}
-                {service.unit ? (
-                  <>
-                    {' '}
-                    · unit <code>{service.unit}</code>
-                  </>
-                ) : null}{' '}
-                · env <code>{service.envFile || '.env'}</code>
-              </>
-            )}
-          </p>
+                )}
+              </dl>
+            </div>
+          </div>
           {service.mode !== 'command' && (
-            <p className="mt-1 text-[11px] leading-relaxed text-base-content/40">
-              <code>nyx setup</code> runs the project hosting setup script when
-              it exists, then starts and restarts the worker through its custom
-              CLI or systemd.
+            <p className="mt-2 text-[10px] leading-relaxed text-base-content/40">
+              <code>nyx setup</code> uses the hosting settings to start and
+              restart the worker.
             </p>
           )}
         </section>
@@ -309,9 +369,8 @@ const HostingPanel = ({
             (Cloudflare tunnel)
           </h3>
           <p className="mt-1.5 text-xs leading-relaxed text-base-content/50">
-            Connect the client&apos;s own domain. Point its nameservers at the
-            Cloudflare account shown below and the site creates the tunnel, DNS
-            record and config. Running hosts switch to the tunnel by themselves.
+            Point the client&apos;s domain at Cloudflare. The site creates the
+            tunnel, DNS record and config. Hosts switch to it automatically.
           </p>
 
           {!cloudflare.configured && (
@@ -515,8 +574,8 @@ const HostingPanel = ({
           </button>
         </div>
         <p className="mt-1.5 text-xs leading-relaxed text-base-content/50">
-          Every machine set up with <code>nyx setup</code> appears here. A host
-          is online when its agent polled in the last 45 seconds.
+          Hosts appear after <code>nyx setup</code>. Online means the agent
+          polled in the last 45 seconds.
         </p>
         {hosts.length === 0 ? (
           <p className="mt-3 rounded-[16px] bg-field px-3 py-3 text-xs text-base-content/45">
@@ -635,7 +694,7 @@ const HostingPanel = ({
           <FaKey className="h-3.5 w-3.5 text-primary" /> Environment variables
         </h3>
         <p className="mt-1.5 text-xs leading-relaxed text-base-content/50">
-          Hosts receive these automatically: the CLI rewrites <code>.env</code>{' '}
+          Hosts receive these automatically. The CLI updates <code>.env</code>{' '}
           and restarts the app when a value changes.
         </p>
         {env.length === 0 ? (
