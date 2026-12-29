@@ -4,6 +4,7 @@ import {
   FaCloud,
   FaCodeBranch,
   FaCopy,
+  FaEdit,
   FaExchangeAlt,
   FaKey,
   FaPlus,
@@ -11,6 +12,7 @@ import {
   FaServer,
   FaSyncAlt,
   FaTerminal,
+  FaTimes,
   FaTrash,
 } from 'react-icons/fa';
 import type {
@@ -86,6 +88,10 @@ const CommissionsAdminPage = ({ onExpired, notify }: AdminPageProps) => {
   const [envKey, setEnvKey] = useState('');
   const [envValue, setEnvValue] = useState('');
   const [envSecret, setEnvSecret] = useState(true);
+  const [editingEnvId, setEditingEnvId] = useState<string | null>(null);
+  const [editEnvKey, setEditEnvKey] = useState('');
+  const [editEnvValue, setEditEnvValue] = useState('');
+  const [editEnvSecret, setEditEnvSecret] = useState(true);
 
   const [newKey, setNewKey] = useState<string | null>(null);
   const [domain, setDomain] = useState('');
@@ -158,6 +164,7 @@ const CommissionsAdminPage = ({ onExpired, notify }: AdminPageProps) => {
     setNewKey(null);
     setLogHost(null);
     setCmdHost('');
+    setEditingEnvId(null);
     // Only reset the form when a different repository is selected.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.repo.id]);
@@ -233,6 +240,34 @@ const CommissionsAdminPage = ({ onExpired, notify }: AdminPageProps) => {
     });
   };
 
+  const startEditEnv = (entry: CommissionEnvView) => {
+    setEditingEnvId(entry.id);
+    setEditEnvKey(entry.key);
+    setEditEnvValue(entry.value ?? '');
+    setEditEnvSecret(entry.secret);
+  };
+
+  const saveEnv = async (event: FormEvent, envId: string) => {
+    event.preventDefault();
+    if (!selected || !editEnvKey.trim()) return;
+    await run(async () => {
+      await api(
+        `/api/admin/commissions/${encodeURIComponent(selected.repo.id)}/env/${encodeURIComponent(envId)}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            key: editEnvKey.trim(),
+            value: editEnvValue,
+            secret: editEnvSecret,
+          }),
+        },
+      );
+      setEditingEnvId(null);
+      await load(true);
+      notify('success', 'Environment variable updated');
+    });
+  };
+
   const removeEnv = async (envId: string, key: string) => {
     if (!selected || !window.confirm(`Delete environment variable ${key}?`)) {
       return;
@@ -242,6 +277,7 @@ const CommissionsAdminPage = ({ onExpired, notify }: AdminPageProps) => {
         `/api/admin/commissions/${encodeURIComponent(selected.repo.id)}/env/${encodeURIComponent(envId)}`,
         { method: 'DELETE' },
       );
+      if (editingEnvId === envId) setEditingEnvId(null);
       await load(true);
       notify('success', `${key} deleted`);
     });
@@ -637,7 +673,7 @@ const CommissionsAdminPage = ({ onExpired, notify }: AdminPageProps) => {
               <Section
                 icon={<FaKey className="h-4 w-4" />}
                 title="Environment variables"
-                description="Assigned to this commission repo. Hosts receive them with their host token, write .env and restart the app. Secret values are hidden in list views; use the reveal field only when needed."
+                description="Edit a variable inline or add a new one. Hosts receive them with their host token, write .env and restart the app. Run `nyx env push` on a host to upload its env file to these stored variables."
               >
                 {selected.env.length === 0 ? (
                   <p className="rounded-[16px] bg-field px-3.5 py-3 text-xs text-base-content/45">
@@ -645,38 +681,102 @@ const CommissionsAdminPage = ({ onExpired, notify }: AdminPageProps) => {
                   </p>
                 ) : (
                   <div className="space-y-2">
-                    {selected.env.map((entry) => (
-                      <div
-                        key={entry.id}
-                        className="rounded-[16px] bg-field px-3.5 py-2.5"
-                      >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <code className="min-w-0 break-all text-xs font-semibold text-base-content/80">
-                            {entry.key}
+                    {selected.env.map((entry) =>
+                      editingEnvId === entry.id ? (
+                        <form
+                          key={entry.id}
+                          onSubmit={(event) => void saveEnv(event, entry.id)}
+                          className="rounded-[16px] bg-field px-3.5 py-3"
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              value={editEnvKey}
+                              onChange={(event) =>
+                                setEditEnvKey(event.target.value)
+                              }
+                              aria-label={`Edit key for ${entry.key}`}
+                              className="h-9 min-w-0 flex-1 basis-40 rounded-[12px] border-0 bg-row px-3 font-mono text-xs text-base-content placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
+                            />
+                            <input
+                              value={editEnvValue}
+                              onChange={(event) =>
+                                setEditEnvValue(event.target.value)
+                              }
+                              aria-label={`Edit value for ${entry.key}`}
+                              className="h-9 min-w-0 flex-1 basis-64 rounded-[12px] border-0 bg-row px-3 font-mono text-xs text-base-content placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
+                            />
+                            <button
+                              type="submit"
+                              disabled={busy || !editEnvKey.trim()}
+                              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3 text-[11px] font-semibold text-primary-content disabled:opacity-50"
+                            >
+                              <FaSave className="h-2.5 w-2.5" /> Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingEnvId(null)}
+                              disabled={busy}
+                              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-row px-3 text-[11px] font-semibold text-base-content/60 hover:bg-tint-strong disabled:opacity-50"
+                            >
+                              <FaTimes className="h-2.5 w-2.5" /> Cancel
+                            </button>
+                          </div>
+                          <label className="mt-2 flex items-center gap-2 px-1 text-[11px] text-base-content/55">
+                            <input
+                              type="checkbox"
+                              checked={editEnvSecret}
+                              onChange={(event) =>
+                                setEditEnvSecret(event.target.checked)
+                              }
+                              className="h-3.5 w-3.5 accent-primary"
+                            />
+                            Secret value (hide in list views)
+                          </label>
+                        </form>
+                      ) : (
+                        <div
+                          key={entry.id}
+                          className="rounded-[16px] bg-field px-3.5 py-2.5"
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <code className="min-w-0 break-all text-xs font-semibold text-base-content/80">
+                              {entry.key}
+                            </code>
+                            <span className="rounded-full bg-row px-2 py-0.5 text-[10px] font-semibold text-base-content/50">
+                              {entry.secret ? 'secret' : 'plain'}
+                            </span>
+                            <span className="ml-auto text-[10px] text-base-content/35">
+                              {formatWhen(entry.updatedAt)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => startEditEnv(entry)}
+                              disabled={busy}
+                              aria-label={`Edit ${entry.key}`}
+                              className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-base-content/40 hover:bg-primary-soft hover:text-primary disabled:opacity-50"
+                            >
+                              <FaEdit className="h-2.5 w-2.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void removeEnv(entry.id, entry.key)
+                              }
+                              disabled={busy}
+                              aria-label={`Delete ${entry.key}`}
+                              className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-base-content/40 hover:bg-error-soft hover:text-error disabled:opacity-50"
+                            >
+                              <FaTrash className="h-2.5 w-2.5" />
+                            </button>
+                          </div>
+                          <code className="mt-1.5 block break-all text-[11px] leading-relaxed text-base-content/50">
+                            {entry.secret && !entry.value
+                              ? '••••••••'
+                              : entry.value || '(empty)'}
                           </code>
-                          <span className="rounded-full bg-row px-2 py-0.5 text-[10px] font-semibold text-base-content/50">
-                            {entry.secret ? 'secret' : 'plain'}
-                          </span>
-                          <span className="ml-auto text-[10px] text-base-content/35">
-                            {formatWhen(entry.updatedAt)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => void removeEnv(entry.id, entry.key)}
-                            disabled={busy}
-                            aria-label={`Delete ${entry.key}`}
-                            className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-base-content/40 hover:bg-error-soft hover:text-error disabled:opacity-50"
-                          >
-                            <FaTrash className="h-2.5 w-2.5" />
-                          </button>
                         </div>
-                        <code className="mt-1.5 block break-all text-[11px] leading-relaxed text-base-content/50">
-                          {entry.secret && !entry.value
-                            ? '••••••••'
-                            : entry.value || '(empty)'}
-                        </code>
-                      </div>
-                    ))}
+                      ),
+                    )}
                   </div>
                 )}
                 <form

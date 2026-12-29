@@ -9,7 +9,7 @@ NYX_SERVER="${NYX_SERVER:-__NYX_SERVER__}"
 NYX_SERVER="${NYX_SERVER%/}"
 NYX_HOME="${NYX_HOME:-$HOME/.nyx}"
 CONFIG_FILE="$NYX_HOME/config"
-VERSION="1.2.0"
+VERSION="1.3.0"
 POLL_SECONDS="${NYX_POLL_SECONDS:-4}"
 
 # Service hosting (systemd) defaults; refreshed from the server state poll.
@@ -35,7 +35,8 @@ Usage:
   nyx down                                      Stop the app, the tunnel and the agent
   nyx status                                    Show local and server status
   nyx logs [lines]                              Show the last lines of the app log
-  nyx env                                       Refresh the environment variables from the site
+  nyx env [pull]                                Refresh the environment variables from the site
+  nyx env push                                  Push this host's env file to the site's stored env vars
   nyx update                                    Ask the site to push the latest update now
   nyx restart                                   Restart the app
   nyx cli update                                Update the nyx CLI to the latest version
@@ -517,7 +518,7 @@ cmd_setup() {
   mkdir -p "$NYX_REPO_DIR/.nyx"
   note "host registered as $NYX_HOST_ID"
   # Pull the environment once before installing or starting.
-  cmd_env || true
+  cmd_env_pull || true
   install_cmd="$(b64d "${INSTALL_B64:-}" 2>/dev/null || true)"
   if [ -n "$install_cmd" ]; then
     note "running install command: $install_cmd"
@@ -542,7 +543,7 @@ cmd_setup() {
   fi
 }
 
-cmd_env() {
+cmd_env_pull() {
   load_config
   # Do not claim queued commands here: the agent executes and acknowledges them.
   reply="$(api GET '/api/cli/state?port=0&app=unknown&tunnel=unknown&consume=0&version='"$VERSION" 2>/dev/null || true)"
@@ -583,6 +584,29 @@ EOF
   HOSTNAMES="$(b64d "${HOSTNAMES_B64:-}" 2>/dev/null || true)"
   note "$count environment variable(s) written to $(env_file_path)"
   # Commands that arrived in this poll are left for the agent; mark them sent already.
+}
+
+cmd_env_push() {
+  load_config
+  need curl
+  need base64
+  fetch_remote_config || true
+  env_file="$(env_file_path)"
+  [ -f "$env_file" ] || die "env file not found: $env_file"
+  encoded="$(base64 < "$env_file" 2>/dev/null | tr -d '\r\n')"
+  [ -n "$encoded" ] || die "could not read env file: $env_file"
+  reply="$(printf '%s' "$encoded" | api POST '/api/cli/env' -H 'content-type: text/plain' --data-binary @- 2>&1)" \
+    || die "could not push environment variables: $reply"
+  note "$reply"
+}
+
+cmd_env() {
+  sub="${1:-pull}"
+  case "$sub" in
+    pull) cmd_env_pull ;;
+    push) cmd_env_push ;;
+    *) die "usage: nyx env [pull] | nyx env push" ;;
+  esac
 }
 
 start_agent() {
@@ -1281,7 +1305,7 @@ main() {
     up) cmd_up ;;
     down) cmd_down ;;
     agent|__agent) cmd_agent ;;
-    env) cmd_env ;;
+    env) cmd_env "$@" ;;
     update) cmd_update ;;
     cli) cmd_cli "$@" ;;
     uninstall) cmd_uninstall ;;

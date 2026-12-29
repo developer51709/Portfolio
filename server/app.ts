@@ -230,6 +230,7 @@ export function createApp(config: Config): App {
   api.get('/api/cli/state', cli.state, { ttlSeconds: 0 });
   api.post('/api/cli/result', cli.result, { ttlSeconds: 0 });
   api.post('/api/cli/logs', cli.logs, { ttlSeconds: 0 });
+  api.post('/api/cli/env', cli.pushEnv, { ttlSeconds: 0 });
   api.post('/api/cli/queue', cli.queue, { ttlSeconds: 0 });
   // Commission hosting admin: runtime settings, env vars, keys, domains,
   // hosts, logs and remote commands.
@@ -245,6 +246,11 @@ export function createApp(config: Config): App {
   api.post('/api/admin/commissions/:repoId/env', commissionsAdmin.addEnv, {
     ttlSeconds: 0,
   });
+  api.put(
+    '/api/admin/commissions/:repoId/env/:envId',
+    commissionsAdmin.updateEnv,
+    { ttlSeconds: 0 },
+  );
   api.delete(
     '/api/admin/commissions/:repoId/env/:envId',
     commissionsAdmin.removeEnv,

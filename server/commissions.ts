@@ -466,11 +466,11 @@ function validateServiceUnitValue(value: unknown): string {
 
 const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-export async function setCommissionEnv(
-  config: Config,
-  repoId: string,
-  input: Record<string, unknown>,
-): Promise<CommissionEnvVar> {
+function parseCommissionEnvInput(input: Record<string, unknown>): {
+  key: string;
+  value: string;
+  secret: boolean;
+} {
   const key = typeof input.key === 'string' ? input.key.trim() : '';
   if (!key || !ENV_KEY_PATTERN.test(key)) {
     throw new HttpError(
@@ -478,36 +478,277 @@ export async function setCommissionEnv(
       'Environment keys use letters, numbers and underscores, and cannot start with a number',
     );
   }
-  const rawValue = input.value === undefined ? '' : String(input.value);
-  if (rawValue.length > 8000) {
+  const value = input.value === undefined ? '' : String(input.value);
+  if (value.length > 8000) {
     throw new HttpError(
       400,
       'Environment values are limited to 8000 characters',
     );
   }
-  const secret = input.secret !== false;
+  return { key, value, secret: input.secret !== false };
+}
+
+export async function setCommissionEnv(
+  config: Config,
+  repoId: string,
+  input: Record<string, unknown>,
+): Promise<CommissionEnvVar> {
+  const parsed = parseCommissionEnvInput(input);
   const entry: CommissionEnvVar = {
     id: `env_${randomBytes(4).toString('hex')}`,
-    key,
-    value: rawValue,
-    secret,
+    ...parsed,
     updatedAt: new Date().toISOString(),
   };
   let result: CommissionEnvVar | null = null;
   await writeConfig(config, repoId, (current) => {
-    const existing = current.env.find((item) => item.key === key);
+    const existing = current.env.find((item) => item.key === parsed.key);
     const next = existing ? { ...entry, id: existing.id } : entry;
     result = next;
     return {
       ...current,
       env: existing
-        ? current.env.map((item) => (item.key === key ? next : item))
+        ? current.env.map((item) => (item.key === parsed.key ? next : item))
         : [...current.env, next],
     };
   });
   if (!result)
     throw new HttpError(500, 'Environment variable could not be stored');
   return result;
+}
+
+export async function updateCommissionEnv(
+  config: Config,
+  repoId: string,
+  envId: string,
+  input: Record<string, unknown>,
+): Promise<CommissionEnvVar> {
+  let result: CommissionEnvVar | null = null;
+  await writeConfig(config, repoId, (current) => {
+    const existing = current.env.find((item) => item.id === envId);
+    if (!existing) {
+      throw new HttpError(404, 'Environment variable not found');
+    }
+    const parsed = parseCommissionEnvInput(input);
+    if (
+      current.env.some((item) => item.id !== envId && item.key === parsed.key)
+    ) {
+      throw new HttpError(
+        409,
+        `Environment variable ${parsed.key} already exists`,
+      );
+    }
+    const next: CommissionEnvVar = {
+      id: existing.id,
+      ...parsed,
+      updatedAt: new Date().toISOString(),
+    };
+    result = next;
+    return {
+      ...current,
+      env: current.env.map((item) => (item.id === envId ? next : item)),
+    };
+  });
+  if (!result)
+    throw new HttpError(500, 'Environment variable could not be stored');
+  return result;
+}
+
+export interface CommissionEnvPushResult {
+  total: number;
+  added: number;
+  updated: number;
+  removed: number;
+}
+
+/** Replace the stored env vars with values read from a host env file. */
+export async function replaceCommissionEnv(
+  config: Config,
+  repoId: string,
+  entries: Array<{ key: string; value: string }>,
+): Promise<CommissionEnvPushResult> {
+  const parsed = new Map<string, string>();
+  for (const entry of entries) {
+    const input = parseCommissionEnvInput({
+      key: entry.key,
+      value: entry.value,
+      secret: false,
+    });
+    parsed.set(input.key, input.value);
+  }
+  if (parsed.size === 0) {
+    throw new HttpError(400, 'The env file has no variables to push');
+  }
+  let result: CommissionEnvPushResult | null = null;
+  await writeConfig(config, repoId, (current) => {
+    const now = new Date().toISOString();
+    const existingByKey = new Map(current.env.map((item) => [item.key, item]));
+    let added = 0;
+    let updated = 0;
+    const env: CommissionEnvVar[] = [];
+    for (const [key, value] of parsed) {
+      const existing = existingByKey.get(key);
+      if (existing) {
+        const changed = existing.value !== value;
+        if (changed) updated += 1;
+        env.push(changed ? { ...existing, value, updatedAt: now } : existing);
+      } else {
+        added += 1;
+        env.push({
+          id: `env_${randomBytes(4).toString('hex')}`,
+          key,
+          value,
+          secret: true,
+          updatedAt: now,
+        });
+      }
+    }
+    const removed = current.env.filter((item) => !parsed.has(item.key)).length;
+    result = { total: env.length, added, updated, removed };
+    return { ...current, env };
+  });
+  if (!result)
+    throw new HttpError(500, 'Environment variables could not be stored');
+  return result;
+}
+
+/**
+ * Read a .env file into key/value pairs. Supports comments, `export`, quoted
+ * values, backslash escapes, and the shell-style quoted values written by nyx.
+ */
+export function parseCommissionEnvFile(
+  content: string,
+): Array<{ key: string; value: string }> {
+  const text = content.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const entries: Array<{ key: string; value: string }> = [];
+  const n = text.length;
+  let i = 0;
+  const lineAt = (index: number): number =>
+    text.slice(0, index).split('\n').length;
+  const skipLine = (): void => {
+    while (i < n && text[i] !== '\n') i += 1;
+    if (i < n) i += 1;
+  };
+  while (i < n) {
+    while (i < n && (text[i] === ' ' || text[i] === '\t')) i += 1;
+    if (i >= n) break;
+    if (text[i] === '\n') {
+      i += 1;
+      continue;
+    }
+    if (text[i] === '#') {
+      skipLine();
+      continue;
+    }
+    if (text.startsWith('export', i) && /[ \t]/.test(text[i + 6] ?? '')) {
+      i += 6;
+      while (i < n && (text[i] === ' ' || text[i] === '\t')) i += 1;
+    }
+    const keyStart = i;
+    while (i < n && /[A-Za-z0-9_]/.test(text[i] ?? '')) i += 1;
+    const key = text.slice(keyStart, i);
+    if (!key || !ENV_KEY_PATTERN.test(key)) {
+      throw new HttpError(
+        400,
+        `Invalid env line ${lineAt(i)}: expected KEY=VALUE`,
+      );
+    }
+    while (i < n && (text[i] === ' ' || text[i] === '\t')) i += 1;
+    if (text[i] !== '=') {
+      throw new HttpError(
+        400,
+        `Invalid env line ${lineAt(i)}: ${key} has no value`,
+      );
+    }
+    i += 1;
+    while (i < n && (text[i] === ' ' || text[i] === '\t')) i += 1;
+    let value = '';
+    let quote: "'" | '"' | null = null;
+    while (i < n) {
+      const char = text[i] ?? '';
+      if (quote === "'") {
+        if (char === "'") {
+          quote = null;
+          i += 1;
+        } else {
+          value += char;
+          i += 1;
+        }
+        continue;
+      }
+      if (quote === '"') {
+        if (char === '"') {
+          quote = null;
+          i += 1;
+        } else if (char === '\\' && i + 1 < n) {
+          const escaped = text[i + 1] ?? '';
+          const replacement: Record<string, string> = {
+            n: '\n',
+            r: '\r',
+            t: '\t',
+            '"': '"',
+            '\\': '\\',
+            "'": "'",
+            $: '$',
+            '`': '`',
+          };
+          value += replacement[escaped] ?? escaped;
+          i += 2;
+        } else {
+          value += char;
+          i += 1;
+        }
+        continue;
+      }
+      if (char === "'" || char === '"') {
+        quote = char;
+        i += 1;
+        continue;
+      }
+      if (char === '\\' && i + 1 < n) {
+        if (text[i + 1] === '\n') {
+          i += 2;
+          continue;
+        }
+        value += text[i + 1];
+        i += 2;
+        continue;
+      }
+      if (char === '\n') {
+        i += 1;
+        break;
+      }
+      if (
+        char === '#' &&
+        (i === 0 || text[i - 1] === ' ' || text[i - 1] === '\t')
+      ) {
+        skipLine();
+        break;
+      }
+      if (char === ' ' || char === '\t') {
+        let j = i;
+        while (j < n && (text[j] === ' ' || text[j] === '\t')) j += 1;
+        if (j >= n || text[j] === '\n' || text[j] === '#') {
+          i = j;
+          if (i < n && text[i] === '#') skipLine();
+          else if (i < n && text[i] === '\n') i += 1;
+          break;
+        }
+        value += text.slice(i, j);
+        i = j;
+        continue;
+      }
+      value += char;
+      i += 1;
+    }
+    if (quote) {
+      throw new HttpError(
+        400,
+        `Invalid env line ${lineAt(keyStart)}: unclosed ${quote} quote`,
+      );
+    }
+    entries.push({ key, value });
+  }
+  return entries;
 }
 
 export async function removeCommissionEnv(

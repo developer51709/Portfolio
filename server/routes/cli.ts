@@ -21,8 +21,10 @@ import {
   hostForToken,
   hostView,
   isHostOnline,
+  parseCommissionEnvFile,
   queueCommand,
   registerHost,
+  replaceCommissionEnv,
   repoForHost,
   touchHost,
   type CommandType,
@@ -106,6 +108,7 @@ export interface CliRoutes {
   state(context: RouteContext): Promise<Response>;
   result(context: RouteContext): Promise<Response>;
   logs(context: RouteContext): Promise<Response>;
+  pushEnv(context: RouteContext): Promise<Response>;
   queue(context: RouteContext): Promise<Response>;
   nyx(context: RouteContext): Promise<Response>;
   install(context: RouteContext): Promise<Response>;
@@ -326,6 +329,30 @@ export function createCliRoutes(config: Config): CliRoutes {
       const { appendHostLogs } = await import('../commissions.ts');
       await appendHostLogs(config, host.id, lines);
       return noStore({ ok: true, lines: lines.length });
+    },
+
+    async pushEnv(context) {
+      const host = await requireHost(config, context);
+      const encoded =
+        typeof context.body === 'string' ? context.body.trim() : '';
+      if (!encoded) {
+        throw new HttpError(400, 'The env file content is required');
+      }
+      if (encoded.length > 1_000_000) {
+        throw new HttpError(413, 'The env file is too large to push');
+      }
+      if (!/^[A-Za-z0-9+/=\s]+$/.test(encoded)) {
+        throw new HttpError(400, 'The env file must be base64 encoded');
+      }
+      const content = Buffer.from(encoded, 'base64').toString('utf8');
+      const entries = parseCommissionEnvFile(content);
+      const result = await replaceCommissionEnv(config, host.repoId, entries);
+      if (wantsText(context)) {
+        return plainResponse(
+          `Pushed ${result.total} environment variable(s) to the site (${result.added} added, ${result.updated} updated, ${result.removed} removed).\n`,
+        );
+      }
+      return noStore({ ok: true, ...result });
     },
 
     async queue(context) {

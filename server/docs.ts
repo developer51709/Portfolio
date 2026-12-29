@@ -68,7 +68,8 @@ mode (see the \`systemd-service\` guide):
     nyx down      Stop the agent, worker and tunnel
     nyx status    Show local state, hosting mode, setup script, CLI, unit and paths
     nyx logs [n]  Show the last n lines of the worker log (journald in service mode)
-    nyx env       Refresh the worker env file from the site right now
+    nyx env [pull]  Refresh the worker env file from the site right now
+    nyx env push  Push this host's env file to the site's stored env vars
     nyx update    Queue a git update + install + restart
     nyx restart   Queue an app restart
     nyx cli update  Download and install the latest nyx CLI
@@ -112,10 +113,16 @@ only and refuses paths with \`..\` or a leading \`/\`.
 ## Environment variables
 
 Set them in the admin console under Commissions → Environment, or through MCP
-(\`commission_set_env\`). The agent rewrites the worker env file on the next
-poll and restarts the app or service. Values are stored on the server; the
+(\`commission_set_env\`). Edit a variable inline in the admin console to change
+its key, value or secret setting. The agent rewrites the worker env file on the
+next poll and restarts the app or service. Values are stored on the server; the
 browser only shows a
 value when the owner reveals/edits it.
+
+Run \`nyx env push\` on a host to upload its worker env file to the site. The
+site replaces its stored variables with the file's values, keeping existing
+variable ids and secret settings. Run \`nyx env\` or \`nyx env pull\` to do the
+reverse.
 
 ## Troubleshooting
 
@@ -167,8 +174,13 @@ Keys are letters, numbers and underscores (must not start with a digit).
 Values can be up to 8000 characters and may contain newlines. The CLI agent
 receives them with its host token, writes a shell-safe env file (the worker env
 file, \`.env\` by default), and restarts the app or service when they change.
-Marking a variable secret only hides it in list
+Edit any variable in the admin console to change its key, value or secret
+setting. Marking a variable secret only hides it in list
 views; it is still delivered to the host.
+
+Run \`nyx env push\` on a host to replace the site's stored variables with the
+host's worker env file. \`nyx env\` or \`nyx env pull\` refreshes the host from
+the site instead.
 
 ## Commission keys
 

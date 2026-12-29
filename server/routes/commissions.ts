@@ -16,6 +16,7 @@ import {
   rotateCommissionKey,
   setCommissionEnv,
   updateCommissionConfig,
+  updateCommissionEnv,
   hostView,
   type CommandType,
 } from '../commissions.ts';
@@ -38,6 +39,7 @@ export interface CommissionAdminRoutes {
   state(context: RouteContext): Promise<Response>;
   updateConfig(context: RouteContext): Promise<Response>;
   addEnv(context: RouteContext): Promise<Response>;
+  updateEnv(context: RouteContext): Promise<Response>;
   removeEnv(context: RouteContext): Promise<Response>;
   rotateKey(context: RouteContext): Promise<Response>;
   revokeKey(context: RouteContext): Promise<Response>;
@@ -181,6 +183,19 @@ export function createCommissionAdminRoutes(
         (context.body ?? {}) as Record<string, unknown>,
       );
       return noStore({ env: entry }, 201);
+    },
+
+    async updateEnv(context) {
+      await requireOwner(context);
+      requireMutation(context);
+      const repo = await requireRepo(context);
+      const entry = await updateCommissionEnv(
+        config,
+        repo.id,
+        (context.params.envId ?? '').trim(),
+        (context.body ?? {}) as Record<string, unknown>,
+      );
+      return noStore({ env: entry });
     },
 
     async removeEnv(context) {

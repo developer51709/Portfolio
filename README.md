@@ -51,7 +51,8 @@ Commands:
 | `nyx up` / `nyx down` | Start or stop the app, tunnel and agent. |
 | `nyx status` | Show local status. |
 | `nyx logs [lines]` | Show the end of the app log. |
-| `nyx env` | Refresh environment variables from the site. |
+| `nyx env` / `nyx env pull` | Refresh environment variables from the site. |
+| `nyx env push` | Push the host env file to the site's stored environment variables. |
 | `nyx update` | Ask the site to push the latest update now. |
 | `nyx restart` | Restart the app. |
 | `nyx cli update` | Download and install the latest `nyx` CLI. |
