@@ -12,6 +12,7 @@ import { DOCUMENTS_COLLECTION, getDb, type StoredDocument } from './mongo.ts';
 
 export class JsonStore<T extends object> {
   private readonly id: string;
+  private queue: Promise<void> = Promise.resolve();
 
   constructor(
     file: string,
@@ -20,21 +21,29 @@ export class JsonStore<T extends object> {
     this.id = path.basename(file).replace(/\.json$/i, '');
   }
 
+  /**
+   * Read the document and throw when MongoDB cannot be reached. Write paths
+   * must use this so a failed read is never mistaken for an empty document.
+   */
+  async readStrict(): Promise<T> {
+    const db = await getDb();
+    const document = await db
+      .collection<StoredDocument<T>>(DOCUMENTS_COLLECTION)
+      .findOne({ _id: this.id });
+    if (
+      !document ||
+      !document.value ||
+      typeof document.value !== 'object' ||
+      Array.isArray(document.value)
+    ) {
+      return { ...this.defaults };
+    }
+    return { ...this.defaults, ...document.value };
+  }
+
   async read(): Promise<T> {
     try {
-      const db = await getDb();
-      const document = await db
-        .collection<StoredDocument<T>>(DOCUMENTS_COLLECTION)
-        .findOne({ _id: this.id });
-      if (
-        !document ||
-        !document.value ||
-        typeof document.value !== 'object' ||
-        Array.isArray(document.value)
-      ) {
-        return { ...this.defaults };
-      }
-      return { ...this.defaults, ...document.value };
+      return await this.readStrict();
     } catch (error) {
       console.error(
         `Could not read MongoDB document ${this.id}, using defaults:`,
@@ -44,7 +53,17 @@ export class JsonStore<T extends object> {
     }
   }
 
-  async write(value: T): Promise<void> {
+  /** Run writes for this store one at a time, so updates cannot overwrite each other. */
+  private enqueue<R>(task: () => Promise<R>): Promise<R> {
+    const result = this.queue.then(task, task);
+    this.queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  private async writeNow(value: T): Promise<void> {
     const db = await getDb();
     await db
       .collection<StoredDocument<T>>(DOCUMENTS_COLLECTION)
@@ -55,10 +74,19 @@ export class JsonStore<T extends object> {
       );
   }
 
-  /** Read, change and write in one step. */
+  async write(value: T): Promise<void> {
+    return this.enqueue(() => this.writeNow(value));
+  }
+
+  /**
+   * Read, change and write in one step. A failed read throws before anything
+   * is written, and concurrent updates queue instead of clobbering each other.
+   */
   async update(change: (current: T) => T): Promise<T> {
-    const next = change(await this.read());
-    await this.write(next);
-    return next;
+    return this.enqueue(async () => {
+      const next = change(await this.readStrict());
+      await this.writeNow(next);
+      return next;
+    });
   }
 }

@@ -15,6 +15,7 @@ import { HttpError, json, type RouteContext } from '../http/response.ts';
 import {
   claimCommands,
   commissionConfigFor,
+  commissionConfigStatusFor,
   completeCommand,
   envFileFor,
   hostForToken,
@@ -127,9 +128,13 @@ export function createCliRoutes(config: Config): CliRoutes {
       version: version || undefined,
     });
     const current = touched ?? host;
-    const cfg = await commissionConfigFor(config, current.repoId);
+    const { config: cfg, exists: configPresent } =
+      await commissionConfigStatusFor(config, current.repoId);
     const repo = await repoForHost(config, current);
-    const env = await envFileFor(config, current.repoId);
+    const env = cfg.env.map((entry) => ({
+      key: entry.key,
+      value: entry.value,
+    }));
     // `nyx env` reads state without claiming commands, so queued work stays
     // for the agent to pick up on its next poll.
     const commands =
@@ -159,6 +164,7 @@ export function createCliRoutes(config: Config): CliRoutes {
       },
       service: cfg.service,
       env,
+      configPresent,
       tunnel: {
         token: cfg.tunnel?.token ?? '',
         hostnames,
@@ -268,6 +274,7 @@ export function createCliRoutes(config: Config): CliRoutes {
           `ENV_FILE_B64=${shQuote(b64(payload.service.envFile))}`,
           `TUNNEL_B64=${shQuote(b64(payload.tunnel.token))}`,
           `HOSTNAMES_B64=${shQuote(b64(payload.tunnel.hostnames.join(', ')))}`,
+          `CONFIG_PRESENT=${shQuote(payload.configPresent ? '1' : '0')}`,
           ...payload.env.map(
             (entry) =>
               `ENV_ENTRY=${shQuote(`${b64(entry.key)}|${b64(entry.value)}`)}`,
@@ -278,6 +285,7 @@ export function createCliRoutes(config: Config): CliRoutes {
             );
             return `COMMAND ${command.id} ${command.type} ${args[0]} ${args[1]}`;
           }),
+          'STATE_OK=1',
         ];
         return plainResponse(`${lines.join('\n')}\n`);
       }

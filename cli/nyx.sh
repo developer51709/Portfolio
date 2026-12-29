@@ -548,8 +548,10 @@ cmd_env() {
   reply="$(api GET '/api/cli/state?port=0&app=unknown&tunnel=unknown&consume=0&version='"$VERSION" 2>/dev/null || true)"
   [ -n "$reply" ] || return 1
   mkdir -p "$NYX_HOME"
-  : > "$NYX_HOME/state.env"
+  : > "$NYX_HOME/state.env.tmp"
   count=0
+  STATE_OK=0
+  CONFIG_PRESENT=0
   while IFS= read -r line; do
     case "$line" in
       ENV_ENTRY=*)
@@ -558,16 +560,24 @@ cmd_env() {
         k="$(b64d "${raw%%|*}")"
         v="$(b64d "${raw#*|}")"
         [ -n "$k" ] || continue
-        printf "%s=%s\n" "$k" "$(sq "$v")" >> "$NYX_HOME/state.env"
+        printf "%s=%s\n" "$k" "$(sq "$v")" >> "$NYX_HOME/state.env.tmp"
         count=$((count + 1))
         ;;
-      RUN_B64=*|INSTALL_B64=*|PORT=*|TUNNEL_B64=*|HOSTNAMES_B64=*|BRANCH=*|HOSTING_MODE=*|SETUP_B64=*|SERVICE_CLI_B64=*|SERVICE_UNIT_B64=*|ENV_FILE_B64=*)
+      STATE_OK=1)
+        STATE_OK=1
+        ;;
+      RUN_B64=*|INSTALL_B64=*|PORT=*|TUNNEL_B64=*|HOSTNAMES_B64=*|BRANCH=*|HOSTING_MODE=*|SETUP_B64=*|SERVICE_CLI_B64=*|SERVICE_UNIT_B64=*|ENV_FILE_B64=*|CONFIG_PRESENT=*)
         eval "$line"
         ;;
     esac
   done <<EOF
 $reply
 EOF
+  if [ "$STATE_OK" != "1" ] || [ "${CONFIG_PRESENT:-0}" != "1" ]; then
+    rm -f "$NYX_HOME/state.env.tmp"
+    return 1
+  fi
+  mv "$NYX_HOME/state.env.tmp" "$NYX_HOME/state.env"
   decode_service_vars
   write_env_file || true
   HOSTNAMES="$(b64d "${HOSTNAMES_B64:-}" 2>/dev/null || true)"
@@ -1127,6 +1137,8 @@ cmd_agent() {
     assigns=""
     cmds=""
     env_out=""
+    STATE_OK=0
+    CONFIG_PRESENT=0
     : > "$NYX_HOME/state.env.tmp"
     while IFS= read -r line; do
       case "$line" in
@@ -1141,6 +1153,8 @@ cmd_agent() {
         COMMAND\ *)
           cmds="$cmds$line
 " ;;
+        STATE_OK=1)
+          STATE_OK=1 ;;
         *=*)
           assigns="$assigns$line
 " ;;
@@ -1149,34 +1163,51 @@ cmd_agent() {
 $reply
 EOF
     [ -n "$assigns" ] && eval "$assigns"
-    RUN="$(b64d "${RUN_B64:-}" 2>/dev/null || true)"
-    INSTALL="$(b64d "${INSTALL_B64:-}" 2>/dev/null || true)"
-    TUNNEL="$(b64d "${TUNNEL_B64:-}" 2>/dev/null || true)"
-    HOSTNAMES="$(b64d "${HOSTNAMES_B64:-}" 2>/dev/null || true)"
-    PORT="${PORT:-0}"
-    BRANCH="${BRANCH:-$NYX_BRANCH}"
-    decode_service_vars
-
-    # Environment file: update it when the site's values changed.
-    if ! cmp -s "$NYX_HOME/state.env.tmp" "$NYX_HOME/state.env" 2>/dev/null; then
-      mv "$NYX_HOME/state.env.tmp" "$NYX_HOME/state.env"
-      if write_env_file; then
-        note "environment variables changed; restarting the worker"
-        if [ ! -f "$NYX_STOP_FILE" ]; then
-          if is_service_mode; then
-            restart_worker >/dev/null 2>&1 || note "service restart failed; check 'nyx logs'"
-          else
-            stop_app
-            start_app
-          fi
-        fi
+    if [ "$STATE_OK" != "1" ]; then
+      # A cut-off or malformed reply must not clear env or stop the tunnel.
+      rm -f "$NYX_HOME/state.env.tmp"
+      sleep "$POLL_SECONDS"
+      continue
+    fi
+    if [ "${CONFIG_PRESENT:-0}" != "1" ]; then
+      # The site has no saved config for this host. Keep the local env and
+      # tunnel running until the config is restored.
+      rm -f "$NYX_HOME/state.env.tmp"
+      if [ "$(cat "$NYX_HOME/config-missing" 2>/dev/null || true)" != "1" ]; then
+        note "server has no saved config for this host; keeping the local environment and tunnel"
+        printf '1' > "$NYX_HOME/config-missing"
       fi
     else
-      rm -f "$NYX_HOME/state.env.tmp"
-    fi
+      rm -f "$NYX_HOME/config-missing"
+      RUN="$(b64d "${RUN_B64:-}" 2>/dev/null || true)"
+      INSTALL="$(b64d "${INSTALL_B64:-}" 2>/dev/null || true)"
+      TUNNEL="$(b64d "${TUNNEL_B64:-}" 2>/dev/null || true)"
+      HOSTNAMES="$(b64d "${HOSTNAMES_B64:-}" 2>/dev/null || true)"
+      PORT="${PORT:-0}"
+      BRANCH="${BRANCH:-$NYX_BRANCH}"
+      decode_service_vars
 
-    # Tunnel follows the site's desired state on its own.
-    ensure_tunnel
+      # Environment file: update it when the site's values changed.
+      if ! cmp -s "$NYX_HOME/state.env.tmp" "$NYX_HOME/state.env" 2>/dev/null; then
+        mv "$NYX_HOME/state.env.tmp" "$NYX_HOME/state.env"
+        if write_env_file; then
+          note "environment variables changed; restarting the worker"
+          if [ ! -f "$NYX_STOP_FILE" ]; then
+            if is_service_mode; then
+              restart_worker >/dev/null 2>&1 || note "service restart failed; check 'nyx logs'"
+            else
+              stop_app
+              start_app
+            fi
+          fi
+        fi
+      else
+        rm -f "$NYX_HOME/state.env.tmp"
+      fi
+
+      # Tunnel follows the site's desired state on its own.
+      ensure_tunnel
+    fi
 
     # Supervise the worker unless a `stop` command asked us to leave it down.
     if [ ! -f "$NYX_STOP_FILE" ]; then

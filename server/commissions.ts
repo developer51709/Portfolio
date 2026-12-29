@@ -267,7 +267,9 @@ function normalize(data: Partial<CommissionData>): CommissionData {
 export async function readCommissionData(
   config: Config,
 ): Promise<CommissionData> {
-  return normalize(await storeFor(config).read());
+  // Commission data must fail loudly on database errors. Returning defaults
+  // here would make hosts see empty env/tunnel settings and erase their setup.
+  return normalize(await storeFor(config).readStrict());
 }
 
 async function updateCommissionData(
@@ -297,6 +299,18 @@ export function configFromData(
   return (
     data.configs.find((entry) => entry.repoId === repoId) ?? emptyConfig(repoId)
   );
+}
+
+/** Saved config for a repo, plus whether it actually exists in the store. */
+export async function commissionConfigStatusFor(
+  config: Config,
+  repoId: string,
+): Promise<{ config: CommissionConfig; exists: boolean }> {
+  const data = await readCommissionData(config);
+  const existing = data.configs.find((entry) => entry.repoId === repoId);
+  return existing
+    ? { config: existing, exists: true }
+    : { config: emptyConfig(repoId), exists: false };
 }
 
 async function writeConfig(
