@@ -736,38 +736,44 @@ const CommissionsAdminPage = ({ onExpired, notify }: AdminPageProps) => {
                       ) : (
                         <div
                           key={entry.id}
-                          className="rounded-[16px] bg-field px-3.5 py-2.5"
+                          className="rounded-[16px] bg-field px-3.5 py-3"
                         >
-                          <div className="flex flex-wrap items-center gap-2">
-                            <code className="min-w-0 break-all text-xs font-semibold text-base-content/80">
-                              {entry.key}
-                            </code>
-                            <span className="rounded-full bg-row px-2 py-0.5 text-[10px] font-semibold text-base-content/50">
-                              {entry.secret ? 'secret' : 'plain'}
-                            </span>
-                            <span className="ml-auto text-[10px] text-base-content/35">
-                              {formatWhen(entry.updatedAt)}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => startEditEnv(entry)}
-                              disabled={busy}
-                              aria-label={`Edit ${entry.key}`}
-                              className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-base-content/40 hover:bg-primary-soft hover:text-primary disabled:opacity-50"
-                            >
-                              <FaEdit className="h-2.5 w-2.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void removeEnv(entry.id, entry.key)
-                              }
-                              disabled={busy}
-                              aria-label={`Delete ${entry.key}`}
-                              className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-base-content/40 hover:bg-error-soft hover:text-error disabled:opacity-50"
-                            >
-                              <FaTrash className="h-2.5 w-2.5" />
-                            </button>
+                          <div className="flex items-start gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <code className="min-w-0 break-all text-xs font-semibold text-base-content/80">
+                                  {entry.key}
+                                </code>
+                                <span className="rounded-full bg-row px-2 py-0.5 text-[10px] font-semibold text-base-content/50">
+                                  {entry.secret ? 'secret' : 'plain'}
+                                </span>
+                              </div>
+                              <span className="mt-1 block text-[10px] text-base-content/35">
+                                {formatWhen(entry.updatedAt)}
+                              </span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => startEditEnv(entry)}
+                                disabled={busy}
+                                aria-label={`Edit ${entry.key}`}
+                                className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-base-content/40 hover:bg-primary-soft hover:text-primary disabled:opacity-50"
+                              >
+                                <FaEdit className="h-2.5 w-2.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void removeEnv(entry.id, entry.key)
+                                }
+                                disabled={busy}
+                                aria-label={`Delete ${entry.key}`}
+                                className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-base-content/40 hover:bg-error-soft hover:text-error disabled:opacity-50"
+                              >
+                                <FaTrash className="h-2.5 w-2.5" />
+                              </button>
+                            </div>
                           </div>
                           <code className="mt-1.5 block break-all text-[11px] leading-relaxed text-base-content/50">
                             {entry.secret && !entry.value
