@@ -12,6 +12,8 @@ import {
   FaSearch,
   FaSignOutAlt,
   FaSyncAlt,
+  FaTrash,
+  FaUndo,
 } from 'react-icons/fa';
 import type {
   EmailDetail,
@@ -120,6 +122,7 @@ const FOLDERS: Array<{ value: EmailFolder; label: string }> = [
   { value: 'inbox', label: 'Inbox' },
   { value: 'sent', label: 'Sent' },
   { value: 'all', label: 'All' },
+  { value: 'trash', label: 'Trash' },
 ];
 
 interface EmailThread {
@@ -523,6 +526,96 @@ const EmailPage = () => {
     [handleAuthError, loadUnread],
   );
 
+  const dropThreadLocally = useCallback(
+    (thread: EmailThread) => {
+      const keys = new Set(
+        thread.messages.map((entry) => `${entry.direction}:${entry.id}`),
+      );
+      setMessages((current) =>
+        current.filter((entry) => !keys.has(`${entry.direction}:${entry.id}`)),
+      );
+      if (selectedKey === thread.key) {
+        setSelectedKey(null);
+        setThreadDetails([]);
+      }
+    },
+    [selectedKey],
+  );
+
+  const moveToTrash = useCallback(
+    async (thread: EmailThread) => {
+      try {
+        await Promise.all(
+          thread.messages.map((entry) =>
+            api(
+              `/api/email/messages/${encodeURIComponent(
+                entry.id,
+              )}/trash?direction=${entry.direction}`,
+              { method: 'POST' },
+            ),
+          ),
+        );
+        dropThreadLocally(thread);
+        showToast('Moved to Trash');
+        void loadUnread();
+      } catch (err) {
+        if (!handleAuthError(err)) setError(message(err));
+      }
+    },
+    [dropThreadLocally, showToast, loadUnread, handleAuthError],
+  );
+
+  const restoreConversation = useCallback(
+    async (thread: EmailThread) => {
+      try {
+        await Promise.all(
+          thread.messages.map((entry) =>
+            api(
+              `/api/email/messages/${encodeURIComponent(
+                entry.id,
+              )}/restore?direction=${entry.direction}`,
+              { method: 'POST' },
+            ),
+          ),
+        );
+        dropThreadLocally(thread);
+        showToast('Restored');
+        void loadUnread();
+      } catch (err) {
+        if (!handleAuthError(err)) setError(message(err));
+      }
+    },
+    [dropThreadLocally, showToast, loadUnread, handleAuthError],
+  );
+
+  const deleteForever = useCallback(
+    async (thread: EmailThread) => {
+      const question =
+        thread.count > 1
+          ? `Delete these ${thread.count} messages forever? This cannot be undone.`
+          : 'Delete this message forever? This cannot be undone.';
+      if (!window.confirm(question)) return;
+      try {
+        await Promise.all(
+          thread.messages.map((entry) =>
+            api(
+              `/api/email/messages/${encodeURIComponent(
+                entry.id,
+              )}?direction=${entry.direction}`,
+              { method: 'DELETE' },
+            ),
+          ),
+        );
+        dropThreadLocally(thread);
+        showToast('Deleted forever');
+        void loadUnread();
+      } catch (err) {
+        if (!handleAuthError(err)) setError(message(err));
+      }
+    },
+    [dropThreadLocally, showToast, loadUnread, handleAuthError],
+  );
+
   const openCompose = () => {
     setCompose({
       mailbox: currentMailbox?.address ?? session?.mailboxes[0]?.address ?? '',
@@ -617,6 +710,29 @@ const EmailPage = () => {
         icon: 'reply',
         action: () => composeReply(thread.latest),
       });
+      if (folder === 'trash') {
+        items.push({
+          key: 'email-thread-restore',
+          label: 'Restore',
+          icon: 'back',
+          action: () => void restoreConversation(thread),
+        });
+        items.push({
+          key: 'email-thread-delete-forever',
+          label: 'Delete forever',
+          icon: 'trash',
+          danger: true,
+          action: () => void deleteForever(thread),
+        });
+      } else {
+        items.push({
+          key: 'email-thread-trash',
+          label:
+            thread.count > 1 ? 'Move conversation to Trash' : 'Move to Trash',
+          icon: 'trash',
+          action: () => void moveToTrash(thread),
+        });
+      }
       if (address) {
         items.push({
           key: 'email-thread-address',
@@ -682,7 +798,17 @@ const EmailPage = () => {
       }
       return null;
     });
-  }, [threads, selectedThread, openThread, composeReply, selectMailbox]);
+  }, [
+    threads,
+    selectedThread,
+    folder,
+    openThread,
+    composeReply,
+    selectMailbox,
+    moveToTrash,
+    restoreConversation,
+    deleteForever,
+  ]);
 
   if (loading) {
     return (
@@ -1058,7 +1184,9 @@ const EmailPage = () => {
               ) : visibleThreads.length === 0 ? (
                 <div className="flex flex-col items-center justify-center gap-2 px-6 py-14 text-center">
                   <span className="grid h-12 w-12 place-items-center rounded-[18px] bg-field text-base-content/30">
-                    {folder === 'sent' ? (
+                    {folder === 'trash' ? (
+                      <FaTrash className="h-4 w-4" />
+                    ) : folder === 'sent' ? (
                       <FaPaperPlane className="h-4 w-4" />
                     ) : (
                       <FaInbox className="h-4 w-4" />
@@ -1067,16 +1195,20 @@ const EmailPage = () => {
                   <p className="text-sm font-medium text-base-content/65">
                     {needle
                       ? 'No messages match your search'
-                      : folder === 'sent'
-                        ? 'Nothing sent yet'
-                        : 'Your inbox is empty'}
+                      : folder === 'trash'
+                        ? 'Trash is empty'
+                        : folder === 'sent'
+                          ? 'Nothing sent yet'
+                          : 'Your inbox is empty'}
                   </p>
                   <p className="text-xs leading-relaxed text-base-content/40">
                     {needle
                       ? 'Try another name, address or subject.'
-                      : folder === 'sent'
-                        ? 'Compose a message and it appears here.'
-                        : 'New mail on this address shows up here.'}
+                      : folder === 'trash'
+                        ? 'Messages you delete appear here until you remove them forever.'
+                        : folder === 'sent'
+                          ? 'Compose a message and it appears here.'
+                          : 'New mail on this address shows up here.'}
                   </p>
                 </div>
               ) : (
@@ -1228,6 +1360,38 @@ const EmailPage = () => {
                   >
                     <FaReply className="h-3 w-3" /> Reply
                   </button>
+                  {folder === 'trash' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void restoreConversation(selectedThread)}
+                        aria-label="Restore conversation"
+                        title="Restore"
+                        className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-field px-4 text-xs font-semibold text-base-content/75 transition-colors hover:bg-tint-strong hover:text-base-content"
+                      >
+                        <FaUndo className="h-3 w-3" /> Restore
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void deleteForever(selectedThread)}
+                        aria-label="Delete forever"
+                        title="Delete forever"
+                        className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-field text-error/75 transition-colors hover:bg-error-soft hover:text-error"
+                      >
+                        <FaTrash className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void moveToTrash(selectedThread)}
+                      aria-label="Move to Trash"
+                      title="Move to Trash"
+                      className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-field text-error/75 transition-colors hover:bg-error-soft hover:text-error"
+                    >
+                      <FaTrash className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
 
                 <div className="px-4 py-4 sm:px-5 sm:py-5">

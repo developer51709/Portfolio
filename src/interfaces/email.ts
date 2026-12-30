@@ -1,6 +1,6 @@
 /** Contracts shared by the mail page, the admin Email page and the server. */
 export type EmailDirection = 'inbound' | 'outbound';
-export type EmailFolder = 'inbox' | 'sent' | 'all';
+export type EmailFolder = 'inbox' | 'sent' | 'all' | 'trash';
 
 export interface EmailMailbox {
   id: string;
@@ -18,6 +18,8 @@ export interface EmailAccessEntry {
   discordId: string;
   label: string;
   role: EmailAccessRole;
+  /** One mailbox address this person may use; empty means every mailbox. */
+  mailbox?: string;
   createdAt: string;
 }
 

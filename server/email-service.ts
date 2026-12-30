@@ -4,7 +4,9 @@
  */
 import type { Config } from './config.ts';
 import {
+  emailIsDeleted,
   emailIsRead,
+  emailIsTrashed,
   readEmailData,
   storeEmailMessage,
   type EmailAttachmentInfo,
@@ -35,7 +37,7 @@ import {
 import { readSettings } from './settings.ts';
 
 export type EmailDirection = 'inbound' | 'outbound';
-export type EmailFolder = 'inbox' | 'sent' | 'all';
+export type EmailFolder = 'inbox' | 'sent' | 'all' | 'trash';
 
 export type EmailAttachment = EmailAttachmentInfo;
 
@@ -377,7 +379,10 @@ export async function listMessages(
   const local = data.messages.filter(
     (message) =>
       message.mailbox.toLowerCase() === mailbox.address.toLowerCase() &&
-      matchesFolder(message, folder),
+      matchesFolder(message, folder) &&
+      (folder === 'trash'
+        ? emailIsTrashed(data, message.direction, message.id)
+        : !emailIsTrashed(data, message.direction, message.id)),
   );
   const merged = new Map<string, EmailSummary>();
   for (const message of local) {
@@ -436,6 +441,12 @@ export async function listMessages(
 
   const needle = query.trim().toLowerCase();
   const messages = [...merged.values()]
+    .filter((message) => !emailIsDeleted(data, message.direction, message.id))
+    .filter((message) =>
+      folder === 'trash'
+        ? emailIsTrashed(data, message.direction, message.id)
+        : !emailIsTrashed(data, message.direction, message.id),
+    )
     .filter((message) => {
       if (!needle) return true;
       return [message.from, message.subject, message.preview, ...message.to]
@@ -472,6 +483,9 @@ export async function getMessage(
   direction: EmailDirection,
 ): Promise<EmailDetail> {
   const data = await readEmailData(config);
+  if (emailIsDeleted(data, direction, id)) {
+    throw new HttpError(404, 'Message not found');
+  }
   const local = data.messages.find(
     (message) => message.id === id && message.direction === direction,
   );

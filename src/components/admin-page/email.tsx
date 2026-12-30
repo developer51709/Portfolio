@@ -45,6 +45,7 @@ const EmailAdminPage = ({ onExpired, notify }: AdminPageProps) => {
   const [discordId, setDiscordId] = useState('');
   const [label, setLabel] = useState('');
   const [role, setRole] = useState<EmailAccessRole>('trusted');
+  const [accessMailbox, setAccessMailbox] = useState('');
   const [copied, setCopied] = useState(false);
 
   const [previewHtml, setPreviewHtml] = useState('');
@@ -55,6 +56,9 @@ const EmailAdminPage = ({ onExpired, notify }: AdminPageProps) => {
     try {
       const state = await api<AdminEmailState>('/api/admin/email');
       setData(state);
+      setAccessMailbox(
+        (current) => current || state.mailboxes[0]?.address || 'all',
+      );
       setError(null);
     } catch (err) {
       if (!onExpired(err)) setError(message(err));
@@ -147,13 +151,41 @@ const EmailAdminPage = ({ onExpired, notify }: AdminPageProps) => {
           discordId: discordId.trim(),
           label: label.trim(),
           role,
+          mailbox: accessMailbox === 'all' ? '' : accessMailbox,
         }),
       });
       setDiscordId('');
       setLabel('');
       setRole('trusted');
+      setAccessMailbox(data?.mailboxes[0]?.address || 'all');
       await load();
-      notify('success', 'Trusted access added');
+      notify('success', 'Mail access added');
+    } catch (err) {
+      if (!onExpired(err)) setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const updateAccessMailbox = async (
+    id: string,
+    name: string,
+    mailbox: string,
+  ) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/api/admin/email/access/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ mailbox: mailbox === 'all' ? '' : mailbox }),
+      });
+      await load();
+      notify(
+        'success',
+        mailbox === 'all'
+          ? `${name || 'That person'} can use all mailboxes`
+          : `${name || 'That person'} is limited to ${mailbox}`,
+      );
     } catch (err) {
       if (!onExpired(err)) setError(message(err));
     } finally {
@@ -405,9 +437,11 @@ const EmailAdminPage = ({ onExpired, notify }: AdminPageProps) => {
         description="Only the owner and people listed here can open the mail page. Everyone signs in with Discord."
       >
         <div className="mb-4 rounded-[20px] bg-primary-soft px-4 py-3 text-xs leading-relaxed text-primary">
-          The owner always has access. Add a Discord ID to let your partner,
-          Twitch moderators or other trusted people in. Removing one ends their
-          access at once.
+          The owner always sees every mailbox. Pick one mailbox to limit a
+          person to that address only, such as a Twitch moderator who should see
+          just one inbox. Change it at any time in the person&apos;s row. An
+          amber &ldquo;All mailboxes&rdquo; badge means they can open every
+          address. Removing someone ends their access at once.
         </div>
 
         <div className="grid gap-2.5">
@@ -422,7 +456,7 @@ const EmailAdminPage = ({ onExpired, notify }: AdminPageProps) => {
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={bouncy}
-                className="flex items-center gap-3 rounded-[20px] bg-row p-3.5"
+                className="flex flex-wrap items-center gap-3 rounded-[20px] bg-row p-3.5"
               >
                 <span
                   aria-hidden="true"
@@ -442,11 +476,52 @@ const EmailAdminPage = ({ onExpired, notify }: AdminPageProps) => {
                     >
                       {ROLE_LABELS[entry.role]}
                     </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        entry.mailbox
+                          ? 'bg-primary-soft text-primary'
+                          : 'bg-warning-soft text-warning'
+                      }`}
+                    >
+                      {entry.mailbox || 'All mailboxes'}
+                    </span>
                   </div>
                   <p className="mt-0.5 truncate font-mono text-[11px] text-base-content/45">
                     Discord ID {entry.discordId}
                   </p>
                 </div>
+                <label className="shrink-0">
+                  <span className="sr-only">
+                    Mailbox access for {entry.label || entry.discordId}
+                  </span>
+                  <select
+                    value={entry.mailbox || 'all'}
+                    onChange={(event) =>
+                      void updateAccessMailbox(
+                        entry.id,
+                        entry.label || entry.discordId,
+                        event.target.value,
+                      )
+                    }
+                    disabled={busy}
+                    aria-label={`Mailbox access for ${
+                      entry.label || entry.discordId
+                    }`}
+                    title="Change mailbox access"
+                    className={`h-9 appearance-none rounded-full border-0 px-3 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50 ${
+                      entry.mailbox
+                        ? 'bg-field text-base-content'
+                        : 'bg-warning-soft text-warning'
+                    }`}
+                  >
+                    {data.mailboxes.map((mailbox) => (
+                      <option key={mailbox.id} value={mailbox.address}>
+                        {mailbox.address}
+                      </option>
+                    ))}
+                    <option value="all">All mailboxes</option>
+                  </select>
+                </label>
                 <button
                   type="button"
                   onClick={() =>
@@ -466,7 +541,7 @@ const EmailAdminPage = ({ onExpired, notify }: AdminPageProps) => {
 
         <form
           onSubmit={addAccess}
-          className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_0.9fr_auto] lg:items-end"
+          className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_0.85fr_0.95fr_auto] lg:items-end"
         >
           <label className="block">
             <span className="mb-1.5 block px-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
@@ -507,6 +582,23 @@ const EmailAdminPage = ({ onExpired, notify }: AdminPageProps) => {
               <option value="partner">Partner</option>
               <option value="moderator">Twitch moderator</option>
               <option value="trusted">Trusted</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block px-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-base-content/40">
+              Mailbox access
+            </span>
+            <select
+              className="h-11 w-full appearance-none rounded-[14px] border-0 bg-field px-3.5 text-[15px] text-base-content focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
+              value={accessMailbox === '' ? 'all' : accessMailbox}
+              onChange={(event) => setAccessMailbox(event.target.value)}
+            >
+              {data.mailboxes.map((mailbox) => (
+                <option key={mailbox.id} value={mailbox.address}>
+                  {mailbox.address}
+                </option>
+              ))}
+              <option value="all">All mailboxes</option>
             </select>
           </label>
           <PrimaryButton

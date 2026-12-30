@@ -32,6 +32,8 @@ export interface EmailAccessEntry {
   /** A friendly name such as "Alex" or "Twitch mod team". */
   label: string;
   role: EmailAccessRole;
+  /** One mailbox address this person may use; empty means every mailbox. */
+  mailbox?: string;
   createdAt: string;
 }
 
@@ -69,6 +71,10 @@ export interface EmailData {
   access: EmailAccessEntry[];
   messages: StoredEmail[];
   readIds: string[];
+  /** Keys (`direction:id`) of messages in Trash. */
+  trashedIds: string[];
+  /** Keys (`direction:id`) of messages the owner removed from the mail page. */
+  deletedIds: string[];
 }
 
 const MAILBOX_COLORS = [
@@ -101,6 +107,8 @@ function defaults(config: Config): EmailData {
     access: [],
     messages: [],
     readIds: [],
+    trashedIds: [],
+    deletedIds: [],
   };
 }
 
@@ -133,12 +141,17 @@ function normalize(config: Config, stored: Partial<EmailData>): EmailData {
         }))
     : base.mailboxes;
   const access = Array.isArray(stored.access)
-    ? stored.access.filter(
-        (entry): entry is EmailAccessEntry =>
-          Boolean(entry) &&
-          typeof entry.discordId === 'string' &&
-          typeof entry.id === 'string',
-      )
+    ? stored.access
+        .filter(
+          (entry): entry is EmailAccessEntry =>
+            Boolean(entry) &&
+            typeof entry.discordId === 'string' &&
+            typeof entry.id === 'string',
+        )
+        .map((entry) => ({
+          ...entry,
+          mailbox: typeof entry.mailbox === 'string' ? entry.mailbox : '',
+        }))
     : [];
   const messages = Array.isArray(stored.messages)
     ? stored.messages.filter(
@@ -151,11 +164,19 @@ function normalize(config: Config, stored: Partial<EmailData>): EmailData {
   const readIds = Array.isArray(stored.readIds)
     ? stored.readIds.filter((id): id is string => typeof id === 'string')
     : [];
+  const trashedIds = Array.isArray(stored.trashedIds)
+    ? stored.trashedIds.filter((id): id is string => typeof id === 'string')
+    : [];
+  const deletedIds = Array.isArray(stored.deletedIds)
+    ? stored.deletedIds.filter((id): id is string => typeof id === 'string')
+    : [];
   return {
     mailboxes: mailboxes.length > 0 ? mailboxes : base.mailboxes,
     access,
     messages,
     readIds,
+    trashedIds,
+    deletedIds,
   };
 }
 
@@ -220,6 +241,77 @@ export function emailIsRead(
   id: string,
 ): boolean {
   return data.readIds.includes(emailKey(direction, id));
+}
+
+export function emailIsTrashed(
+  data: EmailData,
+  direction: 'inbound' | 'outbound',
+  id: string,
+): boolean {
+  return data.trashedIds.includes(emailKey(direction, id));
+}
+
+export function emailIsDeleted(
+  data: EmailData,
+  direction: 'inbound' | 'outbound',
+  id: string,
+): boolean {
+  return data.deletedIds.includes(emailKey(direction, id));
+}
+
+/** Move one message to Trash; it can be restored later. */
+export async function trashEmailMessage(
+  config: Config,
+  direction: 'inbound' | 'outbound',
+  id: string,
+): Promise<void> {
+  await updateEmailData(config, (current) => {
+    const key = emailKey(direction, id);
+    return {
+      ...current,
+      trashedIds: current.trashedIds.includes(key)
+        ? current.trashedIds
+        : [...current.trashedIds, key].slice(-5000),
+      readIds: current.readIds.filter((entry) => entry !== key),
+    };
+  });
+}
+
+/** Take one message out of Trash and put it back in its folders. */
+export async function restoreEmailMessage(
+  config: Config,
+  direction: 'inbound' | 'outbound',
+  id: string,
+): Promise<void> {
+  await updateEmailData(config, (current) => {
+    const key = emailKey(direction, id);
+    return {
+      ...current,
+      trashedIds: current.trashedIds.filter((entry) => entry !== key),
+    };
+  });
+}
+
+/** Remove one message from Trash for good and forget its local copy. */
+export async function deleteEmailMessage(
+  config: Config,
+  direction: 'inbound' | 'outbound',
+  id: string,
+): Promise<void> {
+  await updateEmailData(config, (current) => {
+    const key = emailKey(direction, id);
+    return {
+      ...current,
+      trashedIds: current.trashedIds.filter((entry) => entry !== key),
+      deletedIds: current.deletedIds.includes(key)
+        ? current.deletedIds
+        : [...current.deletedIds, key].slice(-5000),
+      messages: current.messages.filter(
+        (message) => !(message.id === id && message.direction === direction),
+      ),
+      readIds: current.readIds.filter((entry) => entry !== key),
+    };
+  });
 }
 
 /** Add or update one stored message. New messages go to the front. */
@@ -341,6 +433,7 @@ export async function addEmailAccess(
     throw new HttpError(400, 'A Discord ID is a number, copied from Discord');
   }
   const label = text(input.label, 'Name', 60);
+  const wantedMailbox = text(input.mailbox, 'Mailbox', 200);
   const role = String(input.role ?? 'trusted') as EmailAccessRole;
   if (!EMAIL_ACCESS_ROLES.includes(role)) {
     throw new HttpError(400, 'role must be partner, moderator or trusted');
@@ -351,11 +444,27 @@ export async function addEmailAccess(
     if (current.access.some((entry) => entry.discordId === discordId)) {
       throw new HttpError(409, 'That Discord account is already allowed');
     }
+    let mailbox = '';
+    if (wantedMailbox) {
+      const match = current.mailboxes.find(
+        (entry) =>
+          entry.address.toLowerCase() === wantedMailbox.toLowerCase() ||
+          entry.id.toLowerCase() === wantedMailbox.toLowerCase(),
+      );
+      if (!match) {
+        throw new HttpError(
+          400,
+          'Choose a mailbox that exists, or all mailboxes',
+        );
+      }
+      mailbox = match.address;
+    }
     const entry: EmailAccessEntry = {
       id: `ea_${randomBytes(4).toString('hex')}`,
       discordId,
       label,
       role,
+      mailbox,
       createdAt: new Date().toISOString(),
     };
     created = entry;
@@ -363,6 +472,46 @@ export async function addEmailAccess(
   });
   if (!created) throw new HttpError(500, 'Access could not be stored');
   return created;
+}
+
+export async function updateEmailAccess(
+  config: Config,
+  id: string,
+  input: Record<string, unknown>,
+): Promise<EmailAccessEntry> {
+  if (input.mailbox === undefined) {
+    throw new HttpError(400, 'mailbox is required');
+  }
+  const wantedMailbox = text(input.mailbox, 'Mailbox', 200);
+  let updated: EmailAccessEntry | null = null;
+  await updateEmailData(config, (current) => {
+    const index = current.access.findIndex((entry) => entry.id === id);
+    if (index < 0) throw new HttpError(404, 'Access entry not found');
+    const existing = current.access[index];
+    if (!existing) throw new HttpError(404, 'Access entry not found');
+    let mailbox = '';
+    if (wantedMailbox) {
+      const match = current.mailboxes.find(
+        (entry) =>
+          entry.address.toLowerCase() === wantedMailbox.toLowerCase() ||
+          entry.id.toLowerCase() === wantedMailbox.toLowerCase(),
+      );
+      if (!match) {
+        throw new HttpError(
+          400,
+          'Choose a mailbox that exists, or all mailboxes',
+        );
+      }
+      mailbox = match.address;
+    }
+    const next: EmailAccessEntry = { ...existing, mailbox };
+    updated = next;
+    const access = [...current.access];
+    access[index] = next;
+    return { ...current, access };
+  });
+  if (!updated) throw new HttpError(500, 'Access could not be updated');
+  return updated;
 }
 
 export async function removeEmailAccess(

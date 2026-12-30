@@ -25,12 +25,18 @@ import {
 import {
   addEmailAccess,
   addMailbox,
+  deleteEmailMessage,
   findEmailAccess,
   markEmailRead,
   readEmailData,
   removeEmailAccess,
   removeMailbox,
+  restoreEmailMessage,
+  trashEmailMessage,
+  updateEmailAccess,
   type EmailAccessRole,
+  type EmailData,
+  type Mailbox,
 } from '../email.ts';
 import {
   getMessage,
@@ -65,6 +71,8 @@ const SESSION_SECONDS = 7 * 24 * 60 * 60;
 export interface EmailUser extends AdminUser {
   role: 'owner' | 'whitelisted';
   label: string;
+  /** One mailbox address this user may use; null means every mailbox. */
+  mailbox: string | null;
 }
 
 const noStore = (data: unknown, status = 200): Response =>
@@ -84,6 +92,9 @@ export interface EmailRoutes {
   messages(context: RouteContext): Promise<Response>;
   unread(context: RouteContext): Promise<Response>;
   message(context: RouteContext): Promise<Response>;
+  remove(context: RouteContext): Promise<Response>;
+  trash(context: RouteContext): Promise<Response>;
+  restore(context: RouteContext): Promise<Response>;
   markRead(context: RouteContext): Promise<Response>;
   send(context: RouteContext): Promise<Response>;
   preview(context: RouteContext): Promise<Response>;
@@ -93,6 +104,7 @@ export interface EmailRoutes {
   adminAddMailbox(context: RouteContext): Promise<Response>;
   adminRemoveMailbox(context: RouteContext): Promise<Response>;
   adminAddAccess(context: RouteContext): Promise<Response>;
+  adminUpdateAccess(context: RouteContext): Promise<Response>;
   adminRemoveAccess(context: RouteContext): Promise<Response>;
   adminPreview(context: RouteContext): Promise<Response>;
 }
@@ -134,7 +146,7 @@ export function createEmailRoutes(
   const mailUser = async (context: RouteContext): Promise<EmailUser | null> => {
     const owner = await ownerOf(context);
     if (owner) {
-      return { ...owner, role: 'owner', label: 'Owner' };
+      return { ...owner, role: 'owner', label: 'Owner', mailbox: null };
     }
     const cookies = parseCookies(context.request.headers.get('cookie'));
     const sessionId = cookies[EMAIL_SESSION_COOKIE];
@@ -143,7 +155,7 @@ export function createEmailRoutes(
 
     const adminId = process.env.ADMIN_DISCORD_ID?.trim() ?? '';
     if (adminId && session.id === adminId) {
-      return { ...session, role: 'owner', label: 'Owner' };
+      return { ...session, role: 'owner', label: 'Owner', mailbox: null };
     }
     const access = await findEmailAccess(config, session.id);
     if (!access) {
@@ -159,7 +171,63 @@ export function createEmailRoutes(
       ...session,
       role: 'whitelisted',
       label: access.label || roleLabel[access.role],
+      mailbox: access.mailbox ? access.mailbox : null,
     };
+  };
+
+  const canUseMailbox = (user: EmailUser, address: string): boolean =>
+    !user.mailbox ||
+    user.mailbox.toLowerCase() === address.trim().toLowerCase();
+
+  const requireMailboxAccess = async (
+    context: RouteContext,
+    user: EmailUser,
+    address: string,
+  ): Promise<Mailbox> => {
+    const data = await readEmailData(config);
+    const mailbox = data.mailboxes.find(
+      (entry) => entry.address.toLowerCase() === address.trim().toLowerCase(),
+    );
+    if (!mailbox) throw new HttpError(404, 'Mailbox not found');
+    if (!canUseMailbox(user, mailbox.address)) {
+      throw new HttpError(403, 'You do not have access to this mailbox');
+    }
+    return mailbox;
+  };
+
+  const requireMessageAccess = (
+    context: RouteContext,
+    user: EmailUser,
+    id: string,
+    direction: EmailDirection,
+  ): Promise<{ mailbox: string }> => {
+    return getMessage(config, id, direction).then((message) => {
+      if (!canUseMailbox(user, message.mailbox)) {
+        throw new HttpError(403, 'You do not have access to this message');
+      }
+      return message;
+    });
+  };
+
+  const checkSendMailbox = async (
+    user: EmailUser,
+    body: unknown,
+  ): Promise<void> => {
+    if (!user.mailbox) return;
+    const wanted = (body ?? {}) as { mailbox?: unknown };
+    const value =
+      typeof wanted.mailbox === 'string'
+        ? wanted.mailbox.trim().toLowerCase()
+        : '';
+    const data = await readEmailData(config);
+    const mailbox = data.mailboxes.find(
+      (entry) =>
+        entry.id.toLowerCase() === value ||
+        entry.address.toLowerCase() === value,
+    );
+    if (mailbox && !canUseMailbox(user, mailbox.address)) {
+      throw new HttpError(403, 'You can only send from your mailbox');
+    }
   };
 
   const requireMailUser = async (context: RouteContext): Promise<EmailUser> => {
@@ -179,6 +247,9 @@ export function createEmailRoutes(
       const user = await mailUser(context);
       const data = user ? await readEmailData(config) : null;
       const origin = requestOrigin(context);
+      const visibleMailboxes = (data?.mailboxes ?? []).filter((mailbox) =>
+        user ? canUseMailbox(user, mailbox.address) : false,
+      );
       return noStore({
         authenticated: Boolean(user),
         user,
@@ -189,7 +260,7 @@ export function createEmailRoutes(
         },
         domain: config.emailDomain,
         emailOrigin: config.emailOrigin,
-        mailboxes: data?.mailboxes ?? [],
+        mailboxes: visibleMailboxes,
       });
     },
 
@@ -220,11 +291,12 @@ export function createEmailRoutes(
           parseDiscordLoginClient(context.url.searchParams.get('client')),
         ),
         [
-        buildCookie(EMAIL_STATE_COOKIE, state, {
-          maxAgeSeconds: 600,
-          secure: isSecureRequest(context),
-        }),
-      ]);
+          buildCookie(EMAIL_STATE_COOKIE, state, {
+            maxAgeSeconds: 600,
+            secure: isSecureRequest(context),
+          }),
+        ],
+      );
     },
 
     async callback(context) {
@@ -291,18 +363,20 @@ export function createEmailRoutes(
     },
 
     async messages(context) {
-      await requireMailUser(context);
+      const user = await requireMailUser(context);
       const address = (context.url.searchParams.get('mailbox') ?? '').trim();
       if (!address) throw new HttpError(400, 'mailbox is required');
+      await requireMailboxAccess(context, user, address);
       const folderValue = (context.url.searchParams.get('folder') ?? 'inbox')
         .trim()
         .toLowerCase();
       if (
         folderValue !== 'inbox' &&
         folderValue !== 'sent' &&
-        folderValue !== 'all'
+        folderValue !== 'all' &&
+        folderValue !== 'trash'
       ) {
-        throw new HttpError(400, 'folder must be inbox, sent or all');
+        throw new HttpError(400, 'folder must be inbox, sent, all or trash');
       }
       const query = context.url.searchParams.get('q') ?? '';
       const result = await listMessages(
@@ -315,12 +389,18 @@ export function createEmailRoutes(
     },
 
     async unread(context) {
-      await requireMailUser(context);
-      return noStore({ counts: await unreadCounts(config) });
+      const user = await requireMailUser(context);
+      const counts = await unreadCounts(config);
+      if (!user.mailbox) return noStore({ counts });
+      const allowed: Record<string, number> = {};
+      for (const [address, count] of Object.entries(counts)) {
+        if (canUseMailbox(user, address)) allowed[address] = count;
+      }
+      return noStore({ counts: allowed });
     },
 
     async message(context) {
-      await requireMailUser(context);
+      const user = await requireMailUser(context);
       const id = (context.params.id ?? '').trim();
       if (!id) throw new HttpError(400, 'Message id is required');
       const directionValue = (
@@ -336,26 +416,79 @@ export function createEmailRoutes(
         id,
         directionValue as EmailDirection,
       );
+      if (!canUseMailbox(user, message.mailbox)) {
+        throw new HttpError(403, 'You do not have access to this message');
+      }
       return noStore({ message });
     },
 
+    async remove(context) {
+      const user = await requireMailUser(context);
+      requireMutation(context);
+      const id = (context.params.id ?? '').trim();
+      if (!id) throw new HttpError(400, 'Message id is required');
+      const body = (context.body ?? {}) as { direction?: unknown };
+      const queryDirection = context.url.searchParams.get('direction');
+      const direction: EmailDirection =
+        (body.direction ?? queryDirection) === 'outbound'
+          ? 'outbound'
+          : 'inbound';
+      await requireMessageAccess(context, user, id, direction);
+      await deleteEmailMessage(config, direction, id);
+      return noStore({ ok: true });
+    },
+
+    async trash(context) {
+      const user = await requireMailUser(context);
+      requireMutation(context);
+      const id = (context.params.id ?? '').trim();
+      if (!id) throw new HttpError(400, 'Message id is required');
+      const body = (context.body ?? {}) as { direction?: unknown };
+      const queryDirection = context.url.searchParams.get('direction');
+      const direction: EmailDirection =
+        (body.direction ?? queryDirection) === 'outbound'
+          ? 'outbound'
+          : 'inbound';
+      await requireMessageAccess(context, user, id, direction);
+      await trashEmailMessage(config, direction, id);
+      return noStore({ ok: true });
+    },
+
+    async restore(context) {
+      const user = await requireMailUser(context);
+      requireMutation(context);
+      const id = (context.params.id ?? '').trim();
+      if (!id) throw new HttpError(400, 'Message id is required');
+      const body = (context.body ?? {}) as { direction?: unknown };
+      const queryDirection = context.url.searchParams.get('direction');
+      const direction: EmailDirection =
+        (body.direction ?? queryDirection) === 'outbound'
+          ? 'outbound'
+          : 'inbound';
+      await requireMessageAccess(context, user, id, direction);
+      await restoreEmailMessage(config, direction, id);
+      return noStore({ ok: true });
+    },
+
     async markRead(context) {
-      await requireMailUser(context);
+      const user = await requireMailUser(context);
       requireMutation(context);
       const id = (context.params.id ?? '').trim();
       const body = (context.body ?? {}) as { direction?: unknown };
       const direction = body.direction === 'outbound' ? 'outbound' : 'inbound';
       if (!id) throw new HttpError(400, 'Message id is required');
+      await requireMessageAccess(context, user, id, direction);
       await markEmailRead(config, direction, id);
       return noStore({ ok: true });
     },
 
     async send(context) {
-      await requireMailUser(context);
+      const user = await requireMailUser(context);
       requireMutation(context);
       if (sendLimited(context)) {
         throw new HttpError(429, 'Too many messages sent, wait a minute');
       }
+      await checkSendMailbox(user, context.body);
       const result = await sendMessage(
         config,
         (context.body ?? {}) as Record<string, unknown>,
@@ -364,11 +497,12 @@ export function createEmailRoutes(
     },
 
     async preview(context) {
-      await requireMailUser(context);
+      const user = await requireMailUser(context);
       requireMutation(context);
       if (previewLimited(context)) {
         throw new HttpError(429, 'Too many previews, wait a minute');
       }
+      await checkSendMailbox(user, context.body);
       const result = await previewMessage(
         config,
         (context.body ?? {}) as Record<string, unknown>,
@@ -377,12 +511,13 @@ export function createEmailRoutes(
     },
 
     async attachment(context) {
-      await requireMailUser(context);
+      const user = await requireMailUser(context);
       const id = (context.params.id ?? '').trim();
       const attachmentId = (context.params.attachmentId ?? '').trim();
       if (!id || !attachmentId) {
         throw new HttpError(400, 'Attachment is missing');
       }
+      await requireMessageAccess(context, user, id, 'inbound');
       const attachment = await getReceivedAttachment(id, attachmentId);
       if (!attachment.download_url) {
         throw new HttpError(502, 'Resend returned no download link');
@@ -476,6 +611,17 @@ export function createEmailRoutes(
         (context.body ?? {}) as Record<string, unknown>,
       );
       return noStore({ access }, 201);
+    },
+
+    async adminUpdateAccess(context) {
+      await requireOwner(context);
+      requireMutation(context);
+      const access = await updateEmailAccess(
+        config,
+        (context.params.id ?? '').trim(),
+        (context.body ?? {}) as Record<string, unknown>,
+      );
+      return noStore({ access });
     },
 
     async adminRemoveAccess(context) {

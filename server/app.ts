@@ -163,6 +163,9 @@ export function createApp(config: Config): App {
     { ttlSeconds: 0 },
   );
   api.get('/api/email/messages/:id', email.message, { ttlSeconds: 0 });
+  api.delete('/api/email/messages/:id', email.remove, { ttlSeconds: 0 });
+  api.post('/api/email/messages/:id/trash', email.trash, { ttlSeconds: 0 });
+  api.post('/api/email/messages/:id/restore', email.restore, { ttlSeconds: 0 });
   api.post('/api/email/messages/:id/read', email.markRead, { ttlSeconds: 0 });
   api.post('/api/email/send', email.send, { ttlSeconds: 0 });
   api.post('/api/email/preview', email.preview, { ttlSeconds: 0 });
@@ -174,6 +177,9 @@ export function createApp(config: Config): App {
     ttlSeconds: 0,
   });
   api.post('/api/admin/email/access', email.adminAddAccess, {
+    ttlSeconds: 0,
+  });
+  api.put('/api/admin/email/access/:id', email.adminUpdateAccess, {
     ttlSeconds: 0,
   });
   api.delete('/api/admin/email/access/:id', email.adminRemoveAccess, {
