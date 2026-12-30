@@ -542,8 +542,19 @@ const EmailPage = () => {
     [selectedKey],
   );
 
+  const reloadAfterFailure = useCallback(
+    (err: unknown) => {
+      if (handleAuthError(err)) return;
+      setError(message(err));
+      if (mailboxAddress) void loadMessages(mailboxAddress, folder);
+    },
+    [handleAuthError, loadMessages, mailboxAddress, folder],
+  );
+
   const moveToTrash = useCallback(
     async (thread: EmailThread) => {
+      // Update the list at once, before the network call finishes.
+      dropThreadLocally(thread);
       try {
         await Promise.all(
           thread.messages.map((entry) =>
@@ -555,18 +566,18 @@ const EmailPage = () => {
             ),
           ),
         );
-        dropThreadLocally(thread);
         showToast('Moved to Trash');
         void loadUnread();
       } catch (err) {
-        if (!handleAuthError(err)) setError(message(err));
+        reloadAfterFailure(err);
       }
     },
-    [dropThreadLocally, showToast, loadUnread, handleAuthError],
+    [dropThreadLocally, showToast, loadUnread, reloadAfterFailure],
   );
 
   const restoreConversation = useCallback(
     async (thread: EmailThread) => {
+      dropThreadLocally(thread);
       try {
         await Promise.all(
           thread.messages.map((entry) =>
@@ -578,14 +589,13 @@ const EmailPage = () => {
             ),
           ),
         );
-        dropThreadLocally(thread);
         showToast('Restored');
         void loadUnread();
       } catch (err) {
-        if (!handleAuthError(err)) setError(message(err));
+        reloadAfterFailure(err);
       }
     },
-    [dropThreadLocally, showToast, loadUnread, handleAuthError],
+    [dropThreadLocally, showToast, loadUnread, reloadAfterFailure],
   );
 
   const deleteForever = useCallback(
@@ -595,6 +605,7 @@ const EmailPage = () => {
           ? `Delete these ${thread.count} messages forever? This cannot be undone.`
           : 'Delete this message forever? This cannot be undone.';
       if (!window.confirm(question)) return;
+      dropThreadLocally(thread);
       try {
         await Promise.all(
           thread.messages.map((entry) =>
@@ -606,14 +617,13 @@ const EmailPage = () => {
             ),
           ),
         );
-        dropThreadLocally(thread);
         showToast('Deleted forever');
         void loadUnread();
       } catch (err) {
-        if (!handleAuthError(err)) setError(message(err));
+        reloadAfterFailure(err);
       }
     },
-    [dropThreadLocally, showToast, loadUnread, handleAuthError],
+    [dropThreadLocally, showToast, loadUnread, reloadAfterFailure],
   );
 
   const openCompose = () => {

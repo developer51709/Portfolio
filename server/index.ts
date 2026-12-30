@@ -9,6 +9,7 @@
  */
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
+import { purgeExpiredTrash } from './email-service.ts';
 import { createNodeServer } from './http/node.ts';
 import { connectMongo, closeMongo, databaseNameFromUri } from './mongo.ts';
 
@@ -35,6 +36,16 @@ const database = config.mongoDb || databaseNameFromUri(config.mongoUri);
 const app = createApp(config);
 const server = createNodeServer(app, log);
 
+/** Remove messages that have stayed in Trash for 30 days. */
+const runTrashCleanup = (): void => {
+  void purgeExpiredTrash(config).catch((error: unknown) =>
+    log(`trash cleanup failed: ${(error as Error)?.message ?? String(error)}`),
+  );
+};
+runTrashCleanup();
+const trashCleanupTimer = setInterval(runTrashCleanup, 60 * 60 * 1000);
+trashCleanupTimer.unref();
+
 server.listen(config.port, config.host, () => {
   log(
     `nyxen host listening on http://${config.host}:${config.port} ` +
@@ -47,6 +58,7 @@ server.listen(config.port, config.host, () => {
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {
     log(`shutting down (${signal})`);
+    clearInterval(trashCleanupTimer);
     app.shutdown();
     void closeMongo();
     server.close(() => process.exit(0));

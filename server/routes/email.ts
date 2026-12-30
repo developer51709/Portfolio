@@ -25,7 +25,6 @@ import {
 import {
   addEmailAccess,
   addMailbox,
-  deleteEmailMessage,
   findEmailAccess,
   markEmailRead,
   readEmailData,
@@ -39,6 +38,7 @@ import {
   type Mailbox,
 } from '../email.ts';
 import {
+  deleteMessageForever,
   getMessage,
   listMessages,
   previewMessage,
@@ -434,7 +434,7 @@ export function createEmailRoutes(
           ? 'outbound'
           : 'inbound';
       await requireMessageAccess(context, user, id, direction);
-      await deleteEmailMessage(config, direction, id);
+      await deleteMessageForever(config, direction, id);
       return noStore({ ok: true });
     },
 

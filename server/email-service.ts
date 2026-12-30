@@ -4,6 +4,7 @@
  */
 import type { Config } from './config.ts';
 import {
+  deleteEmailMessage,
   emailIsDeleted,
   emailIsRead,
   emailIsTrashed,
@@ -364,12 +365,106 @@ export interface MessageListResult {
   warning?: string;
 }
 
+/** Short cache so the page, unread counts and refreshes share Resend lists. */
+const LIST_CACHE_TTL_MS = 15_000;
+const receivedCache = new Map<
+  string,
+  { at: number; data: ResendReceivedSummary[] }
+>();
+const receivedPending = new Map<string, Promise<ResendReceivedSummary[]>>();
+let sentCache: { at: number; data: ResendSentSummary[] } = { at: 0, data: [] };
+let sentPending: Promise<ResendSentSummary[]> | null = null;
+
+export function clearMailCache(): void {
+  receivedCache.clear();
+  receivedPending.clear();
+  sentCache = { at: 0, data: [] };
+}
+
+async function cachedReceived(
+  address: string,
+): Promise<ResendReceivedSummary[]> {
+  const key = address.toLowerCase();
+  const cached = receivedCache.get(key);
+  if (cached && Date.now() - cached.at < LIST_CACHE_TTL_MS) return cached.data;
+  const pending = receivedPending.get(key);
+  if (pending) return pending;
+  const task = listReceived(address).then(
+    (data) => {
+      receivedPending.delete(key);
+      receivedCache.set(key, { at: Date.now(), data });
+      return data;
+    },
+    (error: unknown) => {
+      receivedPending.delete(key);
+      throw error;
+    },
+  );
+  receivedPending.set(key, task);
+  return task;
+}
+
+async function cachedSent(): Promise<ResendSentSummary[]> {
+  if (sentCache.at > 0 && Date.now() - sentCache.at < LIST_CACHE_TTL_MS) {
+    return sentCache.data;
+  }
+  if (sentPending) return sentPending;
+  const task = listSent().then(
+    (data) => {
+      sentPending = null;
+      sentCache = { at: Date.now(), data };
+      return data;
+    },
+    (error: unknown) => {
+      sentPending = null;
+      throw error;
+    },
+  );
+  sentPending = task;
+  return task;
+}
+
+/**
+ * Permanently remove a message from this site. The Resend API has no delete
+ * endpoint for sent or received emails, so the Resend copy stays there.
+ */
+export async function deleteMessageForever(
+  config: Config,
+  direction: EmailDirection,
+  id: string,
+): Promise<void> {
+  await deleteEmailMessage(config, direction, id);
+  clearMailCache();
+}
+
+const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Permanently remove messages that have been in Trash for 30 days. */
+export async function purgeExpiredTrash(config: Config): Promise<void> {
+  const data = await readEmailData(config);
+  if (data.trashedIds.length === 0) return;
+  const now = Date.now();
+  const expired = data.trashedIds.filter((key) => {
+    const stamp = data.trashedAt[key];
+    const time = stamp ? Date.parse(stamp) : NaN;
+    return !Number.isFinite(time) || now - time >= TRASH_RETENTION_MS;
+  });
+  for (const key of expired) {
+    const separator = key.indexOf(':');
+    const direction = key.slice(0, separator);
+    const id = key.slice(separator + 1);
+    if ((direction !== 'inbound' && direction !== 'outbound') || !id) continue;
+    await deleteMessageForever(config, direction, id);
+  }
+}
+
 export async function listMessages(
   config: Config,
   address: string,
   folder: EmailFolder,
   query = '',
 ): Promise<MessageListResult> {
+  await purgeExpiredTrash(config);
   const data = await readEmailData(config);
   const mailbox = data.mailboxes.find(
     (entry) => entry.address.toLowerCase() === address.toLowerCase(),
@@ -394,27 +489,46 @@ export async function listMessages(
 
   let warning: string | undefined;
   if (resendConfigured()) {
-    if (folder !== 'sent') {
-      try {
-        const received = await listReceived(mailbox.address);
-        for (const item of received) {
-          const key = `inbound:${item.id}`;
-          if (!merged.has(key)) {
-            merged.set(key, receivedSummary(data, mailbox.address, item));
-          }
-        }
-      } catch (error) {
+    // Sent mail is needed in every folder so Inbox threads include replies.
+    // Fetch received and sent lists together and share them for a few seconds.
+    const [receivedResult, sentResult] = await Promise.all([
+      folder !== 'sent'
+        ? cachedReceived(mailbox.address).then(
+            (items) => ({ items }),
+            (error: unknown) => ({ error }),
+          )
+        : Promise.resolve(null),
+      cachedSent().then(
+        (items) => ({ items }),
+        (error: unknown) => ({ error }),
+      ),
+    ]);
+    if (receivedResult) {
+      if ('error' in receivedResult) {
+        const error = receivedResult.error;
         warning =
           error instanceof HttpError
             ? error.message
             : 'Could not load received mail from Resend';
         console.error('Resend received list failed:', (error as Error).message);
+      } else {
+        for (const item of receivedResult.items) {
+          const key = `inbound:${item.id}`;
+          if (!merged.has(key)) {
+            merged.set(key, receivedSummary(data, mailbox.address, item));
+          }
+        }
       }
     }
-    // Sent mail is needed in every folder so Inbox threads include replies.
-    try {
-      const sent = await listSent();
-      for (const item of sent) {
+    if ('error' in sentResult) {
+      const error = sentResult.error;
+      warning =
+        error instanceof HttpError
+          ? error.message
+          : 'Could not load sent mail from Resend';
+      console.error('Resend sent list failed:', (error as Error).message);
+    } else {
+      for (const item of sentResult.items) {
         const from = parseAddress(item.from).address.toLowerCase();
         if (from !== mailbox.address.toLowerCase()) continue;
         const key = `outbound:${item.id}`;
@@ -430,12 +544,6 @@ export async function listMessages(
         }
         merged.set(key, sentSummary(data, mailbox.address, item));
       }
-    } catch (error) {
-      warning =
-        error instanceof HttpError
-          ? error.message
-          : 'Could not load sent mail from Resend';
-      console.error('Resend sent list failed:', (error as Error).message);
     }
   }
 
@@ -459,22 +567,54 @@ export async function listMessages(
   return warning ? { messages, warning } : { messages };
 }
 
+/** Count unread inbound mail for one mailbox without loading sent mail. */
+async function unreadForMailbox(
+  data: EmailData,
+  mailbox: Mailbox,
+): Promise<number> {
+  const ids = new Set<string>();
+  for (const message of data.messages) {
+    if (message.direction !== 'inbound') continue;
+    if (message.mailbox.toLowerCase() !== mailbox.address.toLowerCase()) {
+      continue;
+    }
+    if (emailIsTrashed(data, 'inbound', message.id)) continue;
+    if (emailIsDeleted(data, 'inbound', message.id)) continue;
+    ids.add(message.id);
+  }
+  if (resendConfigured()) {
+    try {
+      const received = await cachedReceived(mailbox.address);
+      for (const item of received) ids.add(item.id);
+    } catch (error) {
+      console.error('Resend received list failed:', (error as Error).message);
+    }
+  }
+  let count = 0;
+  for (const id of ids) {
+    if (!emailIsRead(data, 'inbound', id)) count += 1;
+  }
+  return count;
+}
+
 export async function unreadCounts(
   config: Config,
 ): Promise<Record<string, number>> {
+  await purgeExpiredTrash(config);
   const data = await readEmailData(config);
-  const counts: Record<string, number> = {};
-  for (const mailbox of data.mailboxes) {
-    try {
-      const result = await listMessages(config, mailbox.address, 'inbox');
-      counts[mailbox.address.toLowerCase()] = result.messages.filter(
-        (message) => !message.read,
-      ).length;
-    } catch {
-      counts[mailbox.address.toLowerCase()] = 0;
-    }
-  }
-  return counts;
+  const entries = await Promise.all(
+    data.mailboxes.map(async (mailbox) => {
+      try {
+        return [
+          mailbox.address.toLowerCase(),
+          await unreadForMailbox(data, mailbox),
+        ] as const;
+      } catch {
+        return [mailbox.address.toLowerCase(), 0] as const;
+      }
+    }),
+  );
+  return Object.fromEntries(entries);
 }
 
 export async function getMessage(
@@ -688,6 +828,7 @@ export async function sendMessage(
     attachments: [],
   };
   await storeEmailMessage(config, stored);
+  clearMailCache();
   const fresh = await readEmailData(config);
   const message = storedSummary(fresh, stored) ?? {
     id: stored.id,
@@ -777,6 +918,7 @@ export async function sendInvoiceReceipt(
     attachments: [],
   };
   await storeEmailMessage(config, stored);
+  clearMailCache();
   await recordInvoiceReceipt(config.dataDir, invoice.id, {
     number: receiptNumber,
     email,
@@ -885,6 +1027,7 @@ export async function recordReceivedEvent(
     },
     { merge: true },
   );
+  clearMailCache();
   void hydrateInbound(config, id).catch((error: Error) =>
     console.error('Email body fetch failed:', error.message),
   );

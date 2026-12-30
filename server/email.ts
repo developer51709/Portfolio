@@ -73,6 +73,8 @@ export interface EmailData {
   readIds: string[];
   /** Keys (`direction:id`) of messages in Trash. */
   trashedIds: string[];
+  /** When each trashed message moved to Trash, keyed by `direction:id`. */
+  trashedAt: Record<string, string>;
   /** Keys (`direction:id`) of messages the owner removed from the mail page. */
   deletedIds: string[];
 }
@@ -108,6 +110,7 @@ function defaults(config: Config): EmailData {
     messages: [],
     readIds: [],
     trashedIds: [],
+    trashedAt: {},
     deletedIds: [],
   };
 }
@@ -167,6 +170,18 @@ function normalize(config: Config, stored: Partial<EmailData>): EmailData {
   const trashedIds = Array.isArray(stored.trashedIds)
     ? stored.trashedIds.filter((id): id is string => typeof id === 'string')
     : [];
+  const rawTrashedAt =
+    stored.trashedAt && typeof stored.trashedAt === 'object'
+      ? stored.trashedAt
+      : {};
+  const trashedAt: Record<string, string> = {};
+  for (const key of trashedIds) {
+    const value = rawTrashedAt[key];
+    trashedAt[key] =
+      typeof value === 'string' && Number.isFinite(Date.parse(value))
+        ? value
+        : new Date().toISOString();
+  }
   const deletedIds = Array.isArray(stored.deletedIds)
     ? stored.deletedIds.filter((id): id is string => typeof id === 'string')
     : [];
@@ -176,6 +191,7 @@ function normalize(config: Config, stored: Partial<EmailData>): EmailData {
     messages,
     readIds,
     trashedIds,
+    trashedAt,
     deletedIds,
   };
 }
@@ -267,12 +283,18 @@ export async function trashEmailMessage(
 ): Promise<void> {
   await updateEmailData(config, (current) => {
     const key = emailKey(direction, id);
+    const now = new Date().toISOString();
+    const trashedIds = current.trashedIds.includes(key)
+      ? current.trashedIds
+      : [...current.trashedIds, key].slice(-5000);
+    const trashedAt: Record<string, string> = {};
+    for (const entry of trashedIds) {
+      trashedAt[entry] = current.trashedAt[entry] ?? now;
+    }
     return {
       ...current,
-      trashedIds: current.trashedIds.includes(key)
-        ? current.trashedIds
-        : [...current.trashedIds, key].slice(-5000),
-      readIds: current.readIds.filter((entry) => entry !== key),
+      trashedIds,
+      trashedAt,
     };
   });
 }
@@ -285,9 +307,12 @@ export async function restoreEmailMessage(
 ): Promise<void> {
   await updateEmailData(config, (current) => {
     const key = emailKey(direction, id);
+    const trashedAt = { ...current.trashedAt };
+    delete trashedAt[key];
     return {
       ...current,
       trashedIds: current.trashedIds.filter((entry) => entry !== key),
+      trashedAt,
     };
   });
 }
@@ -300,9 +325,12 @@ export async function deleteEmailMessage(
 ): Promise<void> {
   await updateEmailData(config, (current) => {
     const key = emailKey(direction, id);
+    const trashedAt = { ...current.trashedAt };
+    delete trashedAt[key];
     return {
       ...current,
       trashedIds: current.trashedIds.filter((entry) => entry !== key),
+      trashedAt,
       deletedIds: current.deletedIds.includes(key)
         ? current.deletedIds
         : [...current.deletedIds, key].slice(-5000),
