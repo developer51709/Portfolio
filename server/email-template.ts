@@ -79,24 +79,65 @@ function previewOf(value: string): string {
   return value.replace(/\s+/g, ' ').trim().slice(0, 140);
 }
 
+/** Address and site domain to show under the sender's name. */
+function identityLines(senderAddress: string | undefined, domain: string) {
+  const lines: string[] = [];
+  const address = senderAddress?.trim() ?? '';
+  if (address) lines.push(address);
+  const addressDomain = address.split('@')[1]?.toLowerCase() ?? '';
+  const site = domain.trim();
+  if (site && site.toLowerCase() !== addressDomain) lines.push(site);
+  return lines;
+}
+
+function plainSignature(input: WrapInput): string[] {
+  const lines: string[] = [];
+  if (input.senderName) {
+    lines.push(
+      input.senderName,
+      ...identityLines(input.senderAddress, input.domain),
+    );
+  }
+  if (input.footerNote) {
+    if (lines.length > 0) lines.push('');
+    lines.push(input.footerNote);
+  }
+  return lines;
+}
+
 interface WrapInput {
   settings: SiteSettings;
   headerLabel: string;
   preheader: string;
   body: string;
+  /** Omit for automated mail, which shows only the footer note. */
+  senderName?: string;
+  senderAddress?: string;
   domain: string;
   footerNote?: string;
 }
 
 function wrapEmail(input: WrapInput): string {
   const p = emailPalette(input.settings);
-  const brand = emailBrand(input.settings);
-  const initial = escapeHtml(brand.charAt(0).toUpperCase() || 'N');
+  const brand = escapeHtml(emailBrand(input.settings));
   const label = escapeHtml(input.headerLabel);
-  const brandHtml = escapeHtml(brand);
-  const footer = escapeHtml(
-    input.footerNote ?? `Sent by ${brand} · ${input.domain}`,
-  );
+  const sender = input.senderName ? escapeHtml(input.senderName) : '';
+  const identity = input.senderName
+    ? identityLines(input.senderAddress, input.domain)
+        .map(escapeHtml)
+        .join(' · ')
+    : '';
+  const note = input.footerNote ? escapeHtml(input.footerNote) : '';
+  const footerRow =
+    sender || note
+      ? `<tr>
+          <td style="padding:18px 28px 22px;border-top:1px solid ${p.outlineVariant};">
+            ${sender ? `<div style="font-size:13px;font-weight:700;color:${p.onSurface};">${sender}</div>` : ''}
+            ${identity ? `<div style="margin-top:3px;font-size:12px;line-height:1.5;color:${p.onSurfaceVariant};">${identity}</div>` : ''}
+            ${note ? `<p style="margin:${sender ? '10px' : '0'} 0 0;font-size:11px;line-height:1.55;color:${p.onSurfaceVariant};">${note}</p>` : ''}
+          </td>
+        </tr>`
+      : '';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -109,33 +150,24 @@ function wrapEmail(input: WrapInput): string {
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(input.preheader)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${p.surfaceDim};">
   <tr>
-    <td align="center" style="padding:36px 16px;">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:${p.surfaceContainerLow};border:1px solid ${p.outlineVariant};border-radius:28px;overflow:hidden;">
+    <td align="center" style="padding:32px 16px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:${p.surfaceContainerLow};border:1px solid ${p.outlineVariant};border-radius:14px;overflow:hidden;">
         <tr>
-          <td style="padding:26px 30px;background:${p.surfaceContainer};border-bottom:1px solid ${p.outlineVariant};">
+          <td style="padding:22px 28px 0;">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
               <tr>
-                <td width="46" valign="middle">
-                  <div style="width:40px;height:40px;line-height:40px;border-radius:14px;background:${p.primary};color:${p.onPrimary};font-size:18px;font-weight:700;text-align:center;">${initial}</div>
-                </td>
-                <td valign="middle" style="padding-left:6px;font-size:16px;font-weight:700;letter-spacing:-0.01em;color:${p.onSurface};">${brandHtml}</td>
-                <td align="right" valign="middle">
-                  <span style="display:inline-block;padding:7px 12px;border-radius:999px;background:${p.primaryContainer};color:${p.onPrimaryContainer};font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">${label}</span>
-                </td>
+                <td style="font-size:15px;font-weight:700;letter-spacing:-0.01em;color:${p.onSurface};">${brand}</td>
+                <td align="right" style="font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:${p.onSurfaceVariant};">${label}</td>
               </tr>
             </table>
           </td>
         </tr>
         <tr>
-          <td style="padding:30px;">
+          <td style="padding:20px 28px 26px;">
             ${input.body}
           </td>
         </tr>
-        <tr>
-          <td style="padding:18px 30px 26px;border-top:1px solid ${p.outlineVariant};color:${p.onSurfaceVariant};font-size:12px;line-height:1.6;">
-            ${footer}
-          </td>
-        </tr>
+        ${footerRow}
       </table>
     </td>
   </tr>
@@ -150,8 +182,8 @@ function detailRow(
   p: ReturnType<typeof emailPalette>,
 ): string {
   return `<tr>
-    <td style="padding:7px 0;font-size:12px;color:${p.onSurfaceVariant};">${escapeHtml(label)}</td>
-    <td align="right" style="padding:7px 0;font-size:13px;font-weight:600;color:${p.onSurface};">${escapeHtml(value)}</td>
+    <td style="padding:8px 0;font-size:12px;color:${p.onSurfaceVariant};">${escapeHtml(label)}</td>
+    <td align="right" style="padding:8px 0;font-size:13px;font-weight:600;color:${p.onSurface};">${escapeHtml(value)}</td>
   </tr>`;
 }
 
@@ -186,20 +218,16 @@ export function renderReceiptEmail(input: ReceiptEmailInput): RenderedEmail {
   const preheader = `Payment received — ${amount} for invoice ${input.invoiceNumber}.`;
 
   const button = input.invoiceUrl
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:26px 0 4px;">
-        <tr>
-          <td style="border-radius:999px;background:${p.primary};">
-            <a href="${escapeHtml(
-              input.invoiceUrl,
-            )}" style="display:inline-block;padding:13px 22px;border-radius:999px;color:${p.onPrimary};font-size:13px;font-weight:700;text-decoration:none;">View invoice</a>
-          </td>
-        </tr>
-      </table>`
+    ? `<div style="margin-top:24px;">
+        <a href="${escapeHtml(
+          input.invoiceUrl,
+        )}" style="display:inline-block;padding:11px 18px;border-radius:8px;background:${p.primary};color:${p.onPrimary};font-size:13px;font-weight:600;text-decoration:none;">View invoice</a>
+      </div>`
     : '';
 
   const notes = input.notes
-    ? `<div style="margin-top:22px;padding:16px 18px;border-radius:18px;background:${p.surfaceContainer};">
-        <p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:${p.onSurfaceVariant};">Notes</p>
+    ? `<div style="margin-top:20px;">
+        <p style="margin:0 0 4px;font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:${p.onSurfaceVariant};">Notes</p>
         <p style="margin:0;font-size:13px;line-height:1.6;color:${p.onSurface};">${escapeHtml(
           input.notes,
         ).replace(/\n/g, '<br>')}</p>
@@ -207,55 +235,56 @@ export function renderReceiptEmail(input: ReceiptEmailInput): RenderedEmail {
     : '';
 
   const body = `
-    <p style="margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:${p.primary};">Payment receipt</p>
-    <h1 style="margin:0 0 10px;font-size:26px;line-height:1.2;letter-spacing:-0.02em;color:${p.onSurface};">Payment received</h1>
+    <p style="margin:0 0 6px;font-size:12px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:${p.onSurfaceVariant};">Payment receipt</p>
+    <h1 style="margin:0 0 10px;font-size:24px;line-height:1.25;letter-spacing:-0.02em;color:${p.onSurface};">Payment received</h1>
     <p style="margin:0 0 22px;font-size:14px;line-height:1.65;color:${p.onSurfaceVariant};">Thank you, ${escapeHtml(
       input.clientName,
     )}. This confirms that invoice ${escapeHtml(
       input.invoiceNumber,
-    )} was paid in full. Keep this email as proof of payment.</p>
+    )} was paid in full.</p>
 
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 22px;padding:16px 18px;border-radius:20px;background:${p.surfaceContainer};">
-      <tr><td style="padding:0 0 8px;">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-          ${detailRow('Receipt number', input.receiptNumber, p)}
-          ${detailRow('Invoice', input.invoiceNumber, p)}
-          ${detailRow('Paid on', paidOn, p)}
-          ${detailRow('Billed to', input.clientName, p)}
-        </table>
-      </td></tr>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 22px;border-top:1px solid ${p.outlineVariant};border-bottom:1px solid ${p.outlineVariant};">
+      ${detailRow('Receipt number', input.receiptNumber, p)}
+      ${detailRow('Invoice', input.invoiceNumber, p)}
+      ${detailRow('Paid on', paidOn, p)}
+      ${detailRow('Billed to', input.clientName, p)}
     </table>
 
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-radius:20px;border:1px solid ${p.outlineVariant};overflow:hidden;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid ${p.outlineVariant};border-bottom:1px solid ${p.outlineVariant};">
       <tr>
-        <td style="padding:12px 16px;background:${p.surfaceContainer};font-size:10px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:${p.onSurfaceVariant};">Description</td>
-        <td align="right" style="padding:12px 16px;background:${p.surfaceContainer};font-size:10px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:${p.onSurfaceVariant};">Amount</td>
+        <td style="padding:12px 0 6px;font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:${p.onSurfaceVariant};">Description</td>
+        <td align="right" style="padding:12px 0 6px;font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:${p.onSurfaceVariant};">Amount</td>
       </tr>
       <tr>
-        <td style="padding:16px;font-size:14px;line-height:1.5;color:${p.onSurface};">${escapeHtml(
+        <td style="padding:6px 0 14px;font-size:14px;line-height:1.5;color:${p.onSurface};">${escapeHtml(
           input.description,
         )}</td>
-        <td align="right" valign="top" style="padding:16px;font-size:14px;font-weight:600;color:${p.onSurface};white-space:nowrap;">${escapeHtml(
+        <td align="right" valign="top" style="padding:6px 0 14px;font-size:14px;font-weight:600;color:${p.onSurface};white-space:nowrap;">${escapeHtml(
           amount,
         )}</td>
       </tr>
       <tr>
-        <td style="padding:14px 16px;border-top:1px solid ${p.outlineVariant};font-size:13px;font-weight:700;color:${p.onSurface};">Total paid</td>
-        <td align="right" style="padding:14px 16px;border-top:1px solid ${p.outlineVariant};font-size:18px;font-weight:700;color:${p.primary};white-space:nowrap;">${escapeHtml(
+        <td style="padding:12px 0;border-top:1px solid ${p.outlineVariant};font-size:13px;font-weight:600;color:${p.onSurface};">Total paid</td>
+        <td align="right" style="padding:12px 0;border-top:1px solid ${p.outlineVariant};font-size:16px;font-weight:700;color:${p.onSurface};white-space:nowrap;">${escapeHtml(
           amount,
         )}</td>
       </tr>
     </table>
-
-    <div style="margin-top:18px;">
-      <span style="display:inline-block;padding:7px 12px;border-radius:999px;background:${p.surfaceContainer};color:${p.primary};font-size:11px;font-weight:700;letter-spacing:0.04em;">PAID IN FULL</span>
-    </div>
     ${notes}
     ${button}
     <p style="margin:24px 0 0;font-size:12px;line-height:1.6;color:${p.onSurfaceVariant};">Questions about this payment? Reply to this email and it reaches ${escapeHtml(
       brand,
     )}.</p>
   `;
+
+  const wrap: WrapInput = {
+    settings: input.settings,
+    headerLabel: 'Receipt',
+    preheader,
+    body,
+    domain: input.domain,
+    footerNote: 'This email is proof of payment.',
+  };
 
   const plain = [
     `PAYMENT RECEIPT — ${brand}`,
@@ -272,20 +301,14 @@ export function renderReceiptEmail(input: ReceiptEmailInput): RenderedEmail {
     input.invoiceUrl ? `View invoice: ${input.invoiceUrl}` : '',
     '',
     `Questions? Reply to this email.`,
+    ...(wrap.footerNote ? ['', wrap.footerNote] : []),
   ]
     .filter((line) => line !== '')
     .join('\n');
 
   return {
     subject,
-    html: wrapEmail({
-      settings: input.settings,
-      headerLabel: 'Receipt',
-      preheader,
-      body,
-      domain: input.domain,
-      footerNote: `Receipt from ${brand} · ${input.domain} · This email is proof of payment.`,
-    }),
+    html: wrapEmail(wrap),
     text: plain,
     preview: previewOf(preheader),
   };
@@ -294,6 +317,7 @@ export function renderReceiptEmail(input: ReceiptEmailInput): RenderedEmail {
 export interface MessageEmailInput {
   settings: SiteSettings;
   mailboxName: string;
+  mailboxAddress?: string;
   subject: string;
   body: string;
   branded: boolean;
@@ -313,10 +337,7 @@ export function renderMessageEmail(input: MessageEmailInput): RenderedEmail {
 
   const p = emailPalette(input.settings);
   const body = `
-    <p style="margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:${p.primary};">${escapeHtml(
-      input.mailboxName,
-    )}</p>
-    <h1 style="margin:0 0 18px;font-size:24px;line-height:1.25;letter-spacing:-0.02em;color:${p.onSurface};">${escapeHtml(
+    <h1 style="margin:0 0 18px;font-size:22px;line-height:1.3;letter-spacing:-0.01em;color:${p.onSurface};">${escapeHtml(
       subject,
     )}</h1>
     <div style="font-size:15px;line-height:1.65;color:${p.onSurface};">${paragraphs(
@@ -324,16 +345,22 @@ export function renderMessageEmail(input: MessageEmailInput): RenderedEmail {
     )}</div>
   `;
 
+  const wrap: WrapInput = {
+    settings: input.settings,
+    headerLabel: 'Message',
+    preheader: preview || subject,
+    body,
+    senderName: input.mailboxName,
+    senderAddress: input.mailboxAddress,
+    domain: input.domain,
+  };
+
+  const text = [input.body, '', '—', ...plainSignature(wrap)].join('\n');
+
   return {
     subject,
-    html: wrapEmail({
-      settings: input.settings,
-      headerLabel: 'Message',
-      preheader: preview || subject,
-      body,
-      domain: input.domain,
-    }),
-    text: input.body,
+    html: wrapEmail(wrap),
+    text,
     preview,
   };
 }

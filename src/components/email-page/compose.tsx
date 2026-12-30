@@ -306,7 +306,7 @@ const Compose = ({ mailboxes, initial, onClose, onSent }: ComposeProps) => {
                   </button>
                 </div>
                 <span className="w-full text-xs leading-relaxed text-base-content/40 sm:w-auto sm:text-[11px]">
-                  Branded uses your site colours and header.
+                  Branded uses your site colours and sender signature.
                 </span>
               </div>
             </div>

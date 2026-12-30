@@ -763,6 +763,7 @@ export async function previewMessage(
   const rendered = renderMessageEmail({
     settings,
     mailboxName: parsed.mailbox.name,
+    mailboxAddress: parsed.mailbox.address,
     subject: parsed.subject,
     body: parsed.body,
     branded: parsed.branded,
@@ -784,6 +785,7 @@ export async function sendMessage(
   const rendered = renderMessageEmail({
     settings,
     mailboxName: parsed.mailbox.name,
+    mailboxAddress: parsed.mailbox.address,
     subject: parsed.subject,
     body: parsed.body,
     branded: parsed.branded,
